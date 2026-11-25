@@ -275,6 +275,7 @@ async def open_host(
                             await anyio.sleep(0.05)
                             notebook_id = await client.resolve(copied)
                         await client.require(notebook_id, required_operations)
+                        client._owned_notebook = notebook_id
                     yield client, notebook_id
                 finally:
                     with _cleanup("host HTTP client"):

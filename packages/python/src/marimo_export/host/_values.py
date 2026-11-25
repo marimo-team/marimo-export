@@ -18,12 +18,13 @@ from uuid import uuid4
 import anyio
 import msgspec
 
-from marimo_export.host._client import HostError, segment
+from marimo_export.host._client import DEFAULT_EVENT_BYTES, HostError, segment
 from marimo_export.values import (
     MAX_ACCEPTED_MEDIA_TYPES,
     MAX_SELECTOR_BYTES,
     MAX_SELECTOR_STEPS,
     Size,
+    _is_text,
     normalize_accept,
 )
 
@@ -32,7 +33,6 @@ if TYPE_CHECKING:
 
 _READ = "studio.variable.read"
 _ARROW = "application/vnd.apache.arrow.stream"
-_LIMIT = 64 * 1024 * 1024
 _SLICE = 4 * 1024 * 1024
 _EMBED = 1_000_000
 _HELD_LIMIT = 128 * 1024 * 1024
@@ -132,13 +132,33 @@ def _mime(row: dict[str, Any]) -> str:
         raise HostError("invalid-response", "The host returned an invalid media type.") from error
 
 
-def _media(row: dict[str, Any], width: int | None = None, height: int | None = None) -> ValueMedia:
+def _wire_budget(max_bytes: int) -> int:
+    # JSON can use six ASCII bytes for one control character. Handles and
+    # revision metadata also need room when the selected value is empty.
+    return min(max_bytes * 6 + 65536, 2**53 - 1)
+
+
+def _media(
+    row: dict[str, Any], max_bytes: int, width: int | None = None, height: int | None = None
+) -> ValueMedia:
     data = row.get("data")
     if not isinstance(data, str):
         raise HostError("invalid-response", "The host returned invalid media data.")
-    if len(data.encode()) > _LIMIT:
+    mime = _mime(row)
+    if _is_text(mime):
+        size = len(data.encode())
+    else:
+        prefix = f"data:{mime};base64,"
+        encoded = data[len(prefix) :] if data[: len(prefix)].lower() == prefix else data
+        if len(encoded) > ((max_bytes + 2) // 3) * 4:
+            raise HostError("too-large", "The host media exceeds the read limit.")
+        try:
+            size = len(base64.b64decode(encoded, validate=True))
+        except (ValueError, binascii.Error):
+            raise HostError("invalid-response", "The host returned invalid base64 media.") from None
+    if size > max_bytes:
         raise HostError("too-large", "The host media exceeds the read limit.")
-    return ValueMedia(_mime(row), data, width, height)
+    return ValueMedia(mime, data, width, height)
 
 
 @cache
@@ -206,6 +226,7 @@ class ValueReader:
         pointer: str = "",
         accept: Iterable[str] = (),
         size: Size | None = None,
+        max_bytes: int,
     ) -> ValueRead:
         tokens = _pointer(pointer)
         accepted = _accepted(accept)
@@ -217,7 +238,7 @@ class ValueReader:
                 raise HostError(
                     "unsupported-operation", "The host value route does not accept a drawing size."
                 )
-            return await self._forward(notebook_id, variable_id, pointer, accepted)
+            return await self._forward(notebook_id, variable_id, pointer, accepted, max_bytes)
         if _READ not in caps.emulated:
             raise HostError(
                 "forbidden" if _READ in caps.offered else "unsupported-operation",
@@ -226,13 +247,15 @@ class ValueReader:
 
         for _ in range(3):
             try:
-                return await self._read_slices(notebook_id, variable_id, tokens, accepted, size)
+                return await self._read_slices(
+                    notebook_id, variable_id, tokens, accepted, size, max_bytes
+                )
             except _Changed:
                 continue
         raise HostError("conflict", "The variable changed during every read.")
 
     async def _forward(
-        self, notebook: str, variable: str, pointer: str, accepted: tuple[str, ...]
+        self, notebook: str, variable: str, pointer: str, accepted: tuple[str, ...], max_bytes: int
     ) -> ValueRead:
         path = f"notebooks/{segment(notebook)}/studio/variables/{segment(variable)}/value"
         params = {}
@@ -240,7 +263,9 @@ class ValueReader:
             params["pointer"] = pointer
         if accepted:
             params["accept"] = ",".join(accepted)
-        row = await self._host.request("GET", path, params=params)
+        row = await self._host.request(
+            "GET", path, params=params, max_bytes=_wire_budget(max_bytes)
+        )
         if row.get("variable_id") != variable:
             raise HostError("invalid-response", "The host returned another variable.")
         content = row.get("value")
@@ -252,12 +277,12 @@ class ValueReader:
         width, height = _dimensions(metadata)
         value: ValueMedia | MediaHandle
         if content.get("kind") == "media" and isinstance(content.get("media"), dict):
-            value = _media(content["media"], width, height)
+            value = _media(content["media"], max_bytes, width, height)
         elif content.get("kind") == "handle":
             length, handle = content.get("size"), content.get("media_id")
             if type(length) is not int or length < 0 or not isinstance(handle, str) or not handle:
                 raise HostError("invalid-response", "The host returned an invalid media handle.")
-            if length > _LIMIT:
+            if length > max_bytes:
                 raise HostError("too-large", "The media handle exceeds the read limit.")
             value = MediaHandle(handle, _mime(content), length, width, height)
         else:
@@ -273,7 +298,11 @@ class ValueReader:
         request: dict[str, Any],
         expected: Revision | None,
     ) -> tuple[str, Revision, ValueMedia | _Slice]:
-        async with self._host.events(notebook, kinds=_WATCHED) as frames:
+        async with self._host.events(
+            notebook,
+            kinds=_WATCHED,
+            max_event_bytes=max(_wire_budget(request["limit"]), DEFAULT_EVENT_BYTES),
+        ) as frames:
             row, runtime = await _ready(frames, variable)
             seen = _revision(row)
             if expected is not None and expected != seen:
@@ -348,14 +377,18 @@ class ValueReader:
                 raise HostError(
                     "invalid-response", "The host replaced the requested representation."
                 )
-            return _media(output) if output is not None else ValueMedia("text/plain", "")
+            return (
+                _media(output, request["limit"])
+                if output is not None
+                else ValueMedia("text/plain", "")
+            )
         if value.get("kind") == "error":
             raise HostError(str(value["code"]), str(value["message"]))
         size, digest, start = value.get("size"), value.get("sha256"), value.get("start")
         if (
             value.get("kind") != "bytes"
             or type(size) is not int
-            or not 0 <= size <= _LIMIT
+            or not 0 <= size <= request["limit"]
             or type(start) is not int
             or start != request["start"]
             or not isinstance(digest, str)
@@ -383,11 +416,12 @@ class ValueReader:
         tokens: tuple[str, ...],
         accept: tuple[str, ...],
         size: Size | None,
+        max_bytes: int,
     ) -> ValueRead:
         request = {
             "tokens": tokens,
             "accept": accept,
-            "limit": _LIMIT,
+            "limit": max_bytes,
             "slice": _SLICE,
             "start": 0,
             "size": None if size is None else {"width": size.width, "height": size.height},
@@ -426,11 +460,7 @@ class ValueReader:
             self._held_bytes += len(data)
         else:
             media_type = first.mimetype
-            if (
-                media_type.startswith("text/")
-                or media_type.endswith(("+json", "+xml"))
-                or media_type in {"application/json", "application/xml", "application/javascript"}
-            ):
+            if _is_text(media_type):
                 try:
                     text = data.decode("utf-8")
                 except UnicodeDecodeError:
@@ -442,13 +472,15 @@ class ValueReader:
             content = ValueMedia(media_type, text, first.width, first.height)
         return ValueRead(variable, rev, content)
 
-    async def media(self, notebook: str, handle: MediaHandle) -> bytes:
+    async def media(self, notebook: str, handle: MediaHandle, *, max_bytes: int) -> bytes:
         if (
             not isinstance(handle, MediaHandle)
             or type(handle.size) is not int
-            or not 0 <= handle.size <= _LIMIT
+            or not 0 <= handle.size <= 2**53 - 1
         ):
             raise ValueError("The media handle must declare a bounded byte length.")
+        if handle.size > max_bytes:
+            raise HostError("too-large", "The media handle exceeds the read limit.")
         caps = await self._host.capabilities(notebook)
         held = self._held.get(handle.media_id)
         if held is not None and held.notebook == notebook and held.handle == handle:

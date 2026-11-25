@@ -354,25 +354,66 @@ class WidgetChannel:
         self, notebook_id: str, values: Mapping[str, JsonValue], *, key: str
     ) -> WidgetState:
         """Set named controls, wait for notebook work, then verify their frontend values."""
-        async with self._updates.setdefault(notebook_id, anyio.Lock()):
-            return await self._set_values(notebook_id, json_object(values), key)
+        state, _ = await self._apply(notebook_id, values, key=key)
+        return state
 
-    async def _set_values(self, notebook_id: str, requested: JsonObject, key: str) -> WidgetState:
+    async def _apply(
+        self,
+        notebook_id: str,
+        values: Mapping[str, JsonValue],
+        *,
+        key: str,
+        expected: Mapping[str, tuple[Control, JsonValue]] | None = None,
+        runtime_id: str | None = None,
+    ) -> tuple[WidgetState, dict[str, Control]]:
+        async with self._updates.setdefault(notebook_id, anyio.Lock()):
+            return await self._set_values(
+                notebook_id, json_object(values), key, expected, runtime_id
+            )
+
+    async def _set_values(
+        self,
+        notebook_id: str,
+        requested: JsonObject,
+        key: str,
+        expected: Mapping[str, tuple[Control, JsonValue]] | None,
+        runtime_id: str | None,
+    ) -> tuple[WidgetState, dict[str, Control]]:
         if not requested:
-            return await self.read(notebook_id)
+            return await self.read(notebook_id), {}
         capabilities = await self.host.capabilities(notebook_id)
         if not {"runtime.execute", "studio.variable.read"}.intersection(capabilities.served):
             raise HostError(
                 "unsupported-operation", "Confirming a control update needs value reads."
             )
         before = await self.read(notebook_id)
+        if runtime_id is not None and before.runtime_id != runtime_id:
+            raise HostError("runtime-changed", "The control write lost its original runtime.")
         controls = await self.discover(notebook_id, requested)
         wire: JsonObject = {}
         for control in controls:
             value = requested[control.name]
+            if expected is not None:
+                previous, held = expected[control.name]
+                actual = before.values.get(control.object_id, control.initial)
+                if (
+                    control.variable_id != previous.variable_id
+                    or control.object_id != previous.object_id
+                    or control.revision != previous.revision
+                    or canonical_bytes(actual) != canonical_bytes(held)
+                ):
+                    raise HostError(
+                        "conflict", f"Control {control.name!r} changed before the write."
+                    )
             if not control.accepts(value):
                 raise HostError("invalid-control", f"{control.name!r} rejects this frontend value.")
             wire[control.object_id] = value
+        if expected is not None and all(
+            canonical_bytes(before.values.get(control.object_id, control.initial))
+            == canonical_bytes(requested[control.name])
+            for control in controls
+        ):
+            return before, {control.name: control for control in controls}
         runtime = await self._send(
             notebook_id,
             {"kind": "set_values", "values": wire},
@@ -412,7 +453,7 @@ class WidgetChannel:
                 raise HostError(
                     "value-rejected", f"{name!r} did not settle at the requested value."
                 )
-        return after
+        return after, latest
 
     async def _confirm_revision(
         self, notebook_id: str, runtime_id: str, controls: Mapping[str, Control]

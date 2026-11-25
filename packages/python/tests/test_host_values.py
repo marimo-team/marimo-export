@@ -119,7 +119,7 @@ class Scratch:
 
     @asynccontextmanager
     async def events(
-        self, notebook: str, *, kinds: tuple[str, ...]
+        self, notebook: str, *, kinds: tuple[str, ...], max_event_bytes: int = 40 * 1024 * 1024
     ) -> AsyncIterator[AsyncIterator[HostEvent]]:
         async def stream() -> AsyncIterator[HostEvent]:
             yield HostEvent("runtime", {"runtime": {"id": "rt", "state": {"status": "ready"}}})
@@ -222,3 +222,114 @@ def test_reading_a_missing_mapping_key_preserves_the_notebook_value() -> None:
     )
     assert json.loads(result.text)["code"] == "not-found"
     assert dict(counts) == {"existing": 4}
+
+
+@pytest.mark.asyncio
+async def test_large_forwarded_handle_respects_the_requested_member_budget() -> None:
+    length = 64 * 1024 * 1024 + 1
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/events"):
+            return httpx.Response(
+                200,
+                content=_events("n", [_READ], [_READ]),
+                headers={"content-type": "text/event-stream"},
+            )
+        return httpx.Response(
+            200,
+            json={
+                "variable_id": "v",
+                "revision": {"execution_id": "e", "update": 0},
+                "value": {
+                    "kind": "handle",
+                    "media_id": "table",
+                    "mimetype": "application/vnd.apache.arrow.stream",
+                    "size": length,
+                },
+            },
+        )
+
+    async with HostClient(
+        "http://localhost/api/marimo/v1", "token", transport=httpx.MockTransport(serve)
+    ) as host:
+        with pytest.raises(HostError) as error:
+            await host.read_value("n", "v")
+        assert error.value.code == "too-large"
+        read = await host.read_value("n", "v", max_bytes=length)
+        assert isinstance(read.content, MediaHandle)
+        assert read.content.size == length
+        with pytest.raises(HostError) as error:
+            await host.read_media("n", read.content)
+        assert error.value.code == "too-large"
+
+
+@pytest.mark.asyncio
+async def test_emulated_media_enforces_the_encoded_value_byte_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with HostClient("http://localhost/api/marimo/v1", "token") as host:
+        scratch = Scratch(host, monkeypatch)
+        scratch.variable = "π"
+        with pytest.raises(HostError) as error:
+            await host.read_value("n", "v", accept=("application/json",), max_bytes=3)
+        assert error.value.code == "too-large"
+        read = await host.read_value("n", "v", accept=("application/json",), max_bytes=4)
+        assert read.content == ValueMedia("application/json", '"π"')
+
+
+@pytest.mark.asyncio
+async def test_inline_binary_media_limit_applies_to_the_decoded_bytes() -> None:
+    encoded = "YWI="
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/events"):
+            return httpx.Response(
+                200,
+                content=_events("n", [_READ], [_READ]),
+                headers={"content-type": "text/event-stream"},
+            )
+        return httpx.Response(
+            200,
+            json={
+                "variable_id": "v",
+                "revision": {"execution_id": "e", "update": 0},
+                "value": {
+                    "kind": "media",
+                    "media": {"mimetype": "application/octet-stream", "data": encoded},
+                },
+            },
+        )
+
+    async with HostClient(
+        "http://localhost/api/marimo/v1", "token", transport=httpx.MockTransport(serve)
+    ) as host:
+        read = await host.read_value("n", "v", max_bytes=2)
+        assert read.content == ValueMedia("application/octet-stream", encoded)
+        with pytest.raises(HostError) as error:
+            await host.read_value("n", "v", max_bytes=1)
+        assert error.value.code == "too-large"
+        encoded = ""
+        read = await host.read_value("n", "v", max_bytes=0)
+        assert read.content == ValueMedia("application/octet-stream", "")
+
+
+@pytest.mark.asyncio
+async def test_snapshot_applies_independent_event_and_retained_byte_budgets() -> None:
+    def serve(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=b"event: ready\ndata: {}\n\n",
+        )
+
+    async with HostClient(
+        "http://localhost/api/marimo/v1", "token", transport=httpx.MockTransport(serve)
+    ) as host:
+        assert (await host.snapshot(max_bytes=2))[0].kind == "ready"
+        with pytest.raises(HostError) as error:
+            await host.snapshot(max_bytes=1)
+        assert error.value.code == "too-large"
+        async with host.events(max_event_bytes=10) as stream:
+            with pytest.raises(HostError, match="10-byte limit") as error:
+                await anext(stream)
+            assert error.value.code == "too-large"

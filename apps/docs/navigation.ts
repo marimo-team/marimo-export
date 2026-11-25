@@ -76,6 +76,7 @@ const referenceItems = [
   { text: "StateSpace and ExportSpec", link: "/reference/export-spec" },
   { text: "Output representations", link: "/reference/representations" },
   { text: "Export format reference", link: "/reference/export-format" },
+  { text: "Record notebook states", link: "/reference/recorder" },
   { text: "Notebook recordings", link: "/reference/recording" },
   { text: "CLI reference", link: "/reference/cli" },
   {

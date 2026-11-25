@@ -15,6 +15,7 @@ marimo-export?](../overview) for the main concepts.
 | ---------------------------------------------------- | ----------------------------------------- |
 | Declare a state space and output sources             | [StateSpace and ExportSpec](export-spec)  |
 | Match a notebook value to a stored form and consumer | [Output representations](representations) |
+| Record states through a live or application host     | [Record notebook states](recorder)        |
 | Open recorded notebook states and named reads        | [Notebook recordings](recording)          |
 | Implement or inspect the portable directory          | [Export format](export-format)            |
 | Run commands or consume human and machine output     | [CLI](cli)                                |

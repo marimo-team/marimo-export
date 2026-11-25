@@ -29,6 +29,7 @@ each output uses.
 | Define states and outputs, plan work, prepare, or build                 | [Produce an export](python/produce)                               |
 | Open states and decode outputs                                          | [Read and verify exports](python/reader)                          |
 | Parse value selectors or render a value in an accepted media type       | [Select and represent values](python/values)                      |
+| Record states through a live or application host                        | [Record notebook states](recorder)                                |
 | Drive a local host, read values, and update controls                    | [Python host client](python/host-client)                          |
 | Inspect a notebook or capture a live session                            | [Sessions and inspection](python/sessions-and-inspection)         |
 | Configure retention or record observed inputs                           | [Repository and observations](python/repository-and-observations) |

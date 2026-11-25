@@ -16,7 +16,7 @@ import anyio
 import httpx
 import msgspec
 
-from marimo_export._sse import SSEError, SSEParser
+from marimo_export._sse import SSEError, SSEParser, SSESizeError
 
 from ._connection import Connection, HostError, closed
 
@@ -26,8 +26,9 @@ if TYPE_CHECKING:
     from marimo_export.values import Size
 
 _API = "/api/marimo/v1"
+DEFAULT_MEDIA_BYTES = 64 * 1024 * 1024
 TESTED_HOST = "Tested with marimo 0.26.0."
-_EVENT_LIMIT = 40 * 1024 * 1024
+DEFAULT_EVENT_BYTES = 40 * 1024 * 1024
 _SNAPSHOT_LIMIT = 128 * 1024 * 1024
 _FORBIDDEN_HEADERS = {"authorization", "host", "cookie", "proxy-authorization", "content-length"}
 
@@ -74,6 +75,12 @@ def _operations(record: dict[str, Any]) -> frozenset[str]:
     return frozenset(names)
 
 
+def byte_limit(value: int) -> int:
+    if type(value) is not int or not 0 <= value <= 2**53 - 1:
+        raise ValueError("The byte limit must be a nonnegative safe integer.")
+    return value
+
+
 async def _bytes(response: httpx.Response, limit: int) -> bytes:
     data = bytearray()
     async for chunk in response.aiter_bytes():
@@ -83,16 +90,22 @@ async def _bytes(response: httpx.Response, limit: int) -> bytes:
     return bytes(data)
 
 
-async def frames(response: httpx.Response) -> AsyncIterator[HostEvent]:
+async def frames(
+    response: httpx.Response, max_event_bytes: int = DEFAULT_EVENT_BYTES
+) -> AsyncIterator[HostEvent]:
     """Decode a host or editor SSE stream, preserving its event cursors."""
 
-    parser = SSEParser(_EVENT_LIMIT)
+    parser = SSEParser(max_event_bytes)
     try:
         async for chunk in response.aiter_bytes():
             for event in parser.feed(chunk):
                 yield HostEvent(event.event, _json(event.data), event.id)
         for event in parser.close():
             yield HostEvent(event.event, _json(event.data), event.id)
+    except SSESizeError as error:
+        raise HostError(
+            "too-large", f"A host event exceeds the {max_event_bytes}-byte limit."
+        ) from error
     except SSEError as error:
         raise HostError("invalid-response", str(error)) from error
 
@@ -167,8 +180,13 @@ class HostClient:
         )
         self._values = ValueReader(self)
         self.widgets = WidgetChannel(self)
+        self._owned_notebook: str | None = None
         self._closed = False
         self._close_done = anyio.Event()
+
+    def owns(self, notebook_id: str) -> bool:
+        """Return whether this client owns the active private copy of this notebook."""
+        return not self._closed and self._owned_notebook == notebook_id
 
     @classmethod
     def from_record(
@@ -306,15 +324,17 @@ class HostClient:
         key: str | None = None,
         editor: bool = False,
         headers: Mapping[str, str] | None = None,
+        max_bytes: int = DEFAULT_EVENT_BYTES,
     ) -> dict[str, Any]:
         """Read one bounded JSON response, raising HostError for a problem response."""
 
+        byte_limit(max_bytes)
         try:
             with anyio.fail_after(self.timeout):
                 async with self.response(
                     method, path, params=params, body=body, key=key, editor=editor, headers=headers
                 ) as reply:
-                    return _json(await _bytes(reply, _EVENT_LIMIT))
+                    return _json(await _bytes(reply, max_bytes))
         except TimeoutError as error:
             raise HostError("timeout", "The host request timed out.") from error
 
@@ -327,7 +347,10 @@ class HostClient:
         cursor: str | None = None,
         run_id: str | None = None,
         headers: Mapping[str, str] | None = None,
+        max_event_bytes: int = DEFAULT_EVENT_BYTES,
     ) -> AsyncIterator[AsyncIterator[HostEvent]]:
+        if byte_limit(max_event_bytes) == 0:
+            raise ValueError("The event byte limit must be positive.")
         path = "events" if notebook_id is None else f"notebooks/{segment(notebook_id)}/events"
         params = {"kinds": ",".join(kinds)} if kinds else {}
         if run_id is not None:
@@ -345,7 +368,7 @@ class HostClient:
                 raise HostError("invalid-response", "Expected a server-sent event stream.")
 
             async def active_events() -> AsyncIterator[HostEvent]:
-                async for event in frames(reply):
+                async for event in frames(reply, max_event_bytes):
                     if self._closed:
                         raise closed()
                     yield event
@@ -353,20 +376,27 @@ class HostClient:
             yield active_events()
 
     async def snapshot(
-        self, notebook_id: str | None = None, *, kinds: Collection[str] = ()
+        self,
+        notebook_id: str | None = None,
+        *,
+        kinds: Collection[str] = (),
+        max_bytes: int = _SNAPSHOT_LIMIT,
     ) -> tuple[HostEvent, ...]:
         """Return snapshot records through ready, including its resume cursor."""
 
+        byte_limit(max_bytes)
         snapshot: list[HostEvent] = []
         size = 0
         try:
             with anyio.fail_after(self.timeout):
-                async with self.events(notebook_id, kinds=kinds) as stream:
+                async with self.events(
+                    notebook_id, kinds=kinds, max_event_bytes=max(DEFAULT_EVENT_BYTES, max_bytes)
+                ) as stream:
                     async for event in stream:
                         if event.kind == "reset":
                             raise HostError("reset", "The host reset the initial snapshot.")
                         size += len(msgspec.json.encode(event.data))
-                        if size > _SNAPSHOT_LIMIT or len(snapshot) >= 100_000:
+                        if size > max_bytes or len(snapshot) >= 100_000:
                             raise HostError(
                                 "too-large", "The host snapshot exceeded its size limit."
                             )
@@ -610,6 +640,79 @@ class HostClient:
                 with anyio.move_on_after(min(2, self.timeout), shield=True), suppress(HostError):
                     await self.cancel(notebook_id, run_id)
 
+    async def _notebook_file(self, notebook_id: str) -> str:
+        catalog = await self.snapshot(kinds=("project", "notebook"))
+        book = _record(catalog, "notebook", notebook_id)
+        project = _record(catalog, "project", book["project_id"])
+        root, path = project.get("root"), book.get("path")
+        if not isinstance(root, str) or not isinstance(path, str):
+            raise HostError("not-found", "The editor requires a file-backed notebook.")
+        return str(Path(root) / path)
+
+    async def read_file(
+        self, notebook_id: str, path: str, *, max_bytes: int = 64 * 1024 * 1024
+    ) -> tuple[str, bytes]:
+        """Fetch a notebook public file or virtual file from its site."""
+
+        if self._closed:
+            raise closed()
+        if type(max_bytes) is not int or not 0 <= max_bytes < 2**53:
+            raise ValueError("max_bytes must be a nonnegative safe integer.")
+        if not isinstance(path, str):
+            raise TypeError("A notebook file path must be a string.")
+        parts = path.split("/")
+        if (
+            len(parts) < 2
+            or parts[0] not in {"public", "@file"}
+            or any(part in {"", ".", ".."} for part in parts)
+            or any(ch in "\\:#?%" or ord(ch) < 32 or ord(ch) == 127 for ch in path)
+        ):
+            raise ValueError("Expected a relative notebook public or virtual file path.")
+        expected = None
+        if parts[0] == "@file":
+            length, dash, name = parts[1].partition("-")
+            if (
+                len(parts) != 2
+                or not dash
+                or not name
+                or not length.isascii()
+                or not length.isdecimal()
+                or len(length) > 20
+            ):
+                raise ValueError("Invalid marimo virtual file name.")
+            expected = int(length)
+            if expected > max_bytes:
+                raise HostError("too-large", "The notebook file exceeds the read limit.")
+        headers = {}
+        if self._access is not None:
+            headers["Authorization"] = f"Bearer {self._access}"
+            if parts[0] == "public":
+                headers["X-Notebook-Id"] = quote(await self._notebook_file(notebook_id), safe="")
+        request = self._connection.client.build_request(
+            "GET", self._root + "/" + quote(path, safe="@/"), headers=headers
+        )
+        try:
+            with anyio.fail_after(self.timeout):
+                async with self._connection.stream(request) as reply:
+                    if reply.status_code != 200:
+                        code = {401: "unauthorized", 403: "forbidden", 404: "not-found"}.get(
+                            reply.status_code, "host-error"
+                        )
+                        raise HostError(
+                            code,
+                            f"Notebook file {path!r} returned HTTP {reply.status_code}.",
+                            status=reply.status_code,
+                        )
+                    data = await _bytes(reply, max_bytes if expected is None else expected)
+                    if expected is not None and len(data) != expected:
+                        raise HostError("invalid-response", "A virtual file changed byte length.")
+                    mime = reply.headers.get("Content-Type", "application/octet-stream")
+                    return mime.partition(";")[0].strip().lower(), data
+        except (TimeoutError, httpx.TimeoutException) as error:
+            raise HostError("timeout", "The notebook file read timed out.") from error
+        except httpx.HTTPError as error:
+            raise HostError("connection-failed", "The notebook file connection failed.") from error
+
     async def read_value(
         self,
         notebook_id: str,
@@ -618,18 +721,28 @@ class HostClient:
         pointer: str = "",
         accept: Sequence[str] = (),
         size: Size | None = None,
+        max_bytes: int = DEFAULT_MEDIA_BYTES,
     ) -> ValueRead:
         try:
             with anyio.fail_after(self.timeout):
                 return await self._values.read(
-                    notebook_id, variable_id, pointer=pointer, accept=accept, size=size
+                    notebook_id,
+                    variable_id,
+                    pointer=pointer,
+                    accept=accept,
+                    size=size,
+                    max_bytes=byte_limit(max_bytes),
                 )
         except TimeoutError as error:
             raise HostError("timeout", "The host value read timed out.") from error
 
-    async def read_media(self, notebook_id: str, handle: MediaHandle) -> bytes:
+    async def read_media(
+        self, notebook_id: str, handle: MediaHandle, *, max_bytes: int = DEFAULT_MEDIA_BYTES
+    ) -> bytes:
         try:
             with anyio.fail_after(self.timeout):
-                return await self._values.media(notebook_id, handle)
+                return await self._values.media(
+                    notebook_id, handle, max_bytes=byte_limit(max_bytes)
+                )
         except TimeoutError as error:
             raise HostError("timeout", "The host media read timed out.") from error

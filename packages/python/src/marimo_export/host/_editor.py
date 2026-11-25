@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -31,27 +30,7 @@ class EditorWidgets:
     async def _open(
         self, notebook_id: str, runtime_id: str | None
     ) -> AsyncIterator[tuple[str, JsonObject, JsonObject, AsyncIterator[HostEvent]]]:
-        catalog = await self.host.snapshot(kinds=("project", "notebook"))
-        roots = {
-            project["id"]: project["root"]
-            for event in catalog
-            if event.kind == "project"
-            and isinstance(project := event.data["project"], dict)
-            and isinstance(project.get("id"), str)
-            and isinstance(project.get("root"), str)
-        }
-        path = None
-        for event in catalog:
-            if event.kind != "notebook":
-                continue
-            notebook = json_object(event.data["notebook"])
-            if notebook["id"] == notebook_id and isinstance(notebook.get("project_id"), str):
-                root = roots.get(str(notebook["project_id"]))
-                if isinstance(root, str) and isinstance(notebook["path"], str):
-                    path = str(Path(root) / notebook["path"])
-                break
-        if path is None:
-            raise HostError("not-found", "The editor requires a file-backed notebook.")
+        path = await self.host._notebook_file(notebook_id)
         session_id = uuid4().hex
         params = {
             "session_id": session_id,

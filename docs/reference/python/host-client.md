@@ -89,6 +89,10 @@ through `ready`. Use `async with host.events(notebook, kinds=(...)) as events`
 and `async for event in events` for a continuing stream. Omit the notebook
 ID for the host catalog. `HostEvent.kind` identifies the event, `.data`
 contains its protocol envelope, and `.id` is its opaque resume cursor.
+`snapshot(max_bytes=...)` accepts up to 128 MiB of retained records by
+default. `events(max_event_bytes=...)` accepts up to 40 MiB per event by
+default. Raise the corresponding limit when an output carries a large inline
+image or other representation.
 Pass it as `cursor=` to resume. A `reset` asks the client to rebuild its
 view from a fresh snapshot. Subscribe before submitting work when every
 intermediate event matters. Each notebook stream supplies a
@@ -123,7 +127,7 @@ Start the runtime before reading widget state or sending writes. If the host off
 this notebook, the client respects that permission. Emulated reads require
 permission to run scratch Python. Formatting a value can execute the value's own Python code.
 
-`read_value(notebook, variable_id, *, pointer="", accept=(), size=None)`
+`read_value(notebook, variable_id, *, pointer="", accept=(), size=None, max_bytes=64 << 20)`
 returns a `ValueRead` with the variable's revision and its content.
 Find the current variable ID in the notebook stream. Pass a
 [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) to select a field
@@ -133,7 +137,9 @@ requests the notebook's native rendering.
 Inline `ValueMedia` supplies `mimetype` and `data`. A `MediaHandle`
 supplies `mimetype`, `size`, and an opaque ID. Use
 `await host.read_media(notebook, handle)` to fetch the bytes while the
-variable revision is current. For example, requesting
+variable revision is current. Both value reads and media downloads default to
+64 MiB of representation bytes. For a larger table, pass the same
+`max_bytes` to both calls. For example, requesting
 `application/vnd.apache.arrow.stream` for a table yields an
 [Arrow IPC stream](https://arrow.apache.org/docs/format/Columnar.html#ipc-streaming-format).
 Copy the bytes before changing state if the application needs to retain them.

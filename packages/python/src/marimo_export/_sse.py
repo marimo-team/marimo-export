@@ -10,6 +10,10 @@ class SSEError(ValueError):
     """Raised when a server-sent event stream violates its bounds."""
 
 
+class SSESizeError(SSEError):
+    """An event exceeds the caller's byte budget."""
+
+
 @dataclass(frozen=True)
 class SSEEvent:
     event: str
@@ -29,6 +33,7 @@ class SSEParser:
             raise ValueError("maximum_event_bytes must be a positive integer.")
         self._maximum = maximum_event_bytes
         self._buffer = bytearray()
+        self._scanned = 0
         self._event = b""
         self._id: bytes | None = None
         self._data: list[bytes] = []
@@ -46,11 +51,13 @@ class SSEParser:
         self._buffer.extend(chunk)
         events: list[SSEEvent] = []
         while True:
-            newline = self._buffer.find(b"\n")
+            newline = self._buffer.find(b"\n", self._scanned)
             if newline < 0:
+                self._scanned = len(self._buffer)
                 if self._event_wire_bytes + len(self._buffer) > self._maximum:
-                    raise SSEError("Kernel event exceeded the transport limit.")
+                    raise SSESizeError("Kernel event exceeded the transport limit.")
                 return tuple(events)
+            self._scanned = 0
             line = bytes(self._buffer[:newline])
             del self._buffer[: newline + 1]
             wire_bytes = len(line) + 1
@@ -101,7 +108,7 @@ class SSEParser:
 
         self._event_wire_bytes += wire_bytes
         if self._event_wire_bytes > self._maximum:
-            raise SSEError("Kernel event exceeded the transport limit.")
+            raise SSESizeError("Kernel event exceeded the transport limit.")
 
         if line.startswith(b":"):
             return None
@@ -121,7 +128,7 @@ class SSEParser:
             if self._data:
                 next_bytes += 1
             if next_bytes > self._maximum:
-                raise SSEError("Kernel event exceeded the transport limit.")
+                raise SSESizeError("Kernel event exceeded the transport limit.")
             self._data.append(value)
             self._data_bytes = next_bytes
         return None
