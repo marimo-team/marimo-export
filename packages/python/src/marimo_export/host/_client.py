@@ -497,11 +497,21 @@ class HostClient:
         while True:
             catalog, offered = await self._grants_catalog(("host", "project", "notebook"))
             projects = _projects(catalog)
+            for project_id, project in projects.items():
+                root = project.get("root")
+                if isinstance(root, str) and Path(root).is_absolute():
+                    projects[project_id] = {**project, "root": str(Path(root).resolve())}
             files: dict[str, Path] = {}
             for book, path in _catalog_files(catalog, projects):
-                if path == served or (directory and path.is_relative_to(served)):
-                    self._check_grants(self._capabilities(offered, book), operations)
-                    files[book["id"]] = path
+                if directory:
+                    if not path.is_relative_to(served) or not path.resolve().is_relative_to(served):
+                        continue
+                elif path != served and (
+                    not path.is_relative_to(served.parent) or path.resolve() != served
+                ):
+                    continue
+                self._check_grants(self._capabilities(offered, book), operations)
+                files[book["id"]] = path
             if directory:
                 if any(
                     project.get("status") in {"indexed", "partial"}

@@ -167,7 +167,13 @@ def _remove_record(record: HostRecord, directory: Path) -> None:
         path.unlink(missing_ok=True)
 
 
-def _share_nested_caches(files: Mapping[str, Path], project: Path, copied: Path) -> None:
+def _share_nested_caches(
+    files: Mapping[str, Path],
+    project: Path,
+    copied: Path,
+    source_prefix: Path | None,
+    target_prefix: Path | None,
+) -> None:
     for directory in {file.parent for file in files.values()}:
         if (
             directory != copied
@@ -176,7 +182,7 @@ def _share_nested_caches(files: Mapping[str, Path], project: Path, copied: Path)
         ):
             original = project / directory.relative_to(copied)
             if original.is_dir() and original.resolve() == original:
-                link_cache(original, directory)
+                link_cache(original, directory, source_prefix, target_prefix)
 
 
 @asynccontextmanager
@@ -260,21 +266,35 @@ async def open_host(
     temporary = tempfile.TemporaryDirectory(prefix="marimo-export-host-") if copy else None
     try:
         served = source
+        source_prefix = target_prefix = None
         if temporary is not None:
             scratch = Path(temporary.name).resolve()
             target = scratch / (project.name or "project")
+            for key, value in child_env.items():
+                if not value or (
+                    key != "PYTHONPYCACHEPREFIX"
+                    and (os.name != "nt" or key.upper() != "PYTHONPYCACHEPREFIX")
+                ):
+                    continue
+                # Interpret a relative prefix in the author's project. Session
+                # state and bytecode stay under the launch's temporary directory.
+                source_prefix = (project / value).resolve()
+                target_prefix = scratch / f"{target.name}.pycache"
+                child_env[key] = str(target_prefix)
             served = await anyio.to_thread.run_sync(
                 functools.partial(
-                    copy_notebook, source, target, copy_limit, exclude, share_cache=share_cache
+                    copy_notebook,
+                    source,
+                    target,
+                    copy_limit,
+                    exclude,
+                    share_cache=share_cache and source_prefix is None,
                 )
             )
-            if not share_cache:
-                # marimo mirrors notebook caches under Python's bytecode cache prefix.
-                for key in child_env:
-                    if key == "PYTHONPYCACHEPREFIX" or (
-                        os.name == "nt" and key.upper() == "PYTHONPYCACHEPREFIX"
-                    ):
-                        child_env[key] = str(scratch / f"{target.name}.pycache")
+            if share_cache and source_prefix is not None:
+                await anyio.to_thread.run_sync(
+                    link_cache, project, target, source_prefix, target_prefix
+                )
         working_directory = served if directory else served.parent
         records = working_directory / _directory(child_env)
         token = secrets.token_urlsafe(32)
@@ -326,16 +346,19 @@ async def open_host(
 
                     job = WindowsJob.create_for_process(process.pid)
                 assert process.stdin is not None
-                with process.stdin as stream:
+                # A launcher that exits immediately may close stdin before the
+                # token write. Report its exit through discovery with its output.
+                with suppress(BrokenPipeError), process.stdin as stream:
                     stream.write(token.encode("ascii") + b"\n")
                 with anyio.move_on_after(max(0, deadline - anyio.current_time())) as wait:
                     while record is None:
                         if process.poll() is not None:
                             if _port_busy(port) and anyio.current_time() < deadline:
                                 break
-                            raise RuntimeError(
+                            raise HostError(
+                                "no-host-record",
                                 f"The marimo command exited ({process.returncode}) before "
-                                f"publishing its host protocol v1 record. {TESTED_HOST}"
+                                f"publishing its host protocol v1 record. {TESTED_HOST}",
                             )
                         record = await anyio.to_thread.run_sync(
                             _record_for_process, records, process.pid, port
@@ -344,7 +367,7 @@ async def open_host(
                             await anyio.sleep(0.05)
                 if wait.cancelled_caught:
                     raise HostError(
-                        "timeout",
+                        "no-host-record",
                         f"The owned host did not publish a usable host protocol v1 record "
                         f"within {startup_timeout:g} s. {TESTED_HOST}",
                     )
@@ -362,7 +385,12 @@ async def open_host(
                         files = await client._opened_files(served, directory, required_operations)
                         if copy and share_cache:
                             await anyio.to_thread.run_sync(
-                                _share_nested_caches, files, project, working_directory
+                                _share_nested_caches,
+                                files,
+                                project,
+                                working_directory,
+                                source_prefix,
+                                target_prefix,
                             )
                         if copy:
                             client._copy_roots = project, working_directory
@@ -400,7 +428,10 @@ async def open_host(
                     raise error
                 if isinstance(error, HostError):
                     raise HostError(
-                        error.code, f"{error} Child output: {detail}", status=error.status
+                        error.code,
+                        f"{error} Child output: {detail}",
+                        status=error.status,
+                        problem=error.problem,
                     ) from error
                 raise RuntimeError(f"{error} Child output: {detail}") from error
             finally:

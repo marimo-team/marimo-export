@@ -11,7 +11,7 @@ from pathlib import Path
 
 import psutil
 import pytest
-from marimo_export.host import CopyLimitError, ValueMedia
+from marimo_export.host import CopyLimitError, HostClient, HostError, ValueMedia
 from marimo_export.host._copy import _clone, copy_notebook
 from marimo_export.host._discovery import discover_hosts
 from marimo_export.host._managed import open_host
@@ -186,8 +186,6 @@ def _(mo):
 async def test_owned_discovery_reports_only_its_process_version(
     tmp_path: Path, record_directory: str
 ) -> None:
-    from marimo_export.host._client import HostError
-
     project = tmp_path / "project"
     project.mkdir()
     notebook = project / "report.py"
@@ -224,8 +222,6 @@ async def test_owned_discovery_reports_only_its_process_version(
 async def test_owned_command_with_no_discovery_record_names_expected_protocol(
     tmp_path: Path,
 ) -> None:
-    from marimo_export.host._client import HostError
-
     notebook = tmp_path / "report.py"
     notebook.touch()
     with pytest.raises(HostError, match=r"host protocol v1.*Tested with marimo") as info:
@@ -235,7 +231,7 @@ async def test_owned_command_with_no_discovery_record_names_expected_protocol(
             startup_timeout=0.25,
         ):
             pytest.fail("The command exposed no host")
-    assert info.value.code == "timeout"
+    assert info.value.code == "no-host-record"
 
 
 @pytest.mark.asyncio
@@ -254,7 +250,7 @@ async def test_owned_command_exit_reaps_its_detached_child(tmp_path: Path) -> No
         "os._exit(7)\n"
     )
     try:
-        with pytest.raises(RuntimeError, match="exited"):
+        with pytest.raises(HostError, match="exited"):
             async with open_host(notebook, command=(sys.executable, "-c", command)):
                 pytest.fail("The failed launcher exposed no host")
         if psutil.pid_exists(int(pid_path.read_text())):
@@ -360,7 +356,7 @@ async def test_failed_launch_reports_redacted_child_output(
         "print(sys.stdin.readline().strip(), os.environ['EXAMPLE_API_KEY'])\n"
         "sys.exit(17)\n"
     )
-    with pytest.raises(RuntimeError, match=r"exited \(17\)") as caught:
+    with pytest.raises(HostError, match=r"exited \(17\)") as caught:
         async with open_host(
             notebook,
             command=(sys.executable, "-c", launcher),
@@ -368,6 +364,7 @@ async def test_failed_launch_reports_redacted_child_output(
             environment={**os.environ, "EXAMPLE_API_KEY": "example-redaction-value"},
         ):
             pytest.fail("The launcher should exit")
+    assert caught.value.code == "no-host-record"
     message = str(caught.value)
     assert "Sandbox selected" in message
     assert "Cannot load package" in message
@@ -393,8 +390,6 @@ def test_private_copy_can_clone_a_large_file_under_a_zero_copy_budget(tmp_path: 
 async def test_start_timeout_reports_flushed_lines_and_omits_partial_credentials(
     tmp_path: Path,
 ) -> None:
-    from marimo_export.host import HostError
-
     source = tmp_path / "report.py"
     source.touch()
     launcher = (
@@ -406,14 +401,29 @@ async def test_start_timeout_reports_flushed_lines_and_omits_partial_credentials
     with pytest.raises(HostError, match="Waiting to open the notebook") as caught:
         async with open_host(source, command=(sys.executable, "-c", launcher), startup_timeout=1.0):
             pytest.fail("The host should time out")
-    assert caught.value.code == "timeout"
+    assert caught.value.code == "no-host-record"
     assert "incomplete-example" not in str(caught.value)
 
 
 @pytest.mark.asyncio
-async def test_host_readiness_and_client_calls_have_independent_deadlines(tmp_path: Path) -> None:
-    from marimo_export.host import HostError
+async def test_catalog_timeout_after_discovery_uses_client_timeout_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "report.py"
+    source.write_text("import marimo\napp = marimo.App()\n", encoding="utf-8")
 
+    async def catalog_timeout(*args: object) -> None:
+        raise TimeoutError
+
+    monkeypatch.setattr(HostClient, "_opened_files", catalog_timeout)
+    with pytest.raises(HostError, match="become ready") as caught:
+        async with open_host(source, command=(sys.executable, "-m", "marimo")):
+            pytest.fail("The catalog should time out")
+    assert caught.value.code == "timeout"
+
+
+@pytest.mark.asyncio
+async def test_host_readiness_and_client_calls_have_independent_deadlines(tmp_path: Path) -> None:
     source = tmp_path / "report.py"
     source.write_text("import marimo\napp = marimo.App()\n", encoding="utf-8")
     async with open_host(

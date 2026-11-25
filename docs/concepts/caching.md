@@ -36,9 +36,8 @@ when console text is part of the material you publish.
 `open_host()` runs the notebook in a private copy of its folder. The copy's
 `__marimo__/cache` links to the corresponding directory in the author’s
 folder, so fresh hosts can use the same native computation cache.
-`PYTHONPYCACHEPREFIX` can redirect marimo's cache into a path specific to
-the temporary copy. Run the host with that variable unset when you rely on
-shared cell caching across private copies.
+When `PYTHONPYCACHEPREFIX` is set, the copy links to the author's mirrored
+cache under that prefix.
 
 A recording remains readable after the host exits or the computation cache
 is cleared. Keep the complete recording directory to retain its states.

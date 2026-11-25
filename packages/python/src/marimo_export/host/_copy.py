@@ -81,13 +81,27 @@ def _real_directory(path: Path) -> None:
         raise ValueError(f"Shared marimo cache must reside in a regular directory: {path}")
 
 
-def link_cache(source: Path, target: Path) -> None:
+def _notebook_state(directory: Path, prefix: Path | None) -> Path:
+    if prefix is not None:
+        # marimo mirrors the absolute notebook directory under the prefix.
+        directory = prefix.joinpath(*directory.parts[1:])
+        directory.mkdir(parents=True, exist_ok=True)
+    return directory / "__marimo__"
+
+
+def link_cache(
+    source: Path,
+    target: Path,
+    source_prefix: Path | None = None,
+    target_prefix: Path | None = None,
+) -> None:
     """Link a private notebook directory's computation cache to the author's cache."""
-    state = source / "__marimo__"
+    state = _notebook_state(source, source_prefix)
+    private = _notebook_state(target, target_prefix)
     _real_directory(state)
     _real_directory(state / "cache")
-    _real_directory(target / "__marimo__")
-    _directory_link(state / "cache", target / "__marimo__" / "cache")
+    _real_directory(private)
+    _directory_link(state / "cache", private / "cache")
 
 
 def _patterns(exclude: Collection[str]) -> tuple[tuple[str, ...], ...]:

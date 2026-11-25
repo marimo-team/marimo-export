@@ -159,3 +159,46 @@ async def test_private_project_caches_are_fresh_on_each_launch(
         assert list(entry.parent.iterdir()) == [entry]
         assert entry.read_text(encoding="utf-8") == "warm cache"
     assert not shared_prefix.exists()
+
+
+@pytest.mark.application
+@pytest.mark.asyncio
+@pytest.mark.parametrize("relative_prefix", [False, True], ids=["absolute", "relative"])
+async def test_copied_project_reuses_author_caches_under_bytecode_prefix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, relative_prefix: bool
+) -> None:
+    project = tmp_path / "research"
+    nested = project / "reports"
+    nested.mkdir(parents=True)
+    prefix = tmp_path / "author-cache"
+    monkeypatch.setenv("PYTHONPYCACHEPREFIX", "../author-cache" if relative_prefix else str(prefix))
+    counters = []
+    for folder in (project, nested):
+        counter = tmp_path / f"{folder.name}.runs"
+        counters.append(counter)
+        source = _NOTEBOOK.replace(
+            "    total = 42",
+            "    from pathlib import Path as _Path\n"
+            f"    with _Path({str(counter)!r}).open('a') as _counter:\n"
+            "        _counter.write('run')\n"
+            "    total = 42",
+        )
+        (folder / "analysis.py").write_text(source, encoding="utf-8")
+
+    for copy in (False, True, True):
+        async with open_host(project, command=_MARIMO, copy=copy, cache_cells=True) as (host, ids):
+            assert len(ids) == 2
+            for book in ids:
+                await host.start(book)
+                run = await host.run_cells(book)
+                assert run["state"]["outcome"]["kind"] == "succeeded"
+        assert [counter.read_text(encoding="utf-8") for counter in counters] == ["run", "run"]
+        if not copy:
+            author_output = {
+                path.relative_to(prefix) for path in prefix.glob("**/__marimo__/cache")
+            }
+            assert {path.parent.parent.name for path in author_output} == {"research", "reports"}
+        else:
+            assert {path.relative_to(prefix) for path in prefix.glob("**/__marimo__/cache")} == (
+                author_output
+            )

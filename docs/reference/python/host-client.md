@@ -120,7 +120,9 @@ requests and attachments. `startup_timeout` allows 60 seconds by default for the
 launched process to publish its record and serve its catalog. The yielded client
 uses `timeout` for host calls (30 seconds by default). Raise it for value reads
 queued behind long cell runs. Startup failures include a bounded tail of the
-child's stdout and stderr, with credentials redacted.
+child's stdout and stderr, with credentials redacted. A child exit before
+discovery or a discovery deadline raises `HostError` with code
+`no-host-record`. A catalog deadline after discovery uses code `timeout`.
 
 ### Cell caching
 
@@ -136,12 +138,11 @@ hosts, add the following to its [inline script metadata](https://peps.python.org
 # ///
 ```
 
-With the standard cache location, later hosts reuse computations through the
-linked cache directory. When the host inherits `PYTHONPYCACHEPREFIX`, marimo
-mirrors each private notebook path under that prefix. Unset it in the
-launch environment when you want owned hosts to share entries. With
-`share_cache=False`, the launcher places an inherited prefix inside the
-temporary directory for that launch.
+Later hosts reuse computations through the linked cache directory. When
+`PYTHONPYCACHEPREFIX` is set, the launcher uses the author's mirrored cache
+directory and resolves a relative prefix from the authored project root.
+The copy's bytecode and session state stay in the temporary directory for
+that launch.
 
 In marimo 0.26.0, restoring a cached matplotlib figure can leave later
 cells with a missing `marimo._output.mpl` error. A slider defined by one
