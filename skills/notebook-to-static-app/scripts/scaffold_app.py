@@ -34,7 +34,7 @@ LOADER_DEPENDENCIES = {
     "text": {},
     "vegalite": {"vega-embed": "^7.2.0"},
 }
-_SUPPORTED_PYTHON = SpecifierSet(">=3.10,<3.15")
+_SUPPORTED_PYTHON = SpecifierSet(">=3.11,<3.15")
 
 
 def main() -> None:
@@ -112,7 +112,7 @@ def main() -> None:
         _write_pyproject(
             staging / "pyproject.toml",
             slug=slug,
-            requires_python=metadata.get("requires-python", ">=3.10"),
+            requires_python=metadata.get("requires-python", ">=3.11"),
             dependencies=metadata.get("dependencies", []),
             package_version=package_version,
             python_package=(
@@ -150,7 +150,7 @@ def _script_metadata(path: Path) -> dict[str, object]:
         (index for index, line in enumerate(lines) if line.strip() == "# /// script"), None
     )
     if start is None:
-        return {"dependencies": [], "requires-python": ">=3.10,<3.15"}
+        return {"dependencies": [], "requires-python": ">=3.11,<3.15"}
     end = next(
         (index for index in range(start + 1, len(lines)) if lines[index].strip() == "# ///"),
         None,
@@ -165,7 +165,7 @@ def _script_metadata(path: Path) -> dict[str, object]:
         body.append(value[1:] if value.startswith(" ") else value)
     parsed = tomllib.loads("\n".join(body))
     dependencies = parsed.get("dependencies", [])
-    requires_python = parsed.get("requires-python", ">=3.10")
+    requires_python = parsed.get("requires-python", ">=3.11")
     if not isinstance(dependencies, list) or any(
         not isinstance(item, str) for item in dependencies
     ):
@@ -214,9 +214,9 @@ def _validate_requires_python(value: str) -> str:
             candidates.add(Version(".".join(map(str, (*release[:-1], release[-1] + 1)))))
     if not any(combined.contains(candidate, prereleases=True) for candidate in candidates):
         raise SystemExit(
-            f"notebook requires-python {value!r} does not intersect marimo-export >=3.10,<3.15"
+            f"notebook requires-python {value!r} does not intersect marimo-export >=3.11,<3.15"
         )
-    floor = Version("3.10")
+    floor = Version("3.11")
     ceiling = Version("3.15")
     if not any(
         candidate < floor and requested.contains(candidate, prereleases=True)
@@ -245,7 +245,7 @@ def _validate_requires_python(value: str) -> str:
             has_upper_bound = True
         effective.append(str(specifier))
     if not has_lower_bound:
-        effective.append(">=3.10")
+        effective.append(">=3.11")
     if not has_upper_bound:
         effective.append("<3.15")
     return str(SpecifierSet(",".join(effective)))
@@ -348,7 +348,7 @@ def _write_pyproject(
         if isinstance(item, str) and _requirement_name(item) != "marimo-export"
     ]
     requirement = (
-        "marimo-export[all]"
+        "marimo-export[producer]"
         if python_package is not None
         else _published_packages(package_version)[0]
     )
@@ -427,10 +427,10 @@ def _published_packages(version: str) -> tuple[str, str]:
         wheel = f"{downloads}/marimo_export-{version}-py3-none-any.whl"
         browser_version = version.replace(".dev", "-dev.")
         return (
-            f"marimo-export[all] @ {wheel}",
+            f"marimo-export[producer] @ {wheel}",
             f"{downloads}/marimo-team-marimo-export-{browser_version}.tgz",
         )
-    return f"marimo-export[all]=={version}", version
+    return f"marimo-export[producer]=={version}", version
 
 
 def _requirement_name(requirement: str) -> str:

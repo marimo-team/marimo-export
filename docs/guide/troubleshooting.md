@@ -10,7 +10,7 @@ details, and cause before changing files or clearing repository state.
 
 | Symptom or code                                                                         | Start here                                                                |
 | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `runtime_distribution_unavailable`                                                      | [Install the exporter package](#an-exporter-package-is-missing)           |
+| `runtime_distribution_unavailable`, `marimo_incompatible`                               | [Check the producer installation](#check-the-local-environment)           |
 | `state_input_invalid`, `state_not_found`, `state_unavailable`                           | [Inspect state selection](#a-state-cannot-be-resolved)                    |
 | `export_invalid` with `index_values` or `index_bytes`                                   | [Reduce the export](#the-export-cannot-fit-the-index)                     |
 | `destination_exists`, `destination_changed`, `export_commit_failed`                     | [Inspect the destination](#the-destination-cannot-commit)                 |
@@ -32,24 +32,24 @@ Run:
 uv run marimo-export doctor --json
 ```
 
-The result reports the effective export repository, Python executable and
+Install `marimo-export[producer]` in the Python environment that executes the
+notebook. The result reports the effective export repository, Python executable and
 version, marimo-export version, and pinned marimo compatibility. A failed
 compatibility check exits with code `4` and keeps diagnostic details in the
 result.
 
 ## An exporter package is missing
 
-Symptom: preparation reports `runtime_distribution_unavailable`.
-
-Install the extra owned by that producer representation:
+If preparation reports a missing package, add it to the Python environment
+that runs the notebook. For example, to render an Altair chart as PNG:
 
 ```bash
-uv add "marimo-export[charts]"     # Altair Vega-Lite and chart media
-uv add "marimo-export[parquet]"   # Parquet
-uv add "marimo-export[anywidget]" # AnyWidget
+uv add vl-convert-python
 ```
 
-Run `uv run marimo-export plan` again, then rebuild the missing state.
+A Parquet output needs `pyarrow`, and an AnyWidget output needs the notebook's
+`anywidget` package. For live capture, restart the notebook session in the
+updated environment and retry the capture.
 
 ## A state input is invalid or nonportable
 
@@ -252,7 +252,8 @@ Check the server URL and credentials:
 - plain HTTP is accepted for loopback hosts
 - remote hosts require HTTPS
 - the URL cannot contain credentials, a query, or a fragment
-- `MARIMO_EXPORT_ACCESS_TOKEN` supplies the bearer credential
+- `MARIMO_EXPORT_HOST_TOKEN` selects the local host API and authenticates host requests
+- `MARIMO_EXPORT_ACCESS_TOKEN` supplies the edit-server and asset bearer credential
 - `MARIMO_EXPORT_SERVER_TOKEN` supplies marimo's server-token header
 - redirects are rejected
 
@@ -262,7 +263,11 @@ List sessions before capture:
 uv run marimo-export inspect https://notebooks.example --json
 ```
 
-A timeout means the client stopped waiting. The remote scratchpad operation may
+If a host `Session` raises `runtime_changed`, the kernel restarted or ended.
+Wait for a ready runtime and select the notebook again with
+`client.session(session.id)`.
+
+A timeout means the client stopped waiting. A remote edit-session operation may
 still be running, so marimo-export does not retry it automatically.
 
 `bridge_version_mismatch` means the client and selected kernel loaded different

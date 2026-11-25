@@ -190,30 +190,32 @@ needs the portable source shape.
 
 ## Built-in exporters
 
-Typed factories return immutable `ExporterSpec` values. Install the matching
-producer extra before preparing the export.
+Typed factories return immutable `ExporterSpec` values. Install
+`marimo-export[producer]` in the notebook environment, then add the libraries
+needed by the selected inputs and formats.
 
 ```python
 from marimo_export.exporters import altair, anywidget, blob, media, parquet
 ```
 
-| Factory                                                                              | Defaults                                             | Producer extra |
-| ------------------------------------------------------------------------------------ | ---------------------------------------------------- | -------------- |
-| `media(accept, *, scale=1.0, size=None)`                                             | Media types in preference order, positive scale      | Base package   |
-| `altair.vegalite()`                                                                  | No options                                           | `charts`       |
-| `altair.png(*, scale=1.0)`                                                           | Positive finite scale                                | `charts`       |
-| `anywidget.bundle()`                                                                 | No options                                           | `anywidget`    |
-| `parquet.table(*, compression="snappy", filename=None)`                              | `snappy`, `none`, `gzip`, `brotli`, `lz4`, or `zstd` | `parquet`      |
-| `blob.json(*, media_type="application/json", filename=None, metadata=None)`          | Canonical JSON bytes                                 | Base package   |
-| `blob.text(*, media_type="text/plain; charset=utf-8", filename=None, metadata=None)` | UTF-8 text                                           | Base package   |
-| `blob.html(*, filename=None, metadata=None)`                                         | UTF-8 HTML                                           | Base package   |
+| Factory                                                                              | Defaults                                             | Format library                                                                                       |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `media(accept, *, scale=1.0, size=None)`                                             | Media types in preference order, positive scale      | Depends on the value and requested media type                                                        |
+| `altair.vegalite()`                                                                  | No options                                           | [Altair](https://altair-viz.github.io/) for chart objects. A Vega-Lite mapping is accepted directly. |
+| `altair.png(*, scale=1.0)`                                                           | Positive finite scale                                | [vl-convert-python](https://pypi.org/project/vl-convert-python/) renders the PNG                     |
+| `anywidget.bundle()`                                                                 | No options                                           | [anywidget](https://anywidget.dev/) supplies the notebook widget                                     |
+| `parquet.table(*, compression="snappy", filename=None)`                              | `snappy`, `none`, `gzip`, `brotli`, `lz4`, or `zstd` | [PyArrow](https://arrow.apache.org/docs/python/parquet.html) writes the table                        |
+| `blob.json(*, media_type="application/json", filename=None, metadata=None)`          | Canonical JSON bytes                                 | Included with the producer                                                                           |
+| `blob.text(*, media_type="text/plain; charset=utf-8", filename=None, metadata=None)` | UTF-8 text                                           | Included with the producer                                                                           |
+| `blob.html(*, filename=None, metadata=None)`                                         | UTF-8 HTML                                           | Included with the producer                                                                           |
 
 `media()` renders the selected value in the first media type of `accept` that
 it supports, with the rules of
-[`represent()`](values#represent). It needs no extra for matplotlib figures and
-display methods. Altair charts need the `charts` extra. A PNG that it renders
-from a figure or chart records its display size as `width` and `height` in the
-`BlobAsset` metadata. A [`Size`](values#size) draws a matplotlib figure or a
+[`represent()`](values#represent). It draws matplotlib figures with the
+notebook's matplotlib and calls display methods on other values. It uses
+`vl-convert-python` for PDF, SVG, and PNG renderings of Vega-Lite charts. A PNG
+rendered from a figure or chart records its display size as `width` and `height`
+in the `BlobAsset` metadata. A [`Size`](values#size) draws a matplotlib figure or a
 single or layered Vega-Lite chart at that size in points, such as the column
 width a document measured or the height at which it places an image. One output
 keeps one media type across states, so give each state a value of the same kind.
@@ -239,9 +241,7 @@ column_figure = OutputSpec.export("figure", media(["application/pdf"], size=Size
 accepted Parquet compression strings.
 
 `filename` must become a portable basename when the exporter returns its
-`BlobAsset`. `metadata` must be a portable JSON object. Missing optional Python
-distributions raise an output failure with code
-`runtime_distribution_unavailable`.
+`BlobAsset`. `metadata` must be a portable JSON object.
 
 ### `ExporterSpec` and `importable()`
 

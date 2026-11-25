@@ -40,22 +40,19 @@ running Python or receiving the notebook source.
 
 ## Install
 
-Add the package to a Python project with [uv](https://docs.astral.sh/uv/):
+To prepare exports on Python 3.11–3.14, install the producer with [uv](https://docs.astral.sh/uv/):
 
 ```bash
-uv add marimo-export
+uv add "marimo-export[producer]"
 ```
 
-The package installs the marimo release it pins. Add the optional exporter
-families selected by your `ExportSpec`:
+The producer installs the marimo runtime. Declare the libraries your notebook
+uses in its Python environment. For example, add `pyarrow` when an exporter
+writes a Parquet table, or `vl-convert-python` when it renders a Vega-Lite
+chart as an image.
 
-```bash
-uv add "marimo-export[charts,parquet,anywidget]"
-```
-
-The base package supports JSON, native marimo values, and custom exporter
-callables. `charts` adds Altair and PNG charts, `parquet` adds Parquet tables,
-and `anywidget` adds AnyWidget bundles. `all` installs every family.
+To open or verify existing exports on Python 3.10–3.14, run
+`uv add marimo-export`.
 
 ## Quickstart
 

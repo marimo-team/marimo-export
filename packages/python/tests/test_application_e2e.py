@@ -162,12 +162,16 @@ def test_notebook_application_builds_reuses_and_captures_export(tmp_path: Path) 
     server = ManagedServer(_NOTEBOOK, timeout=NOTEBOOK_TIMEOUT)
     try:
         server.activate()
+        with Client(
+            server.base_url, access_token=server.access_token, timeout=NOTEBOOK_TIMEOUT
+        ) as client:
+            session_id = client.session().id
         capture = _run(
             "marimo-export",
             "capture",
             server.base_url,
             "--session",
-            server.session_id,
+            session_id,
             "--spec",
             str(_SPEC),
             "--output",
@@ -188,7 +192,7 @@ def test_notebook_application_builds_reuses_and_captures_export(tmp_path: Path) 
             access_token=server.access_token,
             timeout=NOTEBOOK_TIMEOUT,
         ) as client:
-            assert client.session(server.session_id).id == server.session_id
+            assert client.session(session_id).id == session_id
     finally:
         server.stop()
 

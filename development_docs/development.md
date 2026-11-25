@@ -181,14 +181,13 @@ identity, transaction, lease, fence, or cleanup path.
 
 ## Change the Marimo adapter
 
-The package pins its supported marimo release in
-`packages/python/pyproject.toml`. `_marimo/compat/release.json` records the
-release commit and source digests required by the cache adapter. Update the pin,
-release record, focused probe, adapter tests, and live build and capture evidence
-together.
+The `producer` extra in `packages/python/pyproject.toml` selects the marimo
+source revision. The workspace can use an editable checkout at that revision
+while developing the host client. `_marimo/compat/release.json` records the
+distribution version, commit, and source digests for the private kernel
+operations. When changing the revision, check both the host wire contract and
+those kernel operations.
 
-The Marimo checkout is an external source reference for this integration.
-Implement current adapter behavior in marimo-export through package-owned ports.
 Read [Execution and caching](architecture/execution-and-caching.md). Proposed
 public Marimo seams live in
 [marimo upstream capabilities](proposals/marimo-upstream-capabilities.md).

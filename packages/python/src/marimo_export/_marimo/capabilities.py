@@ -86,7 +86,7 @@ class KernelRun:
 
 @dataclass(frozen=True, slots=True)
 class NativeReceipt:
-    """One verified native cache return ready for transfer."""
+    """One output's native cache return ready for transfer."""
 
     output: str
     descriptor: OutputDescriptor
@@ -102,7 +102,7 @@ class NativeReceipt:
 
 @dataclass(frozen=True, slots=True)
 class NativeScalarReturn:
-    """One verified inline scalar from Marimo's cache manifest."""
+    """One inline scalar from marimo's cache manifest."""
 
     python_type: str
     value: ScalarValue
@@ -110,7 +110,7 @@ class NativeScalarReturn:
 
 @dataclass(frozen=True, slots=True)
 class NativeNumpyReturn:
-    """One verified NumPy payload from Marimo's cache store."""
+    """One NumPy payload from marimo's cache store."""
 
     python_type: str
     payload: bytes
@@ -118,7 +118,7 @@ class NativeNumpyReturn:
 
 @dataclass(frozen=True, slots=True)
 class NativeArrowReturn:
-    """One verified Arrow payload from Marimo's cache store."""
+    """One Arrow payload from marimo's cache store."""
 
     python_type: str
     payload: bytes
@@ -126,7 +126,7 @@ class NativeArrowReturn:
 
 @dataclass(frozen=True, slots=True)
 class NativeBlobReturn:
-    """One verified native BlobAsset envelope and decoded payload."""
+    """One native BlobAsset envelope and its decoded payload."""
 
     python_type: str
     envelope: bytes
@@ -256,8 +256,6 @@ class KernelRuntime(CachedStateExecutor, ExporterRuntime, Protocol):
     def require_capabilities(self) -> MarimoCapabilities: ...
 
     def runtime_path(self) -> str | None: ...
-
-    def validate_parent_state(self) -> None: ...
 
     async def inspect_baseline(self) -> Baseline: ...
 

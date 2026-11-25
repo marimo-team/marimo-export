@@ -8,7 +8,7 @@ import weakref
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from marimo_export._cell_ids import canonical_cell_id
 from marimo_export._diagnostics import record_cleanup_failure
@@ -244,13 +244,12 @@ def open_state_child(
             runner._kernel._hooks.add_post_execution(_set_run_result_status)
             runner._kernel._hooks.add_post_execution(_broadcast_outputs)
             runner._kernel._hooks.add_post_execution(_flush_console)
-            config = cast(dict[str, Any], copy.deepcopy(runtime.marimo_config))
-            runtime_config = cast(dict[str, Any], config["runtime"])
-            runtime_config["on_cell_change"] = "autorun"
-            runtime_config["auto_instantiate"] = True
-            runtime_config["auto_reload"] = "off"
-            runtime_config["cache_cells"] = True
-            cast(Any, runner._kernel).user_config = config
+            config = copy.deepcopy(runtime.marimo_config)
+            config.runtime.on_cell_change = "autorun"
+            config.runtime.auto_instantiate = True
+            config.runtime.auto_reload = "off"
+            config.runtime.cache_cells = True
+            runner._kernel.user_config = config
             runner._kernel.reactive_execution_mode = "autorun"
             runner._kernel.globals[plan.state_name] = state.fingerprint
             state_child = StateChild(
@@ -417,9 +416,9 @@ def release_state_child(
 
 
 async def run_state_child(child: Any, cells: set[Any]) -> None:
-    from marimo_export._marimo.compat.cache.patch import sequential_cache_loader
+    from marimo_export._marimo.compat.cache.patch import borrowed_cache_compat
 
-    async with sequential_cache_loader():
+    async with borrowed_cache_compat():
         await child.run(cells)
 
 

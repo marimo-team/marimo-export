@@ -22,7 +22,10 @@ from marimo_export._diagnostics import record_cleanup_failure
 from marimo_export._json import (
     sha256_bytes,
 )
-from marimo_export._remote import BridgeError, HttpKernelTransport, SessionInfo
+from marimo_export._remote import BridgeError, HttpKernelTransport, KernelTransport, SessionInfo
+from marimo_export._remote.auth import parse_server_address
+from marimo_export._remote.client import HostKernelTransport
+from marimo_export._remote.host import HostClient
 from marimo_export.descriptors import OutputCodec
 from marimo_export.errors import (
     ExecutionError,
@@ -68,7 +71,7 @@ class Session:
     def inspect(self) -> SessionDescription:
         self._client._require_open()
         try:
-            value = self._client._transport.invoke(self.id, "inspect", {})
+            value = self._client._transport.invoke(self._info, "inspect", {})
         except BridgeError as error:
             raise _bridge_error(error) from error
         return _session_description(self._info, value)
@@ -93,7 +96,7 @@ class Session:
         )
         self._client._require_open()
         try:
-            value = self._client._transport.invoke(self.id, "observe_inputs", params)
+            value = self._client._transport.invoke(self._info, "observe_inputs", params)
         except BridgeError as error:
             raise _bridge_error(error) from error
         observation = _kernel_input_observation(value)
@@ -109,7 +112,7 @@ class Session:
             raise TypeError("spec must be an ExportSpec")
         try:
             return self._client._transport.invoke(
-                self.id,
+                self._info,
                 "plan",
                 {"spec": spec.to_value()},
             )
@@ -168,7 +171,7 @@ class Session:
         try:
             try:
                 response = self._client._transport.invoke(
-                    self.id,
+                    self._info,
                     "capture",
                     {"spec": spec.to_value()},
                 )
@@ -251,7 +254,7 @@ class Session:
     def _release(self, ticket: str) -> None:
         try:
             self._client._transport.invoke(
-                self.id,
+                self._info,
                 "release",
                 {"ticket": ticket},
             )
@@ -270,6 +273,7 @@ class Client:
         *,
         access_token: str | None = None,
         server_token: str | None = None,
+        host_token: str | None = None,
         timeout: float = 30.0,
     ) -> None:
         self._timeout = _timeout(timeout)
@@ -279,13 +283,40 @@ class Client:
             explicit_access = os.environ.get("MARIMO_EXPORT_ACCESS_TOKEN")
         if explicit_server is None:
             explicit_server = os.environ.get("MARIMO_EXPORT_SERVER_TOKEN")
-        self._transport = HttpKernelTransport(
-            server,
-            access_token=explicit_access,
-            server_token=explicit_server,
-            timeout=self._timeout,
-        )
+        address = parse_server_address(server, access_token=explicit_access)
+        if host_token is not None and server_token is not None:
+            raise ValueError("host_token and server_token select different marimo APIs.")
+        if host_token is None and server_token is None and address.is_loopback:
+            host_token = os.environ.get("MARIMO_EXPORT_HOST_TOKEN")
+        self._transport: KernelTransport
+        if host_token is None:
+            self._transport = HttpKernelTransport(
+                server,
+                access_token=explicit_access,
+                server_token=explicit_server,
+                timeout=self._timeout,
+            )
+        else:
+            host = HostClient(
+                address.base_url + "api/marimo/v1",
+                token=host_token,
+                timeout=self._timeout,
+            )
+            self._transport = HostKernelTransport(
+                host,
+                asset_url=address.base_url,
+                access_token=explicit_access,
+                timeout=self._timeout,
+            )
         self._closed = False
+
+    @classmethod
+    def _from_transport(cls, transport: KernelTransport, *, timeout: float) -> Client:
+        client = cls.__new__(cls)
+        client._transport = transport
+        client._timeout = _timeout(timeout)
+        client._closed = False
+        return client
 
     def __enter__(self) -> Client:
         self._require_open()
@@ -338,6 +369,7 @@ def capture(
     repository: ExportRepository | None = None,
     access_token: str | None = None,
     server_token: str | None = None,
+    host_token: str | None = None,
     timeout: float = 30.0,
     progress: Callable[[ProgressEvent], None] | None = None,
     cancelled: Callable[[], bool] | None = None,
@@ -353,6 +385,7 @@ def capture(
         repository=repository,
         access_token=access_token,
         server_token=server_token,
+        host_token=host_token,
         timeout=timeout,
         progress=progress,
         cancelled=cancelled,

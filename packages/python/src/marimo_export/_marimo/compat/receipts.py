@@ -1,9 +1,9 @@
-"""Translate verified native cache returns into export descriptors."""
+"""Translate native cache returns into export descriptors."""
 
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import Any, Literal
 
 from marimo_export._execution.plan import PlannedOutput
@@ -16,8 +16,8 @@ from marimo_export._marimo.capabilities import (
     NativeReceipt,
     NativeScalarReturn,
 )
-from marimo_export._marimo.compat.cache.attempts import CacheAttemptLog, NativeCacheAttempt
 from marimo_export._marimo.compat.cache.receipts import read_cached_return
+from marimo_export._marimo.compat.cache.scope import CacheLog
 from marimo_export._marimo.compat.inspection import _python_type
 from marimo_export._marimo.compat.projections import _NATIVE_ARROW_SCHEMA
 from marimo_export.descriptors import (
@@ -50,53 +50,28 @@ from marimo_export.spec import (
 _BLOB_ASSET_PYTHON_TYPE = f"{BlobAsset.__module__}.{BlobAsset.__qualname__}"
 
 
-def collect_output_receipts(
-    *,
-    child: Any,
-    state_name: str,
-    outputs: tuple[str, ...],
-    planned_outputs: Mapping[str, PlannedOutput],
-    output_cell_ids: Mapping[str, Any],
-    cache: CacheAttemptLog,
-) -> tuple[NativeReceipt, ...]:
-    """Collect verified receipts in the export's declared output order."""
-
-    receipts: list[NativeReceipt] = []
-    for output in outputs:
-        cell_id = output_cell_ids[output]
-        disposition = cache.output_cells.get(cell_id)
-        if disposition is None:
-            raise OutputError(
-                f"output {output!r} did not execute through Marimo's cell cache",
-                code="cache_receipt_missing",
-                details={"state": state_name, "output": output},
-            )
-        receipts.append(
-            output_receipt(
-                child.runner,
-                cell_id,
-                output,
-                planned_outputs[output],
-                disposition,
-                cache.output_attempt(cell_id),
-            )
-        )
-    return tuple(receipts)
-
-
 def output_receipt(
     child: Any,
     cell_id: Any,
     output: str,
     planned_output: PlannedOutput,
-    disposition: Literal["hit", "miss"],
-    native_attempt: NativeCacheAttempt,
+    cache: CacheLog,
 ) -> NativeReceipt:
+    disposition = cache.output_cells.get(cell_id)
+    traffic = cache.output_traffic.get(cell_id)
+    if disposition is None or traffic is None:
+        raise OutputError(
+            f"output {output!r} did not execute through marimo's cell cache",
+            code="cache_receipt_missing",
+            details={"output": output},
+        )
     value = child.outputs.get(cell_id)
     cached = read_cached_return(
-        native_attempt,
+        traffic,
+        disposition,
         output=output,
         value=value,
+        native_value=isinstance(planned_output.source, NativeSource),
         python_type=(
             _BLOB_ASSET_PYTHON_TYPE if planned_output.exporter is not None else _python_type(value)
         ),
@@ -270,4 +245,4 @@ def _snapshot_receipt(
     )
 
 
-__all__ = ["collect_output_receipts", "native_receipt", "output_receipt"]
+__all__ = ["native_receipt", "output_receipt"]

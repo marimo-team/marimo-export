@@ -30,6 +30,7 @@ connect(
     *,
     access_token: str | None = None,
     server_token: str | None = None,
+    host_token: str | None = None,
     timeout: float = 30.0,
 ) -> Client
 ```
@@ -45,17 +46,28 @@ needs server data. Import `Client`, `Session`, and `connect` from
 contain a path prefix, but cannot contain user information, a query string, or a
 fragment. Redirects are rejected.
 
-Pass credentials as keyword arguments or set:
+Pass the **site URL**, including its configured path prefix. With
+`host_token=`, the client uses marimo's loopback
+[host API](https://github.com/marimo-team/marimo/blob/cfc323fa2/protocols/host/spec.md#connecting-to-the-host-api).
+Use the bearer token from the host discovery record. The selected ID is the
+notebook ID in the host catalog. The notebook needs an active runtime to
+execute export operations. An authenticated edit server may also require
+`access_token=` to fetch the exported files.
 
-```text
-MARIMO_EXPORT_ACCESS_TOKEN
-MARIMO_EXPORT_SERVER_TOKEN
-```
+For a borrowed edit session, pass its edit-server credentials and select the
+session ID. This transport also supports remote HTTPS addresses.
 
-Explicit keyword arguments take precedence over environment values. The access
-token becomes a bearer authorization header. The server token becomes the
-`Marimo-Server-Token` header. Token values must be nonempty and compatible with
-an HTTP header. Keep credentials out of the server URL.
+| Argument       | Environment variable         | Sent to                                                    |
+| -------------- | ---------------------------- | ---------------------------------------------------------- |
+| `host_token`   | `MARIMO_EXPORT_HOST_TOKEN`   | Local host API as its bearer token                         |
+| `access_token` | `MARIMO_EXPORT_ACCESS_TOKEN` | Edit server and its virtual-file route as the bearer token |
+| `server_token` | `MARIMO_EXPORT_SERVER_TOKEN` | Edit server in the `Marimo-Server-Token` header            |
+
+An explicit `server_token` selects the edit-session API even when
+`MARIMO_EXPORT_HOST_TOKEN` is set. The environment host token applies to
+loopback URLs. Supplying both `host_token` and `server_token` explicitly
+raises `ValueError`.
+Credentials must be nonempty HTTP-header values. Keep them out of the URL.
 
 The client rejects asset URLs outside the server origin and assets outside the
 server's virtual-file route. Transport diagnostics redact configured token
@@ -64,17 +76,16 @@ values.
 ### Transport authority and timeout
 
 Live inspection, planning, observation, and capture invoke marimo-export code
-through the selected edit session's kernel endpoint. The operation therefore
+in the selected notebook runtime. The operation therefore
 has the notebook process's file, network, package, and credential authority.
 
-`timeout` must be a positive finite number. It bounds connection work and
-periods without transport progress. A long capture can exceed that duration
-while individual operations keep making progress. Timed-out remote work may
-still be running in the session, so inspect the session before retrying a
-mutation-sensitive workflow.
-
-The client sends each kernel operation once. It does not retry a failed execute
-request because the remote kernel might already have accepted it.
+`timeout` must be positive and finite. Host discovery, startup, and requests
+have absolute deadlines. After a run is accepted, its execution progress
+renews the inactivity timeout. If the stream fails or times out, the client
+attempts to cancel that run. A borrowed edit session uses an inactivity
+timeout during scratchpad execution, so its kernel may continue after the
+client times out. The client submits each execution once. Inspect the
+notebook before retrying an operation with side effects.
 
 ## `Client`
 
@@ -86,6 +97,7 @@ Client(
     *,
     access_token: str | None = None,
     server_token: str | None = None,
+    host_token: str | None = None,
     timeout: float = 30.0,
 )
 ```
@@ -98,7 +110,8 @@ client.session(session_id: str | None = None) -> Session
 client.close() -> None
 ```
 
-`sessions()` returns records sorted by session ID. `session(id)` returns the
+In host mode, `sessions()` lists notebooks with a ready runtime and permission
+for `runtime.execute`. In edit-session mode, it lists the active sessions. `session(id)` returns the
 exact matching session or raises `SessionError` with code `session_not_found`.
 
 `session()` with no ID selects the only available session. It raises
@@ -111,8 +124,10 @@ client operations raise `SessionError` with code `client_closed`.
 
 ## `Session`
 
-A `Session` is bound to its creating `Client`. Obtain one from
-`Client.session()` or `Client.sessions()`.
+A `Session` is bound to its creating `Client`. A host session also records
+the running notebook's runtime ID. After a runtime restart, an operation on
+that handle raises `TransportError` with code `runtime_changed`. Select the
+new runtime with `client.session(session.id)`.
 
 Properties:
 
@@ -150,7 +165,7 @@ requested export states. `capture()` prepares those states and returns a leased
 `Session.capture(timeout=...)` uses its timeout for repository reservation,
 repository lock, and preparation waits. `Session.plan()` bounds its repository
 lock waits with the `Client` timeout. The `Client` timeout still controls HTTP
-requests, asset downloads, and server-sent event inactivity. Cancellation is
+requests, run waits, and asset downloads. Cancellation is
 checked between bounded phases. It cannot stop a remote scratchpad operation
 that is already running.
 
@@ -202,6 +217,7 @@ capture(
     repository: ExportRepository | None = None,
     access_token: str | None = None,
     server_token: str | None = None,
+    host_token: str | None = None,
     timeout: float = 30.0,
     progress: Callable[[ProgressEvent], None] | None = None,
     cancelled: Callable[[], bool] | None = None,
@@ -241,7 +257,7 @@ inspect_notebook(
 ```
 
 File inspection creates a temporary sibling notebook copy, starts an
-authenticated loopback marimo server, runs the initial autorun once, captures
+authenticated loopback marimo host, runs the notebook cells once, captures
 the description, then closes the process tree and removes the copy. The notebook
 directory must be writable. The server inherits the caller's environment and
 uses the notebook directory as its working directory.

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import shutil
 import sys
 import threading
@@ -105,20 +106,49 @@ def test_imported_distribution_version_changes_producer_identity(
     assert producer_identity(notebook).producer_sha256 != before.producer_sha256
 
 
+def test_same_version_vcs_updates_invalidate_prepared_states(site: Path, tmp_path: Path) -> None:
+    _install(site, "upstream", "1.0", module="upstream")
+    notebook = _notebook(tmp_path / "report.py", "upstream")
+    origin = site / "upstream-1.0.dist-info" / "direct_url.json"
+    identities = []
+    for commit in ("a" * 40, "b" * 40):
+        origin.write_text(
+            json.dumps(
+                {
+                    "url": "https://example.org/project",
+                    "vcs_info": {"vcs": "git", "commit_id": commit},
+                }
+            ),
+            encoding="utf-8",
+        )
+        identities.append(_producer(notebook))
+    assert identities[0] != identities[1]
+
+
 def test_runtime_extra_distribution_changes_producer_identity(site: Path, tmp_path: Path) -> None:
     _install(
         site,
         "marimo-export",
         "9.0",
-        extras=("charts",),
-        requires=("chart-dist; extra == 'charts'",),
+        extras=("producer",),
+        requires=("kernel-dependency; extra == 'producer'",),
     )
-    _install(site, "chart-dist", "1.0")
+    _install(site, "kernel-dependency", "1.0")
     notebook = _notebook(tmp_path / "notebook.py")
     before = _producer(notebook)
 
-    _install(site, "chart-dist", "2.0")
+    _install(site, "kernel-dependency", "2.0")
 
+    assert _producer(notebook) != before
+
+
+def test_renderer_version_changes_producer_identity_for_a_notebook_without_renderer_imports(
+    site: Path, tmp_path: Path
+) -> None:
+    notebook = _notebook(tmp_path / "report.py")
+    _install(site, "vl-convert-python", "1.8")
+    before = _producer(notebook)
+    _install(site, "vl-convert-python", "1.9")
     assert _producer(notebook) != before
 
 

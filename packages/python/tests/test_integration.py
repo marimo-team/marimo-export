@@ -342,7 +342,7 @@ if __name__ == "__main__":
             access_token=server.access_token,
             timeout=NOTEBOOK_TIMEOUT,
         ) as client:
-            observed = client.session(server.session_id).observe_inputs()
+            observed = client.session().observe_inputs()
     finally:
         server.stop()
 
@@ -395,7 +395,7 @@ if __name__ == "__main__":
             access_token=server.access_token,
             timeout=NOTEBOOK_TIMEOUT,
         ) as client:
-            observed = client.session(server.session_id).observe_inputs()
+            observed = client.session().observe_inputs()
     finally:
         server.stop()
 

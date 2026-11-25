@@ -111,8 +111,9 @@ local module joins the scope. Relative imports stay inside the top-level package
 that is already hashed. The notebook file itself stays out because source and
 document SHA-256 already cover it.
 
-The distribution closure starts from the imported distribution roots, marimo
-with its `sql` extra, and marimo-export with every declared extra. It follows
+The distribution closure starts with the distributions that supply imported
+modules, marimo with its `sql` extra, marimo-export with its `producer` extra,
+and the installed libraries used by built-in exporters. It follows
 `Requires-Dist` through `packaging.requirements.Requirement`, evaluates each
 marker for the current interpreter and the requested extras, and records the
 canonical name and version of every installed distribution it reaches. A marker
@@ -121,7 +122,11 @@ more than once, the first on the interpreter path supplies the version, matching
 the copy Python imports. A runtime without a saved notebook
 records every installed distribution.
 
-After the scan, the identity re-reads installed distribution versions and
+For a distribution installed from version control, the environment also includes
+the resolved commit recorded by the installer. Two builds with the same package
+version can come from different commits.
+
+After the scan, the identity re-reads installed distribution identities and
 re-stats the notebook and every hashed file. Any difference raises
 `RuntimeError`. A local key is the file path
 relative to the import root, so moving a project directory keeps the identity.

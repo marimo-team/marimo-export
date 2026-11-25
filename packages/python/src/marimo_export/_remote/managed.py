@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import os
 import re
 import secrets
@@ -9,27 +8,22 @@ import socket
 import subprocess
 import sys
 import tempfile
-import threading
 import time
-import urllib.error
-import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO, Literal, Protocol, cast
-from urllib.parse import urlencode
+from typing import BinaryIO, Protocol, cast
 
 import psutil
 
 from marimo_export._diagnostics import record_cleanup_failure, safe_diagnostic
-from marimo_export._json import JsonObject, json_object
-from marimo_export._remote.sse import SSEError, SSEParser
+from marimo_export._marimo.managed_server import owned_host_token
+from marimo_export._remote.client import HostKernelTransport
+from marimo_export._remote.host import HostClient
 from marimo_export.errors import TransportError
 from marimo_export.integration import _owned_session_environment
 
-_EVENT_LIMIT = 40 * 1024 * 1024
-_HTTP_RESPONSE_LIMIT = 1024 * 1024
 _LOG_LIMIT = 8192
 _LOG_TAIL_LINES = 3
 _LOG_TAIL_LINE_LIMIT = 240
@@ -49,8 +43,6 @@ _KERNEL_LIFESPAN_ALLOWLIST_ENV = "MARIMO_KERNEL_LIFESPAN_ALLOWLIST"
 _KERNEL_LIFESPAN_DENYLIST_ENV = "MARIMO_KERNEL_LIFESPAN_DENYLIST"
 _KERNEL_LIFESPAN_NAME = "marimo-export"
 _MARIMO_ANCESTOR_PID_ENV = "MARIMO_ANCESTOR_PID"
-
-_SessionPhase = Literal["kernel readiness", "kernel instantiation", "initial notebook run"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,10 +69,13 @@ class ManagedServer:
         timeout: float,
         runtime_notebook: Path | None = None,
     ) -> None:
-        self.notebook = notebook
+        self.notebook = notebook.resolve()
+        self._owned_copy = runtime_notebook is not None
         self.timeout = timeout
         self.access_token = ""
-        self.session_id = f"s_{secrets.token_hex(16)}"
+        self.notebook_id = ""
+        self.host: HostClient
+        self.transport: HostKernelTransport
         self.port = 0
         self.base_url = ""
         self._temporary = tempfile.TemporaryDirectory(prefix="marimo-export-build-")
@@ -89,7 +84,6 @@ class ManagedServer:
         self._log_file: BinaryIO = self._log_path.open("wb")
         self._process: subprocess.Popen[bytes] | None = None
         self._windows_job: _ProcessTreeOwner | None = None
-        self._stream: _SessionStream | None = None
         self._owned_groups: set[int] = set()
         self._activation_path = temporary_path / "kernel-cache-active"
         self._activation_token = secrets.token_hex(32)
@@ -99,8 +93,8 @@ class ManagedServer:
                 _MANAGED_CACHE_COMPAT_ENV: "1",
                 _MANAGED_CACHE_ACTIVATION_ENV: str(self._activation_path),
                 _MANAGED_CACHE_TOKEN_ENV: self._activation_token,
-                _MANAGED_SNAPSHOT_ENV: str(notebook),
-                _MANAGED_SOURCE_ENV: str(runtime_notebook or notebook),
+                _MANAGED_SNAPSHOT_ENV: str(self.notebook),
+                _MANAGED_SOURCE_ENV: str((runtime_notebook or self.notebook).resolve()),
                 _MARIMO_ANCESTOR_PID_ENV: str(os.getpid()),
                 "MARIMO_SKIP_UPDATE_CHECK": "1",
                 "NO_COLOR": "1",
@@ -109,7 +103,7 @@ class ManagedServer:
         environment.update(_owned_session_environment())
         try:
             _require_kernel_lifespan_policy(environment)
-            self._start(notebook, environment)
+            self._start(self.notebook, environment)
         except BaseException as error:
             try:
                 self._stop_process()
@@ -121,53 +115,49 @@ class ManagedServer:
                 record_cleanup_failure(error, "managed file cleanup", cleanup_error)
             raise
 
-    def activate(self) -> _ActivationTimings:
-        """Open the edit session and finish its initial autorun."""
-
-        if self._stream is not None:
-            raise RuntimeError("managed server session is already active")
-        session_started = time.monotonic()
-        stream = _SessionStream(self, timeout=self.timeout)
-        self._stream = stream
-        stream.wait_for_kernel()
-        self._record_owned_process_groups()
-        instantiated_runs = stream.completed_runs
-        # marimo sends kernel-ready once the kernel process connects. The
-        # kernel enters its lifespan during instantiation, before any cell runs.
-        self._post_json(
-            "/api/kernel/instantiate",
-            {"objectIds": [], "values": [], "autoRun": False},
+    def _start_runtime(self) -> None:
+        if self.notebook_id:
+            raise RuntimeError("managed notebook runtime is already active")
+        notebook = next(
+            (
+                item
+                for item in self.host.notebooks()
+                if item.path is not None and Path(item.path) == self.notebook
+            ),
+            None,
         )
-        stream.wait_for_completed_run(instantiated_runs, "kernel instantiation")
-        self._require_cache_activation()
-        session_start_seconds = time.monotonic() - session_started
-        completed_runs = stream.completed_runs
-        autorun_started = time.monotonic()
-        self._post_json(
-            "/api/kernel/run",
-            {
-                "cellIds": list(stream.cell_ids),
-                "codes": list(stream.codes),
-            },
-        )
-        stream.wait_for_completed_run(completed_runs, "initial notebook run")
-        from marimo_export._client_protocol import _bridge_error
-        from marimo_export._remote.client import BridgeError, HttpKernelTransport
-
-        transport = HttpKernelTransport(
-            self.base_url,
-            access_token=self.access_token,
-            timeout=self.timeout,
-        )
-        try:
-            validation = transport.invoke(self.session_id, "validate_baseline", {})
-        except BridgeError as error:
-            raise _bridge_error(error) from error
-        if validation != {"valid": True}:
+        if notebook is None:
             raise TransportError(
-                "the managed baseline validation returned an invalid response",
+                "the managed notebook is missing from the host catalog",
                 code="server_start_failed",
             )
+        self.host.start(notebook.id)
+        self.notebook_id = notebook.id
+        self._record_owned_process_groups()
+
+    def activate(self) -> _ActivationTimings:
+        """Start the notebook runtime and validate its initial cell run."""
+
+        session_started = time.monotonic()
+        phase = "kernel readiness"
+        try:
+            self._start_runtime()
+            phase = "kernel instantiation"
+            # The host instantiates on the first run. Enter the kernel lifespan
+            # and confirm the cache lease before executing authored cells.
+            self.host.execute(self.notebook_id, "pass")
+            self._require_cache_activation()
+            session_start_seconds = time.monotonic() - session_started
+            autorun_started = time.monotonic()
+            phase = "initial notebook run"
+            self.host.run_cells(self.notebook_id)
+        except TransportError as error:
+            if error.code == "host_timeout":
+                raise TransportError(
+                    f"the managed marimo {phase} timed out",
+                    code="server_start_failed",
+                ) from error
+            raise
         self._record_owned_process_groups()
         return _ActivationTimings(
             session_start_seconds=session_start_seconds,
@@ -175,16 +165,9 @@ class ManagedServer:
         )
 
     def stop(self) -> None:
-        """Stop the edit stream and owned process within the build timeout."""
+        """Stop the runtime and reap the process tree before releasing its files."""
 
         failures: list[BaseException] = []
-        stream = self._stream
-        self._stream = None
-        if stream is not None:
-            try:
-                stream.request_close()
-            except BaseException as error:
-                failures.append(error)
         owned_groups = set(getattr(self, "_owned_groups", set()))
         try:
             owned_groups.update(self._owned_process_groups())
@@ -198,11 +181,6 @@ class ManagedServer:
             self._stop_process(owned_groups)
         except BaseException as error:
             failures.append(error)
-        if stream is not None:
-            try:
-                stream.close()
-            except BaseException as error:
-                failures.append(error)
         try:
             self._close_files()
         except BaseException as error:
@@ -250,8 +228,6 @@ class ManagedServer:
                 self._log_file = self._log_path.open("wb")
 
     def _spawn(self, notebook: Path, environment: Mapping[str, str]) -> None:
-        # Readiness polling sends the token to whichever process holds the
-        # port, so a server that lost its port race also lost its token.
         self.access_token = secrets.token_urlsafe(32)
         self.port = _free_port()
         self.base_url = f"http://127.0.0.1:{self.port}"
@@ -263,6 +239,7 @@ class ManagedServer:
                 "edit",
                 str(notebook),
                 "--headless",
+                *(["--config", "runtime.cache_cells=true"] if self._owned_copy else []),
                 "--token-password-file",
                 "-",
                 "--no-skew-protection",
@@ -306,19 +283,32 @@ class ManagedServer:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise self._startup_failure("the managed marimo server did not become ready")
-            request = urllib.request.Request(
-                f"{self.base_url}/api/sessions",
-                headers=self._headers(),
-            )
-            try:
-                with urllib.request.urlopen(
-                    request,
-                    timeout=min(1.0, remaining),
-                ) as response:
-                    if response.status == 200:
-                        return
-            except (urllib.error.URLError, TimeoutError, OSError):
-                time.sleep(min(0.05, max(remaining, 0)))
+            api_url = f"{self.base_url}/api/marimo/v1"
+            token = owned_host_token(process.pid, api_url)
+            # The host writes its record during startup, before uvicorn binds.
+            # Wait for this process to own the listener before sending credentials.
+            if token is not None and self._owns_listener(process.pid):
+                self.host = HostClient(api_url, token=token, timeout=self.timeout)
+                self.transport = HostKernelTransport(
+                    host=self.host,
+                    asset_url=self.base_url,
+                    access_token=self.access_token,
+                    timeout=self.timeout,
+                )
+                return
+            time.sleep(min(0.05, remaining))
+
+    def _owns_listener(self, pid: int) -> bool:
+        try:
+            sockets = psutil.Process(pid).net_connections(kind="tcp4")
+        except psutil.NoSuchProcess:
+            return False
+        except psutil.Error as error:
+            raise self._startup_failure("could not inspect the managed server listener") from error
+        return any(
+            connection.status == psutil.CONN_LISTEN and connection.laddr == ("127.0.0.1", self.port)
+            for connection in sockets
+        )
 
     def _send_access_token(self) -> None:
         process = self._process
@@ -358,62 +348,9 @@ class ManagedServer:
         if primary is not None:
             raise primary
 
-    def _post_json(
-        self,
-        path: str,
-        value: Mapping[str, object],
-        *,
-        timeout: float | None = None,
-    ) -> JsonObject:
-        request = urllib.request.Request(
-            f"{self.base_url}{path}",
-            data=json.dumps(
-                dict(value),
-                ensure_ascii=False,
-                allow_nan=False,
-                separators=(",", ":"),
-            ).encode("utf-8"),
-            headers={
-                **self._headers(),
-                "Content-Type": "application/json",
-                "Marimo-Session-Id": self.session_id,
-            },
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(
-                request,
-                timeout=self.timeout if timeout is None else timeout,
-            ) as response:
-                payload = response.read(_HTTP_RESPONSE_LIMIT + 1)
-        except (urllib.error.URLError, TimeoutError, OSError) as error:
-            raise TransportError(
-                "the managed marimo session request failed",
-                code="server_start_failed",
-            ) from error
-        if len(payload) > _HTTP_RESPONSE_LIMIT:
-            raise TransportError(
-                "the managed marimo session response exceeded its limit",
-                code="server_start_failed",
-            )
-        try:
-            decoded = json.loads(payload.decode("utf-8", errors="strict"))
-            return json_object(decoded, "managed marimo response")
-        except (UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError) as error:
-            raise TransportError(
-                "the managed marimo session returned an invalid response",
-                code="server_start_failed",
-            ) from error
-
     def _request_server_shutdown(self) -> None:
-        process = self._process
-        if process is None or process.poll() is not None or sys.platform == "win32":
-            return
-        self._post_json(
-            "/api/kernel/shutdown",
-            {},
-            timeout=min(self.timeout, 2.0),
-        )
+        if self.notebook_id and self._process is not None and self._process.poll() is None:
+            self.host.stop(self.notebook_id, timeout=min(self.timeout, 2.0))
 
     def _require_cache_activation(self) -> None:
         try:
@@ -431,9 +368,6 @@ class ManagedServer:
 
     def _record_owned_process_groups(self) -> None:
         self._owned_groups.update(self._owned_process_groups())
-
-    def _headers(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self.access_token}"}
 
     def _stop_process(self, owned_groups: set[int] | None = None) -> None:
         process = self._process
@@ -733,178 +667,6 @@ class ManagedServer:
             # fragment that redaction cannot recognize.
             data = data[-_LOG_LIMIT:].partition(b"\n")[2]
         return data.decode("utf-8", errors="replace")
-
-
-class _SessionStream:
-    def __init__(self, server: ManagedServer, *, timeout: float) -> None:
-        self._server = server
-        self._timeout = timeout
-        self._condition = threading.Condition()
-        self._kernel_ready = False
-        self._cell_ids: tuple[str, ...] = ()
-        self._codes: tuple[str, ...] = ()
-        self._completed_runs = 0
-        self._activity_generation = 0
-        self._cell_statuses: dict[str, str] = {}
-        self._failure: BaseException | None = None
-        self._closed = threading.Event()
-        query = urlencode({"session_id": server.session_id})
-        request = urllib.request.Request(
-            f"{server.base_url}/sse?{query}",
-            headers=server._headers(),
-            method="GET",
-        )
-        try:
-            self._response = urllib.request.urlopen(request, timeout=timeout)
-        except (urllib.error.URLError, TimeoutError, OSError) as error:
-            raise TransportError(
-                "the managed marimo edit stream could not be opened",
-                code="server_start_failed",
-            ) from error
-        self._thread = threading.Thread(
-            target=self._read,
-            name="marimo-export-managed-session",
-            daemon=True,
-        )
-        self._thread.start()
-
-    @property
-    def completed_runs(self) -> int:
-        with self._condition:
-            return self._completed_runs
-
-    @property
-    def cell_ids(self) -> tuple[str, ...]:
-        with self._condition:
-            return self._cell_ids
-
-    @property
-    def codes(self) -> tuple[str, ...]:
-        with self._condition:
-            return self._codes
-
-    def wait_for_kernel(self) -> None:
-        self._wait(lambda: self._kernel_ready, "kernel readiness")
-
-    def wait_for_completed_run(self, after: int, label: _SessionPhase) -> None:
-        self._wait(lambda: self._completed_runs > after, label)
-        with self._condition:
-            active = {
-                cell_id: status
-                for cell_id, status in self._cell_statuses.items()
-                if status != "idle"
-            }
-        if active:
-            raise TransportError(
-                f"the managed marimo {label} left cells active",
-                code="server_start_failed",
-                details={"cells": sorted(active)[:16]},
-            )
-
-    def request_close(self) -> None:
-        self._closed.set()
-
-    def close(self) -> None:
-        self.request_close()
-        self._thread.join(timeout=min(self._timeout, 5.0))
-        if self._thread.is_alive():
-            self._response.close()
-            self._thread.join(timeout=min(self._timeout, 1.0))
-        else:
-            self._response.close()
-        if self._thread.is_alive():
-            raise TransportError(
-                "the managed marimo edit stream did not close",
-                code="server_shutdown_failed",
-            )
-
-    def _wait(self, predicate: Callable[[], bool], label: _SessionPhase) -> None:
-        deadline = time.monotonic() + self._timeout
-        with self._condition:
-            activity_generation = self._activity_generation
-            while not predicate():
-                if self._failure is not None:
-                    # The stream read timeout can fire before the wait deadline
-                    # while the server sends nothing, such as before the kernel
-                    # connects or between marimo's 20 s keep-alives.
-                    outcome = (
-                        "timed out" if isinstance(self._failure, TimeoutError) else "stream failed"
-                    )
-                    raise TransportError(
-                        f"the managed marimo {label} {outcome}",
-                        code="server_start_failed",
-                    ) from self._failure
-                if self._activity_generation != activity_generation:
-                    activity_generation = self._activity_generation
-                    deadline = time.monotonic() + self._timeout
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise TransportError(
-                        f"the managed marimo {label} timed out",
-                        code="server_start_failed",
-                    )
-                self._condition.wait(timeout=min(remaining, 0.2))
-
-    def _read(self) -> None:
-        parser = SSEParser(_EVENT_LIMIT)
-        try:
-            while not self._closed.is_set():
-                line = self._response.readline(_EVENT_LIMIT + 1)
-                if not line:
-                    break
-                if len(line) > _EVENT_LIMIT:
-                    raise SSEError("managed session event exceeded its limit")
-                for event in parser.feed(line):
-                    self._handle(event.data)
-            for event in parser.close():
-                self._handle(event.data)
-            if not self._closed.is_set():
-                raise EOFError("managed session stream ended")
-        except BaseException as error:
-            if not self._closed.is_set():
-                with self._condition:
-                    self._failure = error
-                    self._condition.notify_all()
-
-    def _handle(self, payload: str) -> None:
-        try:
-            value = json.loads(payload)
-        except json.JSONDecodeError:
-            return
-        if not isinstance(value, dict):
-            return
-        operation = value.get("op")
-        data = value.get("data")
-        with self._condition:
-            accepted = False
-            if operation == "kernel-ready":
-                cell_ids = data.get("cell_ids") if isinstance(data, dict) else None
-                codes = data.get("codes") if isinstance(data, dict) else None
-                if (
-                    isinstance(cell_ids, list)
-                    and isinstance(codes, list)
-                    and len(cell_ids) == len(codes)
-                    and all(isinstance(item, str) for item in cell_ids)
-                    and all(isinstance(item, str) for item in codes)
-                ):
-                    self._cell_ids = tuple(cell_ids)
-                    self._codes = tuple(codes)
-                    self._kernel_ready = True
-                    accepted = True
-                else:
-                    self._failure = ValueError("kernel-ready cells are invalid")
-            elif operation == "cell-op" and isinstance(data, dict):
-                cell_id = data.get("cell_id")
-                status = data.get("status")
-                if isinstance(cell_id, str) and isinstance(status, str):
-                    self._cell_statuses[cell_id] = status
-                    accepted = True
-            elif operation == "completed-run":
-                self._completed_runs += 1
-                accepted = True
-            if accepted:
-                self._activity_generation += 1
-            self._condition.notify_all()
 
 
 def _managed_creation_flags() -> int:

@@ -41,8 +41,9 @@ Native frontend hosts own model registries, replay checkpoints, UI state, and
 remount decisions. The export browser API supplies snapshots, loaders,
 and requested-state transitions for those hosts to consume.
 
-The published marimo release recorded in `packages/python/pyproject.toml`
-remains the execution dependency. Private integration code stays under
+The `producer` extra in `packages/python/pyproject.toml` selects the marimo
+revision for notebook execution. Python and browser readers open the exported
+files independently of a marimo installation. Private integration code stays under
 `marimo_export._marimo.compat` behind package-owned records and protocols.
 
 ## Three persisted layers

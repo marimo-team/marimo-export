@@ -8,7 +8,6 @@ from marimo_export._marimo.compat.inspection import (
     inspect_baseline,
     require_capabilities,
     runtime_path,
-    validate_parent_state,
 )
 from marimo_export._marimo.compat.inspection import (
     observe_kernel_inputs as _observe_kernel_inputs,
@@ -27,7 +26,6 @@ class PrivateKernelRuntime:
 
     require_capabilities = staticmethod(require_capabilities)
     runtime_path = staticmethod(runtime_path)
-    validate_parent_state = staticmethod(validate_parent_state)
     inspect_baseline = staticmethod(inspect_baseline)
     observe_inputs = staticmethod(observe_inputs)
     declared_ui_values = staticmethod(declared_ui_values)

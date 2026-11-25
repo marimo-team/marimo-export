@@ -9,7 +9,8 @@ import urllib.request
 from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
-from typing import Protocol, TypeGuard, cast
+from pathlib import Path
+from typing import TYPE_CHECKING, Protocol, TypeGuard, cast
 from urllib.parse import SplitResult, unquote, urljoin, urlsplit
 
 from marimo_export._diagnostics import safe_diagnostic
@@ -19,6 +20,10 @@ from marimo_export.errors import TransportError
 
 from .auth import auth_headers, parse_server_address
 from .sse import SSEError, SSEEvent, SSEParser
+
+if TYPE_CHECKING:
+    from .host import HostClient
+
 
 BRIDGE_SCHEMA = "marimo-export.bridge.v1"
 
@@ -31,9 +36,7 @@ _STDOUT_CHUNK_CHARS = 64 * 1024
 _STDERR_HEAD_CHARS = 2048
 _STDERR_TAIL_CHARS = 4096
 _STDERR_DIAGNOSTIC_CHARS = 8192
-_OPERATIONS = frozenset(
-    {"validate_baseline", "inspect", "observe_inputs", "plan", "capture", "release"}
-)
+_OPERATIONS = frozenset({"inspect", "observe_inputs", "plan", "capture", "release"})
 
 
 @dataclass(frozen=True)
@@ -41,6 +44,7 @@ class SessionInfo:
     id: str
     filename: str | None
     path: str | None
+    runtime_id: str | None = None
 
 
 class BridgeError(TransportError):
@@ -64,7 +68,7 @@ class KernelTransport(Protocol):
 
     def invoke(
         self,
-        session_id: str,
+        session: SessionInfo,
         operation: str,
         params: Mapping[str, object],
     ) -> dict[str, object]: ...
@@ -111,8 +115,8 @@ class _RejectRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
-class HttpKernelTransport:
-    """Attach to an active marimo session over its edit HTTP API."""
+class _KernelTransport:
+    """Submit export operations and download their portable assets."""
 
     def __init__(
         self,
@@ -175,64 +179,19 @@ class HttpKernelTransport:
 
         return self._address.base_url
 
-    @property
-    def _credential_values(self) -> tuple[str, ...]:
-        return self._secrets
-
-    def list_sessions(self) -> tuple[SessionInfo, ...]:
-        request = self._request("api/sessions")
-        response = self._open(request, "session discovery")
-        try:
-            body = self._read_bounded(
-                response,
-                _MAX_SESSION_REGISTRY_BYTES,
-                "marimo session registry",
-            )
-        finally:
-            response.close()
-        try:
-            value = _loads_json(body.decode("utf-8", errors="strict"))
-        except (UnicodeDecodeError, ValueError) as error:
-            raise TransportError("marimo returned an invalid session registry.") from error
-        if not isinstance(value, dict):
-            raise TransportError("marimo returned an invalid session registry.")
-
-        sessions: list[SessionInfo] = []
-        for session_id, raw in value.items():
-            if not isinstance(session_id, str):
-                raise TransportError("marimo returned an invalid session registry.")
-            try:
-                _validate_session_id(session_id)
-            except ValueError:
-                raise TransportError("marimo returned an invalid session registry.") from None
-            if not isinstance(raw, dict):
-                raise TransportError("marimo returned an invalid session registry.")
-            if "filename" not in raw or "path" not in raw:
-                raise TransportError("marimo returned an invalid session registry.")
-            filename = raw.get("filename")
-            path = raw.get("path")
-            if not _nullable_string(filename) or not _nullable_string(path):
-                raise TransportError("marimo returned an invalid session registry.")
-            sessions.append(
-                SessionInfo(
-                    id=session_id,
-                    filename=filename,
-                    path=path,
-                )
-            )
-        return tuple(sorted(sessions, key=lambda session: session.id))
+    def _execute(self, session: SessionInfo, code: str, marker: str, operation: str) -> str:
+        raise NotImplementedError
 
     def invoke(
         self,
-        session_id: str,
+        session: SessionInfo,
         operation: str,
         params: Mapping[str, object],
     ) -> dict[str, object]:
-        _validate_session_id(session_id)
+        _validate_session_id(session.id)
         if operation not in _OPERATIONS:
             raise ValueError(
-                "operation must be validate_baseline, inspect, observe_inputs, plan, "
-                "capture, or release."
+                "operation must be inspect, observe_inputs, plan, capture, or release."
             )
         if not isinstance(params, Mapping):
             raise TypeError("params must be a mapping.")
@@ -272,26 +231,7 @@ class HttpKernelTransport:
                 "end='', flush=True)",
             )
         )
-        body = json.dumps(
-            {"code": code},
-            ensure_ascii=False,
-            allow_nan=False,
-            separators=(",", ":"),
-        ).encode("utf-8")
-        request = self._request(
-            "api/kernel/execute",
-            method="POST",
-            data=body,
-            headers={
-                "Content-Type": "application/json",
-                "Marimo-Session-Id": session_id,
-            },
-        )
-        response = self._open(request, f"remote {operation}")
-        try:
-            envelope = self._read_execution(response, marker)
-        finally:
-            response.close()
+        envelope = self._execute(session, code, marker, operation)
         data = self._parse_envelope(envelope, request_id)
         _require_client_implementation()
         return data
@@ -323,66 +263,6 @@ class HttpKernelTransport:
             )
         finally:
             response.close()
-
-    def _read_execution(self, response: _Response, marker: str) -> str:
-        parser = SSEParser(self._maximum_event_bytes)
-        extractor = _MarkerExtractor(marker, self._maximum_response_bytes)
-        stderr = _StderrDiagnostic(self._secrets)
-        completed = False
-        success = False
-        deadline = time.monotonic() + self._timeout
-        try:
-            while not completed:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise TransportError(
-                        "marimo scratchpad execution timed out. Remote work may still be running."
-                    )
-                _set_response_read_timeout(response, remaining)
-                chunk = _read_response_chunk(response, _CHUNK_BYTES)
-                if time.monotonic() >= deadline:
-                    raise TransportError(
-                        "marimo scratchpad execution timed out. Remote work may still be running."
-                    )
-                if not chunk:
-                    break
-                deadline = time.monotonic() + self._timeout
-                for event in parser.feed(chunk):
-                    completed, success = _dispatch_event(
-                        event,
-                        extractor,
-                        stderr,
-                        completed,
-                    )
-                    if completed:
-                        break
-            if not completed:
-                for event in parser.close():
-                    completed, success = _dispatch_event(
-                        event,
-                        extractor,
-                        stderr,
-                        completed,
-                    )
-            if not completed:
-                raise TransportError("marimo scratchpad stream ended before its done event.")
-            if not success:
-                diagnostic = stderr.finish()
-                raise TransportError(
-                    "marimo scratchpad execution failed.",
-                    details={"stderr": diagnostic} if diagnostic else None,
-                )
-            return extractor.finish()
-        except SSEError as error:
-            raise TransportError(str(error)) from error
-        except TimeoutError as error:
-            raise TransportError(
-                "marimo scratchpad execution timed out. Remote work may still be running."
-            ) from error
-        except OSError as error:
-            raise TransportError(
-                "marimo scratchpad execution stream failed. Remote work may still be running."
-            ) from error
 
     def _parse_envelope(
         self,
@@ -595,6 +475,171 @@ class HttpKernelTransport:
             return result
 
         return redact_object(details)
+
+
+class HttpKernelTransport(_KernelTransport):
+    """Borrow an edit session identified by the server's session registry."""
+
+    def list_sessions(self) -> tuple[SessionInfo, ...]:
+        request = self._request("api/sessions")
+        response = self._open(request, "session discovery")
+        try:
+            body = self._read_bounded(
+                response,
+                _MAX_SESSION_REGISTRY_BYTES,
+                "marimo session registry",
+            )
+        finally:
+            response.close()
+        try:
+            value = _loads_json(body.decode("utf-8", errors="strict"))
+        except (UnicodeDecodeError, ValueError) as error:
+            raise TransportError("marimo returned an invalid session registry.") from error
+        if not isinstance(value, dict):
+            raise TransportError("marimo returned an invalid session registry.")
+
+        sessions: list[SessionInfo] = []
+        for session_id, raw in value.items():
+            if not isinstance(session_id, str):
+                raise TransportError("marimo returned an invalid session registry.")
+            try:
+                _validate_session_id(session_id)
+            except ValueError:
+                raise TransportError("marimo returned an invalid session registry.") from None
+            if not isinstance(raw, dict):
+                raise TransportError("marimo returned an invalid session registry.")
+            if "filename" not in raw or "path" not in raw:
+                raise TransportError("marimo returned an invalid session registry.")
+            filename = raw.get("filename")
+            path = raw.get("path")
+            if not _nullable_string(filename) or not _nullable_string(path):
+                raise TransportError("marimo returned an invalid session registry.")
+            sessions.append(
+                SessionInfo(
+                    id=session_id,
+                    filename=filename,
+                    path=path,
+                )
+            )
+        return tuple(sorted(sessions, key=lambda session: session.id))
+
+    def _execute(self, session: SessionInfo, code: str, marker: str, operation: str) -> str:
+        body = json.dumps(
+            {"code": code},
+            ensure_ascii=False,
+            allow_nan=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        request = self._request(
+            "api/kernel/execute",
+            method="POST",
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "Marimo-Session-Id": session.id,
+            },
+        )
+        response = self._open(request, f"remote {operation}")
+        try:
+            return self._read_execution(response, marker)
+        finally:
+            response.close()
+
+    def _read_execution(self, response: _Response, marker: str) -> str:
+        parser = SSEParser(self._maximum_event_bytes)
+        extractor = _MarkerExtractor(marker, self._maximum_response_bytes)
+        stderr = _StderrDiagnostic(self._secrets)
+        completed = False
+        success = False
+        deadline = time.monotonic() + self._timeout
+        try:
+            while not completed:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TransportError(
+                        "marimo scratchpad execution timed out. Remote work may still be running."
+                    )
+                _set_response_read_timeout(response, remaining)
+                chunk = _read_response_chunk(response, _CHUNK_BYTES)
+                if time.monotonic() >= deadline:
+                    raise TransportError(
+                        "marimo scratchpad execution timed out. Remote work may still be running."
+                    )
+                if not chunk:
+                    break
+                deadline = time.monotonic() + self._timeout
+                for event in parser.feed(chunk):
+                    completed, success = _dispatch_event(
+                        event,
+                        extractor,
+                        stderr,
+                        completed,
+                    )
+                    if completed:
+                        break
+            if not completed:
+                for event in parser.close():
+                    completed, success = _dispatch_event(
+                        event,
+                        extractor,
+                        stderr,
+                        completed,
+                    )
+            if not completed:
+                raise TransportError("marimo scratchpad stream ended before its done event.")
+            if not success:
+                diagnostic = stderr.finish()
+                raise TransportError(
+                    "marimo scratchpad execution failed.",
+                    details={"stderr": diagnostic} if diagnostic else None,
+                )
+            return extractor.finish()
+        except SSEError as error:
+            raise TransportError(str(error)) from error
+        except TimeoutError as error:
+            raise TransportError(
+                "marimo scratchpad execution timed out. Remote work may still be running."
+            ) from error
+        except OSError as error:
+            raise TransportError(
+                "marimo scratchpad execution stream failed. Remote work may still be running."
+            ) from error
+
+
+class HostKernelTransport(_KernelTransport):
+    """Execute against a host notebook and fetch assets using its site credentials."""
+
+    def __init__(
+        self,
+        host: HostClient,
+        *,
+        asset_url: str,
+        access_token: str | None,
+        timeout: float,
+    ) -> None:
+        super().__init__(asset_url, access_token=access_token, timeout=timeout)
+        self._host = host
+
+    def list_sessions(self) -> tuple[SessionInfo, ...]:
+        return tuple(
+            SessionInfo(
+                id=notebook.id,
+                filename=None if notebook.path is None else Path(notebook.path).name,
+                path=notebook.path,
+                runtime_id=notebook.runtime_id,
+            )
+            for notebook in self._host.notebooks()
+            if notebook.runtime_id is not None and "runtime.execute" in notebook.operations
+        )
+
+    def _execute(self, session: SessionInfo, code: str, marker: str, operation: str) -> str:
+        output = self._host.execute(session.id, code, runtime_id=session.runtime_id)
+        extractor = _MarkerExtractor(marker, self._maximum_response_bytes)
+        extractor.feed(output)
+        return extractor.finish()
+
+    def _redact(self, message: str) -> str:
+        return super()._redact(self._host.redact(message))
 
 
 class _MarkerExtractor:

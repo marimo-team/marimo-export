@@ -60,8 +60,10 @@ checks that the authored source stays stable. Cleanup removes the copy and
 closes the owned server, session, and process tree. The authored notebook
 remains byte-for-byte unchanged.
 
-The notebook autorun and selected state runs use the current producer
-environment. They can read files, import packages, access credentials, and make
+The producer starts the working copy through marimo's local
+[host protocol](https://github.com/marimo-team/marimo/blob/cfc323fa2/protocols/host/spec.md),
+which lets it run the notebook and stop its runtime. The initial notebook
+run and the selected state runs use the current producer environment. They can read files, import packages, access credentials, and make
 network requests available to that process. Review notebook code with the same
 care as any Python program before building it.
 
@@ -243,36 +245,41 @@ preparation lease after writing.
 include a base path, and marimo-export adds a trailing slash when needed. User
 information, query strings, and fragments are rejected.
 
-The two credentials have separate protocol roles:
+For a local marimo host, supply the bearer token from its
+[discovery record](https://github.com/marimo-team/marimo/blob/cfc323fa2/protocols/host/spec.md#local-discovery)
+in `MARIMO_EXPORT_HOST_TOKEN`. Use the site's base URL. The IDs reported by
+`inspect SERVER` are host notebook IDs. Select a notebook with a running
+runtime and permission to execute scratch code. Use the edit server's access
+token for authenticated asset downloads.
 
-| Environment variable         | Request header              |
-| ---------------------------- | --------------------------- |
-| `MARIMO_EXPORT_ACCESS_TOKEN` | `Authorization: Bearer ...` |
-| `MARIMO_EXPORT_SERVER_TOKEN` | `Marimo-Server-Token: ...`  |
+For a borrowed edit session, use the session ID from the edit server and its
+own credentials. This mode also accepts remote HTTPS servers.
 
-Set them in the capture environment:
+| Environment variable         | Use                                         |
+| ---------------------------- | ------------------------------------------- |
+| `MARIMO_EXPORT_HOST_TOKEN`   | Bearer token for the local host API         |
+| `MARIMO_EXPORT_ACCESS_TOKEN` | Bearer token for the edit server and assets |
+| `MARIMO_EXPORT_SERVER_TOKEN` | Edit server's `Marimo-Server-Token` header  |
 
-```bash
-export MARIMO_EXPORT_ACCESS_TOKEN="..."
-export MARIMO_EXPORT_SERVER_TOKEN="..."
-```
-
-The Python `capture()` and `connect()` APIs also accept `access_token=` and
-`server_token=`. An explicit Python argument takes precedence over its
-environment variable. Keep credentials out of the server URL. Diagnostics and
-structured bridge errors redact configured token values.
+Python `capture()` and `connect()` accept the corresponding `host_token=`,
+`access_token=`, and `server_token=` arguments. Explicit arguments take
+precedence over environment values. An explicit `server_token` selects the
+edit-session API. Use `host_token` for the local host API and supply
+`access_token` if the edit server protects asset downloads. Keep credentials
+out of the server URL.
 
 The HTTP transport rejects redirects and sends each request once. It does not
 retry a failed request. Check the server and selected session, then rerun the
-operation when recovery is safe. A timed-out scratchpad operation can continue
+operation when recovery is safe. A timed-out edit-session scratchpad operation can continue
 in the remote session, and a later retry can reuse any state that committed
 successfully.
 
 `--timeout` defaults to 30 seconds and must be a positive finite number. It
-bounds connection setup, inactivity while reading a scratchpad execution
-stream, each bounded asset download, repository reservation acquisition, and
+bounds connection setup, host run waits, inactivity on the edit session
+scratchpad stream, each bounded asset download, repository reservation acquisition, and
 each repository lock wait.
-Progress on the stream renews the inactivity deadline. Each operation receives
+For an accepted host run, progress in that run renews its inactivity
+deadline. An edit-session scratchpad stream renews its deadline as data arrives. Each operation receives
 its own budget, so a progressing multi-state capture can run longer than the
 configured number of seconds.
 

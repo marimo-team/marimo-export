@@ -6,33 +6,32 @@ import math
 import os
 import tempfile
 import time
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Mapping
 from dataclasses import replace
+from importlib.util import find_spec
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, BinaryIO
-
-import tomlkit
-from tomlkit.exceptions import TOMLKitError
+from typing import TYPE_CHECKING, BinaryIO
 
 from marimo_export._diagnostics import record_cleanup_failure
 from marimo_export._notebook import (
     _notebook_path,
+    _parse_script_metadata,
     _read_stable_source,
     _script_metadata,
     _SourceRevision,
 )
-from marimo_export._remote.managed import ManagedServer
 from marimo_export.client import (
     Client,
     Session,
     _CaptureData,
 )
-from marimo_export.errors import ExecutionError, SessionError
+from marimo_export.errors import CompatibilityError, ExecutionError, SessionError
 from marimo_export.index import NotebookProvenance
 from marimo_export.inspection import SessionDescription
 from marimo_export.spec import ExportSpec, StrPath
 
 if TYPE_CHECKING:
+    from marimo_export._remote.managed import ManagedServer
     from marimo_export.limits import CaptureLimits
 
 
@@ -82,6 +81,10 @@ class OwnedNotebook:
             )
         self._entered = True
         try:
+            if find_spec("marimo") is None:
+                raise CompatibilityError("install marimo-export[producer] to execute notebooks")
+            from marimo_export._remote.managed import ManagedServer
+
             _, source_sha256, source_revision = _read_stable_source(self._source)
             self._initial_source_sha256 = source_sha256
             self._initial_source_revision = source_revision
@@ -101,12 +104,11 @@ class OwnedNotebook:
             activation = self._server.activate()
             self._server_start_seconds += activation.session_start_seconds
             self._activation_seconds = activation.initial_autorun_seconds
-            self._client = Client(
-                self._server.base_url,
-                access_token=self._server.access_token,
+            self._client = Client._from_transport(
+                self._server.transport,
                 timeout=self._timeout,
             )
-            self._session = self._client.session(self._server.session_id)
+            self._session = self._client.session(self._server.notebook_id)
             self._require_source_stable()
             return self
         except BaseException as error:
@@ -267,7 +269,13 @@ def _copy_notebook(
                 },
             )
         if notebook.suffix == ".py":
-            source = _cache_enabled_source(source)
+            try:
+                script = source.decode("utf-8")
+            except UnicodeDecodeError as error:
+                raise ExecutionError(
+                    "the notebook source is not UTF-8 text", code="notebook_invalid"
+                ) from error
+            _parse_script_metadata(_script_metadata(script))
         descriptor, filename = tempfile.mkstemp(
             prefix=f".{notebook.stem}.marimo-export-",
             suffix=notebook.suffix,
@@ -310,58 +318,6 @@ def _copy_notebook(
             code="server_start_failed",
             details=details,
         ) from error
-
-
-def _cache_enabled_source(source: bytes) -> bytes:
-    """Set `[tool.marimo.runtime] cache_cells = true` in the PEP 723 script block.
-
-    Script metadata outranks user and project configuration, so marimo enables
-    its cell cache for the managed copy. Other metadata keeps its content.
-    """
-
-    try:
-        script = source.decode("utf-8")
-    except UnicodeDecodeError as error:
-        raise ExecutionError(
-            "the notebook source is not UTF-8 text",
-            code="notebook_invalid",
-        ) from error
-    block, content = _script_metadata(script)
-    try:
-        metadata = tomlkit.parse(content)
-        table: MutableMapping[str, Any] = metadata
-        for key in ("tool", "marimo", "runtime"):
-            child = table.setdefault(key, tomlkit.table(is_super_table=key != "runtime"))
-            if not isinstance(child, MutableMapping):
-                raise ExecutionError(
-                    "the notebook script metadata must use tables for tool.marimo.runtime",
-                    code="notebook_invalid",
-                )
-            table = child
-        table["cache_cells"] = True
-        toml = tomlkit.dumps(metadata)
-    except TOMLKitError as error:
-        raise ExecutionError(
-            "the notebook script metadata is not valid TOML",
-            code="notebook_invalid",
-            details={"exception_type": type(error).__name__},
-        ) from error
-    newline = "\r\n" if "\r\n" in script else "\n"
-    header = newline.join(
-        [
-            "# /// script",
-            *(f"# {line}" if line else "#" for line in toml.rstrip("\n").split("\n")),
-            "# ///",
-        ]
-    )
-    if block is not None:
-        updated = script[: block.start()] + header + script[block.end() :]
-    elif script.startswith("#!"):
-        shebang, separator, rest = script.partition("\n")
-        updated = f"{shebang}{separator or newline}{header}{newline}{rest}"
-    else:
-        updated = f"{header}{newline}{script}"
-    return updated.encode("utf-8")
 
 
 def _timeout(value: object) -> float:

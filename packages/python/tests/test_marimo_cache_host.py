@@ -16,7 +16,7 @@ from marimo._save.hash import data_to_buffer
 from marimo._save.loaders import PERSISTENT_LOADERS
 from marimo._save.stubs.lazy_stub import LAZY_STUB_LOOKUP
 from marimo._save.stubs.ui_element_stub import UIElementStub
-from marimo_export._marimo.compat.cache.lifecycle import CompleteCachedLifecycle
+from marimo_export._marimo.compat.cache.lifecycle import ScopedCachedLifecycle
 from marimo_export._marimo.compat.cache.patch import managed_cache_compat
 from marimo_export._marimo.compat.cache.probe import require_cache_capabilities
 from marimo_export.errors import CompatibilityError
@@ -153,7 +153,7 @@ def test_host_and_export_cache_leases_restore_independently() -> None:
 
     host_release = keep_cached_cells_compatible()
     with managed_cache_compat(hooks):
-        assert cached_lifecycle.CachedLifecycle is CompleteCachedLifecycle
+        assert cached_lifecycle.CachedLifecycle is ScopedCachedLifecycle
         host_release()
         assert not cached_lifecycle.CachedLifecycle._restored_ui_defs(
             _attempt(definition=_ui_marker()),
@@ -266,7 +266,6 @@ def test_public_host_capability_translates_missing_private_symbols(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     original_class = cached_lifecycle.CachedLifecycle
-    original_attempt = cached_lifecycle.cache_attempt_from_hash
     original_loader = PERSISTENT_LOADERS["lazy"]
     original_ui = CachedLifecycle._restored_ui_defs
     original_tensor = encode._contiguous_tensor_bytes
@@ -279,7 +278,6 @@ def test_public_host_capability_translates_missing_private_symbols(
     assert raised.value.code == "marimo_incompatible"
     assert "CachedLifecycle.setup" in cast(list[str], raised.value.details["symbols"])
     assert cached_lifecycle.CachedLifecycle is original_class
-    assert cached_lifecycle.cache_attempt_from_hash is original_attempt
     assert PERSISTENT_LOADERS["lazy"] is original_loader
     assert CachedLifecycle._restored_ui_defs is original_ui
     assert encode._contiguous_tensor_bytes is original_tensor

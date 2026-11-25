@@ -41,6 +41,7 @@ def capture(
     repository: ExportRepository | None = None,
     access_token: str | None = None,
     server_token: str | None = None,
+    host_token: str | None = None,
     timeout: float = 30.0,
     progress: ProgressCallback | None = None,
     cancelled: Callable[[], bool] | None = None,
@@ -54,6 +55,7 @@ def capture(
         server,
         access_token=access_token,
         server_token=server_token,
+        host_token=host_token,
         timeout=duration,
     ) as client:
         return capture_session(

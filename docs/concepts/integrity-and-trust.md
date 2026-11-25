@@ -90,12 +90,27 @@ Before mounting executable output:
 An HTML loader or rendered-output snapshot returns inert markup data. Sanitize
 and render that markup under the application's HTML policy.
 
-## Cache entries are signed
+## Cache signing and verification
 
-[marimo](https://marimo.io/) owns signing and verification for computation-cache restoration.
-Notebook export verification protects the portable files after preparation.
-Configure both when the producer restores cached computation and consumers must
-verify exported bytes.
+When marimo restores a computation-cache entry, deserializing the value can
+execute code. Its lazy loader defaults to `cache.verification = "off"`.
+For shared caches, configure the lazy loader's signing policy in marimo's
+trusted user configuration, such as `~/.config/marimo/marimo.toml`.
+
+```toml
+[cache]
+verification = "on"
+```
+
+With `on`, marimo signs new entries and recomputes entries it cannot verify
+against a trusted key. Set `verification = "strict"` to fail the operation
+on an unverifiable entry. Trust a signer only if you would run their Python
+code. Project files and notebook metadata cannot set this policy.
+[marimo cache signing and trust](https://github.com/marimo-team/marimo/blob/cfc323fa2/docs/api/caching.md#cache-signing-and-trust)
+
+A written notebook export carries content digests for its assets.
+`marimo-export verify` checks those digests independently of the producer's
+cache signing policy.
 
 [Build and capture](../guide/build-and-capture) produces an export. [Read an
 export](../guide/consume-an-export) covers Python, browser, and agent consumers.

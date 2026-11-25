@@ -26,7 +26,8 @@ contains `index.json` and its declared assets.
 | Notebook export     | marimo-export | Canonical index and content-addressed consumer assets                  |
 
 Marimo computes cache keys, selects the configured cache store, validates cache
-entries, serializes values, verifies signatures, and restores cell state.
+entries, serializes values, applies its configured verification policy, and
+restores cell state.
 marimo-export observes native hit and miss decisions and reads verified native
 returns through the compatibility adapter.
 

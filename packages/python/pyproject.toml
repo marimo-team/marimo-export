@@ -13,16 +13,12 @@ authors = [{ name = "marimo team" }]
 requires-python = ">=3.10,<3.15"
 dependencies = [
   "agent-plugins>=0.1.0",
-  "cryptography>=42",
   "idna>=3.7",
-  "marimo==0.25.2",
   "msgspec>=0.20",
-  "numpy>=1.23.5",
   "packaging>=22",
-  "psutil>=5.9; sys_platform != 'android' and sys_platform != 'emscripten'",
   "pydantic>=2.5",
   "PyYAML>=6.0.1",
-  "tomlkit>=0.12",
+  "tomli>=2.3.1; python_version < '3.11'",
   "typing-extensions>=4.6",
 ]
 keywords = ["cache", "export", "marimo", "notebook"]
@@ -52,10 +48,11 @@ marimo-export = "marimo_export._marimo.entrypoints:kernel_lifespan"
 marimo-export = "marimo_export.agent"
 
 [project.optional-dependencies]
-anywidget = ["anywidget>=0.9"]
-charts = ["altair>=5", "vl-convert-python>=1.8"]
-parquet = ["pyarrow>=15"]
-all = ["altair>=5", "anywidget>=0.9", "pyarrow>=15", "vl-convert-python>=1.8"]
+producer = [
+  "cryptography>=42",
+  "marimo @ git+https://github.com/marimo-team/marimo.git@cfc323fa22f6db008939324d5dd6e92a46da9b7b",
+  "psutil>=6.0; sys_platform != 'android' and sys_platform != 'emscripten'",
+]
 
 [tool.agent-plugins]
 root = "../.."

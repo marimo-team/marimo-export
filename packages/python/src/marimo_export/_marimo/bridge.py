@@ -37,9 +37,7 @@ from marimo_export.result import CacheSummary, StateRunTimings
 from marimo_export.spec import ExportSpec
 
 BRIDGE_SCHEMA = "marimo-export.bridge.v1"
-_OPERATIONS = frozenset(
-    {"validate_baseline", "inspect", "observe_inputs", "plan", "capture", "release"}
-)
+_OPERATIONS = frozenset({"inspect", "observe_inputs", "plan", "capture", "release"})
 _MAX_REQUEST_BYTES = 8 * 1024 * 1024
 
 
@@ -104,10 +102,6 @@ async def _dispatch(
     adapters: KernelAdapters,
 ) -> JsonObject:
     sweep_expired()
-    if operation == "validate_baseline":
-        _exact(params, set(), "validate_baseline params")
-        adapters.kernel.validate_parent_state()
-        return {"valid": True}
     if operation == "inspect":
         _exact(params, set(), "inspect params")
         return await _inspect(adapters.kernel)
@@ -496,8 +490,7 @@ def _decode_request(request_json: str) -> JsonObject:
     operation = request["operation"]
     if operation not in _OPERATIONS:
         raise SessionError(
-            "bridge operation must be validate_baseline, inspect, observe_inputs, plan, "
-            "capture, or release"
+            "bridge operation must be inspect, observe_inputs, plan, capture, or release"
         )
     if not isinstance(request["params"], dict):
         raise SessionError("bridge params must be an object")

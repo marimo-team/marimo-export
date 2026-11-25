@@ -53,10 +53,10 @@ def test_scaffold_requires_python_intersects_the_package_range() -> None:
     validate = _scaffold_module()._validate_requires_python
 
     assert validate(">=3.12") == "<3.15,>=3.12"
-    assert validate(">=3.10,<3.11") == ">=3.10,<3.11"
-    assert validate(">=3.9") == "<3.15,>=3.10"
+    assert validate(">=3.11,<3.12") == ">=3.11,<3.12"
+    assert validate(">=3.9") == "<3.15,>=3.11"
     with pytest.raises(SystemExit, match="does not intersect"):
-        validate("<3.10")
+        validate("<3.11")
     with pytest.raises(SystemExit, match="does not intersect"):
         validate(">=3.15")
 
@@ -114,7 +114,7 @@ def test_scaffold_is_source_preserving_and_relocatable(tmp_path: Path) -> None:
     assert package["engines"]["node"] == ">=" + root_package["devEngines"]["runtime"]["version"]
     assert package["packageManager"] == root_package["packageManager"]
     project = tomllib.loads((output / "pyproject.toml").read_text(encoding="utf-8"))
-    assert project["project"]["requires-python"] == "<3.15,>=3.10"
+    assert project["project"]["requires-python"] == "<3.15,>=3.11"
     assert project["tool"]["uv"]["sources"]["marimo-export"] == {
         "path": "vendor/marimo_export-0.0.0-py3-none-any.whl"
     }
@@ -148,12 +148,12 @@ def test_installed_skill_scaffolds_with_matching_published_packages(
         f"Metadata-Version: 2.1\nName: marimo-export\nVersion: {package_version}\n",
         encoding="utf-8",
     )
-    expected_python = f"marimo-export[all]=={package_version}"
+    expected_python = f"marimo-export[producer]=={package_version}"
     expected_browser = package_version
     if package_version == "0.1.5.dev9":
         downloads = "https://github.com/marimo-team/marimo-export/releases/download/preview"
         wheel = f"{downloads}/marimo_export-0.1.5.dev9-py3-none-any.whl"
-        expected_python = f"marimo-export[all] @ {wheel}"
+        expected_python = f"marimo-export[producer] @ {wheel}"
         expected_browser = f"{downloads}/marimo-team-marimo-export-0.1.5-dev.9.tgz"
         metadata.joinpath("direct_url.json").write_text(
             json.dumps({"url": wheel}), encoding="utf-8"

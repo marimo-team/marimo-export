@@ -60,9 +60,11 @@ the running notebook and absent from the producer environment.
 An editable install records both rows: the source files of its module and the
 distribution with its requirements.
 
-marimo, marimo-export, and their requirements are always in scope. That includes
-the marimo-export extras that bundled exporters import and marimo's `sql` extra,
-which runs SQL cells.
+The producer also tracks its own runtime dependencies, including marimo's
+`sql` extra for SQL cells and installed libraries used by the built-in
+exporters. For example, upgrading `vl-convert-python` changes the producer
+identity even when a notebook imports Altair and the exporter calls the
+renderer.
 
 | Change                                                  | Prepared states |
 | ------------------------------------------------------- | --------------- |

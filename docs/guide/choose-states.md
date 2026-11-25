@@ -190,19 +190,19 @@ keeps the same codec and media type across the states where it is available.
 
 ## Install exporter dependencies in the producer
 
-The base Python package supports JSON, native, rendered-output, complete-cell,
-and `blob.*` export paths. Install the matching extra before using an exporter
-that depends on another Python distribution:
+Install `marimo-export[producer]` and your notebook's dependencies in the
+environment that runs `build` or hosts the session used by `capture`. A spec
+can require a library beyond those the notebook imports. For example,
+`parquet.table` uses [PyArrow](https://arrow.apache.org/docs/python/parquet.html)
+to write Parquet files:
 
-| Exporter                                 | Install command                     |
-| ---------------------------------------- | ----------------------------------- |
-| `altair.vegalite`, or `media` for Altair | `uv add "marimo-export[charts]"`    |
-| `parquet.table`                          | `uv add "marimo-export[parquet]"`   |
-| `anywidget.bundle`                       | `uv add "marimo-export[anywidget]"` |
-| Every bundled exporter dependency        | `uv add "marimo-export[all]"`       |
+```bash
+uv add pyarrow
+```
 
-The extra belongs in the environment that runs `build` or hosts the session
-used by `capture`. A browser loader has its own npm peer dependencies.
+[Built-in exporters](../reference/python/produce#built-in-exporters) lists
+the Python dependencies for each format. Browser loaders declare their
+own npm peer dependencies.
 
 Use expanded exporter form when options are required:
 

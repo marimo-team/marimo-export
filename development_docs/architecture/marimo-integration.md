@@ -3,8 +3,8 @@
 marimo owns notebook parsing, reactive execution, sessions, UI updates, cell
 hashing, cache restoration, serialization, and persistence. marimo-export asks
 for bounded capabilities and converts their results into stable local records.
-Read [Execution and caching](execution-and-caching.md) for the exact supported
-release, cache ownership, patch lifecycle, and native receipt path.
+Read [Execution and caching](execution-and-caching.md) for the supported marimo revision,
+cache ownership, patch lifecycle, and native receipt path.
 
 ## Boundary shape
 
@@ -22,27 +22,27 @@ flowchart LR
     adapters --> marimo
 ```
 
-| Boundary                   | Stable contract                                         | Adapter owner              |
-| -------------------------- | ------------------------------------------------------- | -------------------------- |
-| Saved inspection           | `NotebookCell` rows for one saved notebook              | `compat/inspection.py`     |
-| Run observation            | `KernelRun` delivered by `subscribe_run_finished`       | `compat/observations.py`   |
-| Kernel inspection          | `MarimoCapabilities`, `Baseline`, definition records    | `compat/inspection.py`     |
-| Exporter kernel reads      | `ExporterRuntime` globals, state, and code digests      | `compat/exporters.py`      |
-| State orchestration        | `NormalizedState`, `ExecutionPlan`, `StateExecution`    | `compat/execution.py`      |
-| Child-run lifecycle        | Cache activity, execution, cleanup, and error status    | `compat/child_run.py`      |
-| Native receipt decoding    | Stable cache bytes and export descriptors               | `compat/receipts.py`       |
-| Cache codec adaptation     | Native loader, lifecycle, attempt, barrier, and receipt | `compat/cache/`            |
-| Interactive host cache     | UI, Polars, and tensor restore capability               | `compat/cache/host.py`     |
-| Projection materialization | Recording, formatting, and canonical snapshot bytes     | `compat/projections.py`    |
-| Replay resource closure    | Model, function, file, and UI replay resources          | `compat/replay.py`         |
-| Structured output data     | Identifier rewriting and portable output values         | `compat/output_data.py`    |
-| Snapshot file closure      | Virtual and notebook public file inlining               | `compat/file_closure.py`   |
-| AnyWidget capture          | One live widget graph as canonical bytes                | `compat/anywidget.py`      |
-| Native blob values         | `BlobAsset` and JSON exporter results as native blobs   | `compat/blob.py`           |
-| Transfer                   | Temporary virtual files described by verified receipts  | `compat/transfer.py`       |
-| Attached kernel runtime    | `KernelRuntime` composed from the kernel adapters       | `compat/kernel.py`         |
-| Managed server             | Authored notebook as the runtime filename               | `compat/managed_server.py` |
-| Managed kernel lifespan    | Cache activation inside the owned kernel                | `compat/managed_kernel.py` |
+| Boundary                   | Stable contract                                        | Adapter owner              |
+| -------------------------- | ------------------------------------------------------ | -------------------------- |
+| Saved inspection           | `NotebookCell` rows for one saved notebook             | `compat/inspection.py`     |
+| Run observation            | `KernelRun` delivered by `subscribe_run_finished`      | `compat/observations.py`   |
+| Kernel inspection          | `MarimoCapabilities`, `Baseline`, definition records   | `compat/inspection.py`     |
+| Exporter kernel reads      | `ExporterRuntime` globals, state, and code digests     | `compat/exporters.py`      |
+| State orchestration        | `NormalizedState`, `ExecutionPlan`, `StateExecution`   | `compat/execution.py`      |
+| Child-run lifecycle        | Cache activity, execution, cleanup, and error status   | `compat/child_run.py`      |
+| Native receipt decoding    | Stable cache bytes and export descriptors              | `compat/receipts.py`       |
+| Cache store adaptation     | Native store, loader, lifecycle, barrier, and receipt  | `compat/cache/`            |
+| Interactive host cache     | UI, Polars, and tensor restore capability              | `compat/cache/host.py`     |
+| Projection materialization | Recording, formatting, and canonical snapshot bytes    | `compat/projections.py`    |
+| Replay resource closure    | Model, function, file, and UI replay resources         | `compat/replay.py`         |
+| Structured output data     | Identifier rewriting and portable output values        | `compat/output_data.py`    |
+| Snapshot file closure      | Virtual and notebook public file inlining              | `compat/file_closure.py`   |
+| AnyWidget capture          | One live widget graph as canonical bytes               | `compat/anywidget.py`      |
+| Native blob values         | `BlobAsset` and JSON exporter results as native blobs  | `compat/blob.py`           |
+| Transfer                   | Temporary virtual files described by verified receipts | `compat/transfer.py`       |
+| Attached kernel runtime    | `KernelRuntime` composed from the kernel adapters      | `compat/kernel.py`         |
+| Managed server             | Authored notebook as the runtime filename              | `compat/managed_server.py` |
+| Managed kernel lifespan    | Cache activation inside the owned kernel               | `compat/managed_kernel.py` |
 
 Compat adapters import each marimo object from the most stable surface that
 exposes it. The public `marimo` namespace comes first, such as
@@ -62,7 +62,7 @@ every other `marimo._*` import.
 `_marimo/anywidget.py` and `_marimo/blob.py` own narrow representation
 bindings. `_marimo/entrypoints.py` selects the managed kernel lifespan.
 
-## Release gate
+## Runtime compatibility
 
 `_marimo/compat/cache/probe.py` checks the installed marimo distribution
 version and the SHA-256 of the source of each private symbol that
@@ -71,19 +71,11 @@ the error details name it under `symbols`. The probe also checks the receipt
 schema fields, Polars stub loaders, and the other capabilities listed in
 [Execution and caching](execution-and-caching.md).
 
-The version check alone accepts unreleased marimo source. marimo `main` at
-`a61726dcda47` (2026-10-24) still declares version 0.25.2 in `pyproject.toml`,
-and the probe rejects it for three digests: `CachedLifecycle.setup`,
-`LazyLoader._effective_verification`, and
-`LazyLoader._resolve_effective_signer`. The digest set identifies the
-supported Python sources more precisely than the version does.
-
-The digests cover Python sources only. Wire formats sit outside them. marimo
-#11378 on `main` sends kernel notifications on `/sse` as `event: marimo` with
-`{"marimo": {"op": ..., ...}}` data, while `_SessionStream` in
-`_remote/managed.py` reads `op` and `data` at the top level and would miss
-`kernel-ready` on `main`. Refresh the digests together with the version
-pin, adapter tests, and live build and capture evidence.
+The distribution version can identify both a release and development builds
+with different kernel behavior. The source checks apply to the private
+execution adapter. Managed notebook communication follows the
+[marimo host protocol](https://github.com/marimo-team/marimo/blob/cfc323fa2/protocols/host/spec.md),
+which defines its own operations, permissions, and wire records.
 
 ## Exporter preparation
 
@@ -101,8 +93,8 @@ through the `ExporterRuntime` port. `PrivateKernelRuntime` in
 | `code_sha256(code)`        | marimo's `hash_module` digest of a callable's code object                      |
 
 `release.json` pins the `hash_module` source, and the capability probe rejects
-an installed marimo whose `hash_module` source differs. The exact marimo
-version pin covers the helpers it calls.
+an installed marimo whose `hash_module` source differs. The pinned marimo
+source revision identifies the helpers it calls.
 [Implementation identity enters every output-cell source](#implementation-identity-enters-every-output-cell-source)
 describes how exporter provenance enters custom exporter leaves.
 
@@ -152,14 +144,15 @@ sequenceDiagram
 
     Producer->>Producer: Create sibling notebook copy
     Producer->>Server: Start authenticated loopback process
-    Server->>Kernel: Start edit session without autorun
-    Kernel->>Kernel: Install cache integration
-    Kernel-->>Producer: Confirm activation
-    Producer->>Kernel: Execute authored notebook once
+    Server->>Kernel: Start notebook runtime
+    Producer->>Kernel: Enter kernel lifespan with a scratch execution
+    Kernel-->>Producer: Confirm cache activation
+    Producer->>Kernel: Submit authored cells by ID and etag
+    Kernel-->>Producer: Report run outcome
     Producer->>Bridge: Inspect and prepare ExportSpec states
     Bridge-->>Producer: Index, diagnostics, transfer ticket
     Producer->>Producer: Verify source and commit export
-    Producer->>Server: Stop stream and owned process tree
+    Producer->>Server: Stop runtime and reap owned process tree
 ```
 
 The lifespan consumes its private activation environment before notebook
@@ -181,12 +174,11 @@ Process arguments select Marimo's token-password stdin mode. The parent writes
 the access token once through the child pipe, then closes stdin immediately.
 Logs and diagnostics redact the token value.
 
-After initial autorun, activation calls the internal `validate_baseline`
-bridge operation. The validator reads bounded cell statuses and rejects
-exception, interruption, and cancellation outcomes before inspection or
-capture. A marimo stop outcome remains valid when it does not invalidate a
-requested output closure. The validator does not traverse definition values or
-ordinary globals.
+The host reports execution outcomes for the initial authored run. Activation
+requires a successful terminal run outcome. If the run fails, marimo-export
+uses the correlated cell failure to identify the cell and exception type. A
+successful run can include cells skipped downstream of a `mo.stop`; state
+execution checks whether the selected output depends on a stopped cell.
 
 `marimo_export.integration.is_owned_session()` exposes the managed-kernel
 lifecycle to host integrations. The marker is set in the child environment
@@ -197,7 +189,8 @@ normal behavior.
 
 ## Capture preserves the borrowed session
 
-`capture` invokes the bridge through marimo's scratchpad route. The bridge
+`capture` invokes the bridge through the local host's `runtime.execute`
+operation or the borrowed edit session's scratchpad route. The bridge
 checks request schema, package version, installed source identity, operation,
 and parameters before constructing adapters.
 
@@ -215,8 +208,8 @@ native output, console, and run-status hooks.
 
 `compat/execution.py` sequences state application and output materialization.
 It delegates child cache activity and cleanup to `compat/child_run.py`, then
-passes each persisted output cell to `compat/receipts.py` for descriptor
-decoding.
+passes the recorded native entry of each output cell to `compat/receipts.py`
+for descriptor decoding.
 
 The child computes the authored ancestor closure for every value,
 rendered-output, and complete-cell owner before execution. A state with UI
@@ -375,8 +368,8 @@ release changes.
 
 ## Child runs consume the cache adapter
 
-[Execution and caching](execution-and-caching.md) owns the loader, graph scope,
-receipt, patch, and interactive-host contracts. State-child cleanup closes
+[Execution and caching](execution-and-caching.md) owns the cache store, loader,
+graph scope, receipt, patch, and interactive-host contracts. State-child cleanup closes
 output recording, flushes native writes through the cache port, then releases
 the child context. Marimo's WASM cache manifest callback remains owned by
 Marimo's deployment commands.
@@ -441,6 +434,6 @@ notebook export.
 
 ## Upstream replacement boundary
 
-[marimo upstream capabilities](../proposals/marimo-upstream-capabilities.md) maps
-each private seam to the package-owned port and tests that remain stable when a
-supported Marimo capability replaces it.
+[marimo upstream capabilities](../proposals/marimo-upstream-capabilities.md) describes proposed
+contracts for isolated execution, cached returns, revision-bound media,
+controls, snapshots, and offline inspection.

@@ -10,13 +10,14 @@ from importlib.metadata import PackageNotFoundError, version
 from typing import Any, NoReturn
 
 _ACCESS_TOKEN_ENV = "MARIMO_EXPORT_ACCESS_TOKEN"
+_HOST_TOKEN_ENV = "MARIMO_EXPORT_HOST_TOKEN"
 _SERVER_TOKEN_ENV = "MARIMO_EXPORT_SERVER_TOKEN"
 _REPOSITORY_ENV = "MARIMO_EXPORT_REPOSITORY"
 _LIVE_AUTH_EPILOG = (
-    f"Live server authentication reads {_ACCESS_TOKEN_ENV} and {_SERVER_TOKEN_ENV} "
-    "from the environment."
+    f"Set {_HOST_TOKEN_ENV} for a local marimo host. Site authentication reads "
+    f"{_ACCESS_TOKEN_ENV} and edit sessions also accept {_SERVER_TOKEN_ENV}."
 )
-_REDACTED_CREDENTIAL_OPTIONS = ("--access-token", "--server-token")
+_REDACTED_CREDENTIAL_OPTIONS = ("--access-token", "--server-token", "--host-token")
 
 
 class OutputMode(Enum):
@@ -185,6 +186,7 @@ def namespace_output_mode(arguments: argparse.Namespace) -> OutputMode:
 def environment_secrets() -> tuple[str, ...]:
     values = [
         os.environ.get(_ACCESS_TOKEN_ENV),
+        os.environ.get(_HOST_TOKEN_ENV),
         os.environ.get(_SERVER_TOKEN_ENV),
     ]
     return tuple(value for value in values if isinstance(value, str) and value)

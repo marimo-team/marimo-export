@@ -9,7 +9,7 @@ from typing import Any, cast
 from marimo_export._marimo.compat.cache.patch import (
     _PROCESS_PATCH_LOCK,
     _CloseHandle,
-    native_cache_contract,
+    native_cache_lifecycle,
 )
 from marimo_export.errors import CompatibilityError
 
@@ -37,7 +37,7 @@ class _HostPatchCoordinator:
             if self._tokens:
                 self._require_installed(encode)
             else:
-                _, lifecycle, _ = native_cache_contract()
+                lifecycle = native_cache_lifecycle()
                 self._lifecycle_owner = lifecycle
                 self._original_ui_check = lifecycle._restored_ui_defs
                 self._original_tensor_buffer = encode._contiguous_tensor_bytes
@@ -97,7 +97,7 @@ class _HostPatchCoordinator:
                     self._original_tensor_buffer,
                     {name: LAZY_STUB_LOOKUP.get(name) for name in _POLARS_TYPES},
                 )
-            _, lifecycle, _ = native_cache_contract()
+            lifecycle = native_cache_lifecycle()
             return (
                 getattr(lifecycle, "_restored_ui_defs", None),
                 getattr(encode, "_contiguous_tensor_bytes", None),

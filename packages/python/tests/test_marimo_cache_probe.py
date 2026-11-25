@@ -16,17 +16,12 @@ from marimo_export.errors import CompatibilityError
 @pytest.mark.parametrize(
     ("owner", "attribute", "symbol"),
     (
-        (LazyLoader, "_effective_verification", "LazyLoader._effective_verification"),
-        (
-            LazyLoader,
-            "_resolve_effective_signer",
-            "LazyLoader._resolve_effective_signer",
-        ),
-        (lazy_module, "_verify_signed_blob", "_verify_signed_blob"),
-        (lazy_module, "from_item", "from_item"),
+        (LazyLoader, "load_cache", "LazyLoader.load_cache"),
+        (LazyLoader, "_dispatch_write", "LazyLoader._dispatch_write"),
+        (lazy_module, "LazyStore", "LazyStore"),
     ),
 )
-def test_receipt_trust_symbol_drift_is_classified(
+def test_cache_store_symbol_drift_is_classified(
     monkeypatch: pytest.MonkeyPatch,
     owner: object,
     attribute: str,
@@ -79,12 +74,7 @@ def test_receipt_signature_error_type_drift_is_classified(
 
 @pytest.mark.parametrize(
     ("owner", "attribute", "symbol"),
-    (
-        (stubs_module, "BlobAsset", "BlobAsset.schema_source"),
-        (schema_module, "Cache", "Cache.schema_source"),
-        (schema_module, "Item", "Item.schema_source"),
-        (schema_module, "Meta", "Meta.schema_source"),
-    ),
+    ((stubs_module, "BlobAsset", "BlobAsset.schema_source"),),
 )
 def test_receipt_schema_type_drift_is_classified(
     monkeypatch: pytest.MonkeyPatch,

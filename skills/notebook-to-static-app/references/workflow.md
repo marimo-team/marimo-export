@@ -24,8 +24,13 @@ and vendors the current Python wheel and browser package. Pass
 `--marimo-export-root` to select a checkout explicitly, or pass
 `--python-package` and `--browser-package` to vendor existing artifacts.
 
-The scaffold reads the notebook's PEP 723 metadata and creates one uv and Vite
-workspace. Loader choices include `anywidget`, `arrow`, `html`, `json`,
+The scaffold copies the notebook's [PEP 723](https://peps.python.org/pep-0723/)
+inline dependencies into the uv project and adds `marimo-export[producer]`.
+Declare any other library the export spec uses in that project. For example,
+a `parquet.table` exporter needs `pyarrow` and `altair.png` needs
+`vl-convert-python`.
+
+The Vite project installs the selected browser loaders. Loader choices include `anywidget`, `arrow`, `html`, `json`,
 `marimo-cell`, `marimo-output`, `numpy`, `parquet`, `text`, and `vegalite`.
 
 Install the generated environments:
@@ -91,10 +96,13 @@ STATIC_APP_PYTHONPATH="$STATIC_APP_DIR${PYTHONPATH:+:$PYTHONPATH}"
 
 ## Capture an open notebook
 
-Start the notebook with the environment and custom exporter modules available.
+Start the notebook in a Python 3.11–3.14 environment with
+`marimo-export[producer]` and its custom exporter modules available.
 When the server keeps marimo's default token authentication, set
 `MARIMO_EXPORT_ACCESS_TOKEN` to the `access_token` value from the printed URL
-before running `inspect` or `capture`. List its sessions:
+before running `inspect` or `capture`. For a local host connection, also set
+`MARIMO_EXPORT_HOST_TOKEN` to the token from the host discovery record. Host
+sessions use the notebook ID. List the sessions in the selected transport:
 
 ```bash
 NOTEBOOK_PORT=2718

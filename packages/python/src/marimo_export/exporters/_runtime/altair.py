@@ -4,7 +4,6 @@ from collections.abc import Mapping
 from typing import Any
 
 from marimo_export._json import canonical_bytes, json_object
-from marimo_export.exporters._optional import optional
 from marimo_export.outputs import BlobAsset
 from marimo_export.values import (
     _VEGA_LITE_SCHEMA,
@@ -26,7 +25,6 @@ def vegalite(chart: object) -> BlobAsset:
 
 def png(chart: object, *, scale: float = 1.0) -> BlobAsset:
     specification, _ = _specification(chart)
-    optional("vl_convert", "charts")
     image = represent(specification, ["image/png"], scale=scale)
     size = {"width": image.width, "height": image.height}
     return BlobAsset(

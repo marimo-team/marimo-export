@@ -1,17 +1,37 @@
-"""Run native lazy-cache deserializers on the kernel thread."""
+"""Keep marimo's lazy-cache reads and writes inside the calling cell's store access."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from marimo._save.loaders.lazy import LazyLoader
+
+from marimo_export._marimo.compat.cache.store import RecordingStore, run_with_cell_access
 
 if TYPE_CHECKING:
     from marimo._save.signing import CacheSigner
 
 
 class SequentialLazyLoader(LazyLoader):
-    """Preserve Marimo's cache format while moving decoder execution."""
+    """marimo's lazy loader with blob reads on the calling thread.
+
+    marimo reads an entry's blobs on worker threads. Reading them in order on
+    the calling thread keeps the cell's store access in effect for every read
+    and runs each deserializer on the kernel thread.
+    """
+
+    def __init__(self, name: str, **kwargs: Any) -> None:
+        super().__init__(name=name, **kwargs)
+        # marimo resolves the configured store and its trust policy before
+        # recording begins. A later loader can reuse the same recording store.
+        if not isinstance(self.store, RecordingStore):
+            self.store = RecordingStore(self.store)
+
+    def _dispatch_write(self, write_fn: Callable[[], None]) -> None:
+        # marimo writes an entry on a new thread. Bind the saving cell's
+        # store access so that thread's writes keep its namespace and record.
+        super()._dispatch_write(run_with_cell_access(write_fn))
 
     def _read_blobs(
         self,

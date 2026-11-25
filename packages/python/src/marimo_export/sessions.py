@@ -10,6 +10,7 @@ def connect(
     *,
     access_token: str | None = None,
     server_token: str | None = None,
+    host_token: str | None = None,
     timeout: float = 30.0,
 ) -> Client:
     """Return a client connected to one Marimo server."""
@@ -18,6 +19,7 @@ def connect(
         server,
         access_token=access_token,
         server_token=server_token,
+        host_token=host_token,
         timeout=timeout,
     )
 

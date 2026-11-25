@@ -4,13 +4,19 @@ import hashlib
 import os
 import re
 import stat
+import sys
 from collections.abc import Iterable
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeAlias
+from typing import TYPE_CHECKING, Any, TypeAlias
 
 from marimo_export._json import canonical_bytes
 from marimo_export.errors import ExecutionError
 from marimo_export.spec import StrPath
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
 
 if TYPE_CHECKING:
     from marimo_export._marimo.capabilities import NotebookCell
@@ -78,8 +84,8 @@ def _notebook_path(value: StrPath) -> Path:
         raise ValueError(f"notebook is unavailable: {requested}") from error
 
 
-def _script_metadata(script: str) -> tuple[re.Match[str] | None, str]:
-    """Return the PEP 723 `script` block and its TOML content."""
+def _script_metadata(script: str) -> str:
+    """Extract the TOML content of a PEP 723 script block."""
 
     blocks = [match for match in _SCRIPT_METADATA.finditer(script) if match["type"] == "script"]
     if len(blocks) > 1:
@@ -88,12 +94,34 @@ def _script_metadata(script: str) -> tuple[re.Match[str] | None, str]:
             code="notebook_invalid",
         )
     if not blocks:
-        return None, ""
+        return ""
     content = "".join(
         line[2:] if line.startswith("# ") else line[1:]
         for line in blocks[0]["content"].splitlines(keepends=True)
     ).replace("\r\n", "\n")
-    return blocks[0], content
+    return content
+
+
+def _parse_script_metadata(content: str) -> dict[str, Any]:
+    try:
+        metadata = tomllib.loads(content)
+    except tomllib.TOMLDecodeError as error:
+        raise ExecutionError(
+            "the notebook script metadata is not valid TOML",
+            code="notebook_invalid",
+            details={"exception_type": type(error).__name__},
+        ) from error
+    table = metadata
+    for key in ("tool", "marimo", "runtime"):
+        if key not in table:
+            break
+        table = table[key]
+        if not isinstance(table, dict):
+            raise ExecutionError(
+                "the notebook script metadata must use tables for tool.marimo.runtime",
+                code="notebook_invalid",
+            )
+    return metadata
 
 
 def _read_stable_source(path: Path) -> tuple[bytes, str, _SourceRevision]:

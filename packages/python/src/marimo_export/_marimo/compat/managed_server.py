@@ -10,6 +10,19 @@ _MANAGED_SOURCE_ENV = "MARIMO_EXPORT_MANAGED_SOURCE"
 _MANAGED_SNAPSHOT_ENV = "MARIMO_EXPORT_MANAGED_SNAPSHOT"
 
 
+def owned_host_token(pid: int, url: str) -> str | None:
+    from marimo._server.host.record import discover_hosts
+
+    return next(
+        (
+            record.token
+            for record in discover_hosts()
+            if record.process.pid == pid and record.url == url
+        ),
+        None,
+    )
+
+
 def _install_runtime_filename() -> None:
     source = os.environ.pop(_MANAGED_SOURCE_ENV, None)
     snapshot = os.environ.pop(_MANAGED_SNAPSHOT_ENV, None)
@@ -18,7 +31,7 @@ def _install_runtime_filename() -> None:
     source_path = str(Path(source).resolve(strict=True))
     snapshot_path = str(Path(snapshot).resolve(strict=True))
 
-    from marimo._internal.commands import AppMetadata
+    from marimo._runtime.commands import AppMetadata
     from marimo._session.session import SessionImpl
 
     native = SessionImpl.create

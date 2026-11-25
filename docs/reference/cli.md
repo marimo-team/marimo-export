@@ -67,15 +67,16 @@ verified export to `DIR`, and closes the preparation lease. The server and
 session remain active. `--replace` uses the same guarded replacement contract as
 `build`.
 
-Live server authentication reads `MARIMO_EXPORT_ACCESS_TOKEN` and
-`MARIMO_EXPORT_SERVER_TOKEN` from the environment.
+For a local host runtime, set `MARIMO_EXPORT_HOST_TOKEN` to the bearer token
+in the host discovery record. Pass the site's base URL as `SERVER` and the
+host notebook ID as `--session`. `MARIMO_EXPORT_ACCESS_TOKEN` authenticates
+virtual-file downloads on the edit server.
 
-Plain HTTP is accepted for loopback hosts. Remote servers require HTTPS. Server
-URLs cannot contain user information, a query string, or a fragment, and the
-client rejects redirects. `MARIMO_EXPORT_ACCESS_TOKEN` becomes an
-`Authorization: Bearer` credential. `MARIMO_EXPORT_SERVER_TOKEN` becomes the
-`Marimo-Server-Token` header. Explicit Python credentials take precedence over
-these environment values.
+To capture a borrowed edit session, use its edit-session ID.
+`MARIMO_EXPORT_ACCESS_TOKEN` supplies the edit server's bearer token and
+`MARIMO_EXPORT_SERVER_TOKEN` supplies its `Marimo-Server-Token` header. Plain
+HTTP is accepted for loopback hosts. Remote edit sessions require HTTPS.
+See [connection configuration](../guide/build-and-capture#configure-the-live-connection).
 
 ## `inspect`
 

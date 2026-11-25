@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import hashlib
+from typing import Literal
 
 import msgspec
 import pytest
-from marimo._save.signing import CacheSigner
-from marimo._save.stores.dict_store import DictStore
 from marimo._save.stubs.lazy_stub import Cache, CacheType, Item, Meta
 from marimo_export import OutputSpec
 from marimo_export._execution import PlannedOutput
@@ -15,11 +14,8 @@ from marimo_export._marimo.capabilities import (
     NativeNumpyReturn,
     NativeScalarReturn,
 )
-from marimo_export._marimo.compat.cache.attempts import (
-    NativeCacheAttempt,
-)
-from marimo_export._marimo.compat.cache.loader import SequentialLazyLoader
 from marimo_export._marimo.compat.cache.receipts import read_cached_return
+from marimo_export._marimo.compat.cache.store import CellTraffic
 from marimo_export._marimo.compat.receipts import native_receipt
 from marimo_export.descriptors import (
     ArrowDescriptor,
@@ -30,65 +26,44 @@ from marimo_export.descriptors import (
 from marimo_export.errors import OutputError
 from marimo_export.exporters import importable
 
+_MANIFEST_KEY = "cell_cache/P_expected.jsonl"
+_REFERENCE = "cell_cache/expected/return.npy"
 
-def test_native_receipt_uses_the_bytes_seen_by_the_snapshot() -> None:
-    cache_key = "cell_cache/H_expected.jsonl"
-    reference = "cell_cache/expected/return.npy"
-    payload = b"verified payload"
-    manifest = msgspec.json.encode(
+
+def _manifest(return_value: Item | None, blob_hashes: dict[str, str] | None = None) -> bytes:
+    return msgspec.json.encode(
         Cache(
             hash="expected",
-            cache_type=CacheType.CONTENT_ADDRESSED,
+            cache_type=CacheType.PURE,
             defs={},
             stateful_refs=[],
-            meta=Meta(
-                version=1,
-                return_value=Item(reference=reference),
-                blob_hashes={reference: hashlib.sha256(payload).hexdigest()},
-            ),
+            meta=Meta(version=1, return_value=return_value, blob_hashes=blob_hashes or {}),
         )
     )
 
-    class MutatingStore:
-        def __init__(self) -> None:
-            self.calls: dict[str, int] = {}
 
-        def get(self, key: str) -> bytes | None:
-            call = self.calls.get(key, 0)
-            self.calls[key] = call + 1
-            if key == cache_key:
-                return manifest if call == 0 else b'{"hash":"substituted"}'
-            if key == reference:
-                return payload if call == 0 else b"substituted payload"
-            return None
-
-    source = MutatingStore()
-
-    class Loader:
-        store = source
-
-        @staticmethod
-        def _effective_verification() -> str:
-            return "off"
-
-        @staticmethod
-        def _resolve_effective_signer(manifest: object, verification: str) -> None:
-            del manifest
-            assert verification == "off"
-            return None
-
-    loader = Loader()
-    cached = read_cached_return(
-        NativeCacheAttempt(
-            loader=loader,
-            manifest_key=cache_key,
-            expected_hash="expected",
+def _array_traffic(payload: bytes, *, digest_of: bytes | None = None) -> CellTraffic:
+    recorded = {
+        _MANIFEST_KEY: _manifest(
+            Item(reference=_REFERENCE),
+            {_REFERENCE: hashlib.sha256(digest_of or payload).hexdigest()},
         ),
+        _REFERENCE: payload,
+    }
+    return CellTraffic(manifest_key=_MANIFEST_KEY, reads=dict(recorded), writes=dict(recorded))
+
+
+def test_hit_receipt_uses_the_bytes_the_loader_read() -> None:
+    traffic = _array_traffic(b"restored payload")
+    traffic.writes = {}
+
+    cached = read_cached_return(
+        traffic,
+        "hit",
         output="array",
         value=object(),
         python_type="builtins.object",
     )
-
     receipt = native_receipt(
         cached=cached,
         output="array",
@@ -100,68 +75,73 @@ def test_native_receipt_uses_the_bytes_seen_by_the_snapshot() -> None:
         disposition="hit",
     )
 
-    assert receipt.payload == payload
+    assert receipt.payload == b"restored payload"
     assert receipt.descriptor.provenance.to_value() == {"python_type": "builtins.object"}
-    assert loader.store is source
-    assert source.calls == {cache_key: 1, reference: 1}
 
 
-def test_scalar_receipt_rejects_live_value_divergence_from_signed_manifest() -> None:
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    from marimo._save.loaders.lazy import _signable_bytes
+def test_miss_receipt_uses_the_bytes_the_loader_wrote() -> None:
+    traffic = _array_traffic(b"saved payload")
+    traffic.reads = {_MANIFEST_KEY: _manifest(Item(primitive=1))}
 
-    cache_key = "cell_cache/P_expected.jsonl"
-    signer = CacheSigner(private_key=Ed25519PrivateKey.generate())
-    base = Cache(
-        hash="expected",
-        cache_type=CacheType.PURE,
-        defs={},
-        stateful_refs=[],
-        meta=Meta(
-            version=1,
-            return_value=Item(primitive=1),
-            signer_public_key=signer.public_key_pem(),
-        ),
+    cached = read_cached_return(
+        traffic,
+        "miss",
+        output="array",
+        value=object(),
+        python_type="numpy.ndarray",
     )
-    manifest = msgspec.structs.replace(
-        base,
-        meta=msgspec.structs.replace(base.meta, signature=signer.sign(_signable_bytes(base))),
+
+    assert isinstance(cached, NativeNumpyReturn)
+    assert cached.payload == b"saved payload"
+
+
+@pytest.mark.parametrize(
+    ("item", "value", "python_type"),
+    [
+        (Item(primitive=1), 1, "builtins.int"),
+        (Item(primitive=1.5), 1.5, "builtins.float"),
+        (Item(primitive=True), True, "builtins.bool"),
+        (Item(primitive="ready"), "ready", "builtins.str"),
+        (Item(special_float="-inf"), float("-inf"), "builtins.float"),
+        (Item(special_float="nan"), float("nan"), "builtins.float"),
+        (Item(), None, "builtins.NoneType"),
+        (None, None, "builtins.NoneType"),
+    ],
+)
+def test_scalar_receipt_returns_the_inline_manifest_value(
+    item: Item | None, value: object, python_type: str
+) -> None:
+    traffic = CellTraffic(manifest_key=_MANIFEST_KEY, reads={_MANIFEST_KEY: _manifest(item)})
+
+    cached = read_cached_return(
+        traffic, "hit", output="answer", value=value, python_type=python_type
     )
-    store = DictStore()
-    store.put(cache_key, msgspec.json.encode(manifest))
-    loader = SequentialLazyLoader(
-        name="scalar-divergence",
-        store=store,
-        signer=signer,
-        verification="on",
-    )
+
+    assert isinstance(cached, NativeScalarReturn)
+    assert cached.python_type == python_type
+    assert repr(cached.value) == repr(value)
+
+
+@pytest.mark.parametrize(
+    ("item", "value", "python_type"),
+    [
+        (Item(primitive=1), 2, "builtins.int"),
+        (Item(primitive=1), 1.0, "builtins.float"),
+        (Item(primitive=1), True, "builtins.bool"),
+        (Item(primitive=0.0), -0.0, "builtins.float"),
+        (Item(module="math"), None, "builtins.NoneType"),
+        (Item(unserializable_type="example.Value"), None, "builtins.NoneType"),
+    ],
+)
+def test_scalar_receipt_rejects_a_live_value_that_differs_from_the_manifest(
+    item: Item, value: object, python_type: str
+) -> None:
+    traffic = CellTraffic(manifest_key=_MANIFEST_KEY, reads={_MANIFEST_KEY: _manifest(item)})
 
     with pytest.raises(OutputError) as raised:
-        read_cached_return(
-            NativeCacheAttempt(
-                loader=loader,
-                manifest_key=cache_key,
-                expected_hash="expected",
-            ),
-            output="answer",
-            value=2,
-            python_type="builtins.int",
-        )
+        read_cached_return(traffic, "hit", output="answer", value=value, python_type=python_type)
 
     assert raised.value.code == "cache_receipt_invalid"
-    cached = read_cached_return(
-        NativeCacheAttempt(
-            loader=loader,
-            manifest_key=cache_key,
-            expected_hash="expected",
-        ),
-        output="answer",
-        value=1,
-        python_type="builtins.int",
-    )
-    assert isinstance(cached, NativeScalarReturn)
-    assert cached.value == 1
-    assert cached.python_type == "builtins.int"
 
 
 def test_native_cache_return_variants_map_to_one_descriptor_shape() -> None:
@@ -219,54 +199,53 @@ def test_native_cache_return_variants_map_to_one_descriptor_shape() -> None:
     assert blob.payload == b"envelope"
 
 
-@pytest.mark.parametrize("verification", ["on", "strict"])
-@pytest.mark.parametrize("tampered", ["manifest", "blob"])
-def test_native_receipt_rejects_tampering(verification: str, tampered: str) -> None:
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    from marimo._save.loaders.lazy import _signable_bytes
-    from marimo._save.signing import CacheSignatureError
+@pytest.mark.parametrize("disposition", ["hit", "miss"])
+def test_receipt_rejects_a_blob_that_differs_from_its_manifest_digest(
+    disposition: Literal["hit", "miss"],
+) -> None:
+    traffic = _array_traffic(b"substituted array bytes", digest_of=b"signed array bytes")
 
-    cache_key = "cell_cache/P_expected.jsonl"
-    reference = "cell_cache/expected/return.npy"
-    payload = b"signed array bytes"
-    signer = CacheSigner(private_key=Ed25519PrivateKey.generate())
-    manifest = Cache(
-        hash="expected",
-        cache_type=CacheType.PURE,
-        defs={},
-        stateful_refs=[],
-        meta=Meta(
-            version=1,
-            return_value=Item(reference=reference),
-            blob_hashes={reference: hashlib.sha256(payload).hexdigest()},
-            signer_public_key=signer.public_key_pem(),
-        ),
-    )
-    manifest.meta.signature = signer.sign(_signable_bytes(manifest))
-    store = DictStore()
-    loader = SequentialLazyLoader(
-        name="receipt-tampering",
-        store=store,
-        signer=signer,
-        verification=verification,
-    )
-    attempt = NativeCacheAttempt(loader=loader, manifest_key=cache_key, expected_hash="expected")
-    store.put(cache_key, msgspec.json.encode(manifest))
-    store.put(reference, payload)
-    result = read_cached_return(
-        attempt, output="array", value=object(), python_type="numpy.ndarray"
-    )
-    assert isinstance(result, NativeNumpyReturn)
-    assert result.payload == payload
+    with pytest.raises(OutputError) as raised:
+        read_cached_return(
+            traffic,
+            disposition,
+            output="array",
+            value=object(),
+            python_type="numpy.ndarray",
+        )
 
-    if tampered == "manifest":
-        manifest.meta.blob_hashes[reference] = "0" * 64
-        store.put(cache_key, msgspec.json.encode(manifest))
-    else:
-        store.put(reference, b"tampered array bytes")
+    assert raised.value.code == "cache_receipt_invalid"
 
-    expected_error = CacheSignatureError if verification == "strict" else OutputError
-    with pytest.raises(expected_error) as raised:
-        read_cached_return(attempt, output="array", value=object(), python_type="numpy.ndarray")
-    if isinstance(raised.value, OutputError):
+
+def test_receipt_reports_an_entry_the_run_never_saved() -> None:
+    restored = _array_traffic(b"array bytes")
+    restored.writes = {}
+    without_lookup = CellTraffic()
+    without_blob = _array_traffic(b"array bytes")
+    del without_blob.reads[_REFERENCE]
+
+    cases: tuple[tuple[CellTraffic, Literal["hit", "miss"]], ...] = (
+        (restored, "miss"),
+        (without_lookup, "hit"),
+        (without_blob, "hit"),
+    )
+    for traffic, disposition in cases:
+        with pytest.raises(OutputError) as raised:
+            read_cached_return(
+                traffic,
+                disposition,
+                output="array",
+                value=object(),
+                python_type="numpy.ndarray",
+            )
         assert raised.value.code == "cache_receipt_missing"
+
+
+@pytest.mark.parametrize("encoded", [b"not json", b"[]", b'{"hash": "expected"}', b'{"meta": {}}'])
+def test_receipt_rejects_a_manifest_it_cannot_read(encoded: bytes) -> None:
+    traffic = CellTraffic(manifest_key=_MANIFEST_KEY, reads={_MANIFEST_KEY: encoded})
+
+    with pytest.raises(OutputError) as raised:
+        read_cached_return(traffic, "hit", output="answer", value=None, python_type="x")
+
+    assert raised.value.code == "cache_receipt_invalid"

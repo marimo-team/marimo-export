@@ -4,13 +4,9 @@ from pathlib import Path
 
 import pytest
 from export_integration_support import NOTEBOOK_TIMEOUT
-from marimo._config.manager import get_default_config_manager
-from marimo._environments import script_metadata
-from marimo._runtime.callbacks.cache import cache_cells_enabled
 from marimo_export import ExportSpec, OutputSpec
-from marimo_export._notebook import _read_stable_source, document_sha256
 from marimo_export.errors import ExecutionError, SessionError
-from marimo_export.producer import _copy_notebook, open_notebook
+from marimo_export.producer import open_notebook
 from marimo_export.repository import ExportRepository
 
 _CELLS = """\
@@ -111,74 +107,6 @@ def test_session_capture_returns_prepared_export_and_borrows_the_session(tmp_pat
     assert counter.read_text(encoding="utf-8") == "1"
 
 
-def _managed_copy(notebook: Path) -> Path:
-    _, sha256, revision = _read_stable_source(notebook)
-    return _copy_notebook(notebook, expected_sha256=sha256, expected_revision=revision)
-
-
-@pytest.mark.parametrize(
-    "authored",
-    [
-        pytest.param(_CELLS, id="no-block"),
-        pytest.param(
-            "# /// script\n"
-            '# requires-python = ">=3.10"\n'
-            "# dependencies = [\n"
-            '#     "marimo",\n'
-            '#     "polars>=1",\n'
-            "# ]\n"
-            "#\n"
-            "# [tool.marimo.runtime]\n"
-            "# cache_cells = false\n"
-            '# auto_reload = "lazy"\n'
-            "#\n"
-            "# [tool.marimo.display]\n"
-            '# theme = "dark"\n'
-            "# ///\n"
-            "\n" + _CELLS,
-            id="existing-block",
-        ),
-        pytest.param(
-            "# /// script\r\n"
-            '# requires-python = ">=3.11"\r\n'
-            "# ///\r\n"
-            "\r\n" + _CELLS.replace("\n", "\r\n"),
-            id="crlf",
-        ),
-        pytest.param("#!/usr/bin/env python\n" + _CELLS, id="shebang"),
-    ],
-)
-def test_managed_copy_enables_cell_cache_and_keeps_the_document(
-    tmp_path: Path,
-    authored: str,
-) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        "[tool.marimo.runtime]\ncache_cells = false\n",
-        encoding="utf-8",
-    )
-    notebook = tmp_path / "notebook.py"
-    notebook.write_bytes(authored.encode("utf-8"))
-
-    copy = _managed_copy(notebook)
-
-    assert notebook.read_bytes() == authored.encode("utf-8")
-    assert not cache_cells_enabled(
-        get_default_config_manager(current_path=str(notebook)).get_config()
-    )
-    assert cache_cells_enabled(get_default_config_manager(current_path=str(copy)).get_config())
-    copied = copy.read_bytes().decode("utf-8")
-    expected = script_metadata.loads(authored) or {}
-    expected.setdefault("tool", {}).setdefault("marimo", {}).setdefault("runtime", {})[
-        "cache_cells"
-    ] = True
-    assert script_metadata.loads(copied) == expected
-    newline = "\r\n" if "\r\n" in authored else "\n"
-    assert copied.replace("\r\n", "\n").replace("\n", newline) == copied
-    if authored.startswith("#!"):
-        assert copied.splitlines()[0] == authored.splitlines()[0]
-    assert document_sha256(copy) == document_sha256(notebook)
-
-
 @pytest.mark.parametrize(
     "header",
     [
@@ -188,12 +116,12 @@ def test_managed_copy_enables_cell_cache_and_keeps_the_document(
     ],
     ids=["invalid-toml", "tool-not-a-table", "two-blocks"],
 )
-def test_managed_copy_rejects_unusable_script_metadata(tmp_path: Path, header: str) -> None:
+def test_owned_notebook_rejects_unusable_script_metadata(tmp_path: Path, header: str) -> None:
     notebook = tmp_path / "notebook.py"
     notebook.write_text(header + _CELLS, encoding="utf-8")
 
-    with pytest.raises(ExecutionError) as raised:
-        _managed_copy(notebook)
+    with pytest.raises(ExecutionError) as raised, open_notebook(notebook):
+        pytest.fail("the invalid notebook was admitted")
 
     assert raised.value.code == "notebook_invalid"
     assert sorted(path.name for path in tmp_path.iterdir()) == ["notebook.py"]

@@ -340,7 +340,7 @@ if __name__ == "__main__":
             access_token=server.access_token,
             timeout=NOTEBOOK_TIMEOUT,
         ) as client:
-            description = client.session(server.session_id).inspect()
+            description = client.session().inspect()
         assert any(definition.name == "preloaded_encode" for definition in description.definitions)
         exporter_stat = exporter.stat()
         _write_exporter(exporter, "disk-v222")

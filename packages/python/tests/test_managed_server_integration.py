@@ -211,12 +211,11 @@ def test_managed_activation_names_the_kernel_phase_that_timed_out(
     server = ManagedServer(notebook, timeout=NOTEBOOK_TIMEOUT)
     try:
         # Server startup and shutdown keep the full budget.
-        server.timeout = budget
+        server.host._timeout = budget
         with pytest.raises(TransportError) as raised:
             server.activate()
         assert str(raised.value) == f"the managed marimo {phase} timed out"
     finally:
-        server.timeout = NOTEBOOK_TIMEOUT
         release.touch()
         server.stop()
 

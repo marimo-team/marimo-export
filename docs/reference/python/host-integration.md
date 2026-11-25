@@ -12,8 +12,7 @@ kernel runtime and controls its startup and shutdown.
 Most producers should use `build()`, `prepare()`, or `capture()`. Those calls own
 or borrow the required lifecycle. Use the APIs on this page when the application
 already owns the kernel object, runtime context, hooks, and cleanup order.
-Host integration supports the adapter for the marimo release pinned by the
-Python package. Run `uv run marimo-export doctor` in the host environment before
+Host integration requires the marimo revision selected by the `producer` extra. Run `uv run marimo-export doctor` in the host environment before
 constructing the integration.
 
 ## Ownership map
@@ -179,7 +178,7 @@ without activating managed producer behavior.
 
 An owned file producer supplies a private activation handshake. In that process,
 the entry point validates the supported marimo cache capabilities, installs the
-managed cache lease and parent-stop tracking, reports activation to the parent,
+managed cache lease, reports activation to the parent,
 and releases the integration during kernel shutdown.
 
 Applications should use the public functions on this page. The activation

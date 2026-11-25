@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from marimo_export._cell_ids import canonical_cell_id
-from marimo_export._diagnostics import safe_diagnostic
 from marimo_export._execution.plan import Baseline, CellDefinition, Definition
 from marimo_export._json import (
     JsonObject,
@@ -45,7 +44,6 @@ _CAPABILITIES = (
     "synthetic_output_cells",
 )
 _MAX_PYTHON_TYPE_BYTES = 512
-_PARENT_STOP_PROVENANCE_ATTRIBUTE = "_marimo_export_parent_stop_provenance"
 
 if TYPE_CHECKING:
     from marimo_export.integration import KernelInputObservation
@@ -58,89 +56,6 @@ def runtime_path() -> str | None:
 
     value = get_context().filename
     return value if isinstance(value, str) and value else None
-
-
-def validate_parent_state() -> None:
-    """Reject a completed authored run that left a failed notebook cell."""
-
-    from marimo._runtime.context import get_context
-    from marimo._runtime.context.kernel_context import KernelRuntimeContext
-    from marimo._runtime.dataflow import topological_sort
-
-    context = get_context()
-    if not isinstance(context, KernelRuntimeContext):
-        raise CompatibilityError(
-            "managed baseline validation requires a file-backed Marimo kernel",
-            code="marimo_incompatible",
-        )
-    graph = context._kernel.graph
-    from marimo_export._marimo.compat.child_run import StopProvenance
-
-    provenance = getattr(context, _PARENT_STOP_PROVENANCE_ATTRIBUTE, None)
-    for cell_id in topological_sort(graph, set(graph.cells)):
-        cell = graph.cells[cell_id]
-        status = cell.run_result_status
-        if status not in {"exception", "cancelled", "marimo-error"}:
-            continue
-        stopping_cell = (
-            provenance.stopping_cell(cell_id) if isinstance(provenance, StopProvenance) else None
-        )
-        if (status == "exception" and stopping_cell == cell_id) or (
-            status == "cancelled" and stopping_cell is not None
-        ):
-            continue
-        exception = cell.exception
-        exception_type = safe_diagnostic(
-            type(exception).__name__ if exception is not None else status,
-            maximum_chars=_MAX_PYTHON_TYPE_BYTES,
-        )
-        source_cell_id = canonical_cell_id(cell_id)
-        raise ExecutionError(
-            f"the notebook initial run failed in cell {source_cell_id!r} with {exception_type}",
-            code="state_execution_failed",
-            details={
-                "cell_id": source_cell_id,
-                "exception_type": exception_type,
-                "status": status,
-            },
-        ) from exception
-
-
-def install_parent_stop_provenance(context: object) -> Callable[[], None]:
-    """Record exact stop and cancellation outcomes for managed validation."""
-
-    from marimo._runtime.context.kernel_context import KernelRuntimeContext
-    from marimo._runtime.runner.hooks import Priority
-
-    from marimo_export._marimo.compat.child_run import StopProvenance
-
-    if not isinstance(context, KernelRuntimeContext):
-        raise TypeError("context must be a file-backed Marimo kernel context")
-    provenance = StopProvenance()
-    graph = context.graph
-
-    def record_cell(cell: Any, hook_context: Any, result: Any) -> None:
-        if hook_context.graph is graph:
-            provenance.record_cell(cell, hook_context, result)
-
-    def record_finish(hook_context: Any) -> None:
-        if hook_context.graph is graph:
-            provenance.record_finish(hook_context)
-
-    context._kernel._hooks.add_post_execution(record_cell, priority=Priority.EARLY)
-    context._kernel._hooks.add_on_finish(record_finish)
-    setattr(context, _PARENT_STOP_PROVENANCE_ATTRIBUTE, provenance)
-    released = False
-
-    def release() -> None:
-        nonlocal released
-        if released:
-            return
-        released = True
-        if getattr(context, _PARENT_STOP_PROVENANCE_ATTRIBUTE, None) is provenance:
-            delattr(context, _PARENT_STOP_PROVENANCE_ATTRIBUTE)
-
-    return release
 
 
 def saved_cells(notebook: Path, source: bytes) -> tuple[NotebookCell, ...]:
@@ -753,10 +668,8 @@ def _binding_domain(value: Any) -> ControlDomain | None:
 __all__ = [
     "declared_ui_values",
     "inspect_baseline",
-    "install_parent_stop_provenance",
     "observe_kernel_inputs",
     "require_capabilities",
     "runtime_path",
     "saved_cells",
-    "validate_parent_state",
 ]

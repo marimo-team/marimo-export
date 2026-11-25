@@ -10,6 +10,7 @@ import importlib.machinery
 import importlib.metadata
 import importlib.util
 import inspect
+import json
 import os
 import re
 import sys
@@ -18,25 +19,21 @@ import warnings
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, NamedTuple
 
-import tomlkit
 import yaml
 from packaging.markers import UndefinedComparison, UndefinedEnvironmentName
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
-from tomlkit.exceptions import TOMLKitError
 
 from marimo_export._json import canonical_bytes, sha256_bytes
-from marimo_export._notebook import _script_metadata
+from marimo_export._notebook import _parse_script_metadata, _script_metadata
 from marimo_export.errors import ExecutionError
+from marimo_export.exporters._definitions import BUILTIN_DISTRIBUTIONS
 
-# Distributions that execute every state, with the extras to follow. `None`
-# follows every declared extra, which covers the packages bundled exporters
-# import. marimo's `sql` extra supplies the engines that run SQL cells.
-_RUNTIME_DISTRIBUTIONS: tuple[tuple[str, frozenset[str] | None], ...] = (
+_RUNTIME_DISTRIBUTIONS = (
     ("marimo", frozenset({"sql"})),
-    ("marimo-export", None),
+    ("marimo-export", frozenset({"producer"})),
 )
 _SOURCE_SUFFIXES = frozenset({".py", ".pyi", ".so", ".pyd", ".dll", ".dylib"})
 _PROJECT_MARKERS = ("pyproject.toml", "setup.cfg", ".git")
@@ -51,14 +48,22 @@ _FRONT_MATTER = re.compile(r"(?ms)\A---[ \t]*\r?\n(?P<yaml>.*?)^---[ \t]*\r?$")
 _Revision = tuple[int, int, int, int, int]
 
 
+class _DistributionIdentity(NamedTuple):
+    name: str
+    version: str
+    revision: str | None
+
+
 @dataclass(frozen=True, slots=True)
 class _Installed:
     metadata: Any
     distribution: importlib.metadata.Distribution
 
-    @property
-    def version(self) -> str:
-        return str(self.metadata["Version"])
+    def identity(self, name: str) -> _DistributionIdentity:
+        origin = self.distribution.read_text("direct_url.json")
+        vcs = json.loads(origin).get("vcs_info") if origin else None
+        revision = None if vcs is None else vcs["commit_id"]
+        return _DistributionIdentity(name, str(self.metadata["Version"]), revision)
 
     @property
     def root(self) -> Path:
@@ -67,7 +72,7 @@ class _Installed:
 
 @dataclass(frozen=True, slots=True)
 class _Scope:
-    distributions: tuple[tuple[str, str], ...]
+    distributions: tuple[_DistributionIdentity, ...]
     sources: tuple[tuple[str, str], ...]
     revisions: tuple[tuple[Path, _Revision], ...]
 
@@ -99,9 +104,7 @@ def environment_identity(source: Path | None) -> str:
     return sha256_bytes(
         canonical_bytes(
             {
-                "distributions": [
-                    {"name": name, "version": version} for name, version in scope.distributions
-                ],
+                "distributions": [entry._asdict() for entry in scope.distributions],
                 "local_sources": dict(scope.sources),
             }
         )
@@ -111,8 +114,8 @@ def environment_identity(source: Path | None) -> str:
 def _unchanged(scope: _Scope) -> bool:
     installed = _installed_distributions()
     return all(
-        name in installed and installed[name].version == version
-        for name, version in scope.distributions
+        entry.name in installed and installed[entry.name].identity(entry.name) == entry
+        for entry in scope.distributions
     ) and all(_revision(path.stat()) == revision for path, revision in scope.revisions)
 
 
@@ -120,7 +123,7 @@ def _scope(source: Path | None) -> _Scope:
     installed = _installed_distributions()
     if source is None:
         return _Scope(
-            distributions=tuple(sorted((name, entry.version) for name, entry in installed.items())),
+            distributions=tuple(sorted(entry.identity(name) for name, entry in installed.items())),
             sources=(),
             revisions=(),
         )
@@ -129,7 +132,8 @@ def _scope(source: Path | None) -> _Scope:
     search_path = [*(str(root) for root in local_roots), *sys.path]
     imports, declared, notebook_revision = _notebook_imports(notebook)
     providers: dict[str, list[str]] | None = None
-    roots: list[tuple[str, frozenset[str] | None]] = list(_RUNTIME_DISTRIBUTIONS)
+    roots: list[tuple[str, frozenset[str]]] = list(_RUNTIME_DISTRIBUTIONS)
+    roots.extend((name, frozenset()) for name in BUILTIN_DISTRIBUTIONS)
     sources: dict[str, str] = {}
     revisions: dict[Path, _Revision] = {notebook: notebook_revision}
     pending = sorted(imports, reverse=True)
@@ -198,7 +202,7 @@ def _notebook_imports(notebook: Path) -> tuple[frozenset[str], frozenset[str], _
 
 def _metadata_content(script: str, suffix: str) -> str:
     if suffix == ".py":
-        return _script_metadata(script)[1]
+        return _script_metadata(script)
     # marimo keeps a Markdown notebook's script metadata in front matter, as
     # TOML under `pyproject` or as a PEP 723 preamble under `header`.
     match = _FRONT_MATTER.match(script)
@@ -212,18 +216,11 @@ def _metadata_content(script: str, suffix: str) -> str:
     header = front_matter.get("header")
     if isinstance(pyproject, str):
         return pyproject
-    return _script_metadata(header)[1] if isinstance(header, str) else ""
+    return _script_metadata(header) if isinstance(header, str) else ""
 
 
 def _declared_imports(content: str) -> tuple[str, ...]:
-    try:
-        metadata = tomlkit.parse(content).unwrap()
-    except TOMLKitError as error:
-        raise ExecutionError(
-            "the notebook script metadata is not valid TOML",
-            code="notebook_invalid",
-            details={"exception_type": type(error).__name__},
-        ) from error
+    metadata = _parse_script_metadata(content)
     tool = metadata.get("tool")
     table = tool.get("marimo-export") if isinstance(tool, dict) else None
     if table is None:
@@ -370,10 +367,10 @@ def _providers(installed: Mapping[str, _Installed]) -> dict[str, list[str]]:
 
 
 def _distribution_closure(
-    roots: Iterable[tuple[str, frozenset[str] | None]],
+    roots: Iterable[tuple[str, frozenset[str]]],
     installed: Mapping[str, _Installed],
-) -> tuple[tuple[str, str], ...]:
-    versions: dict[str, str] = {}
+) -> tuple[_DistributionIdentity, ...]:
+    names: set[str] = set()
     followed: set[tuple[str, str]] = set()
     pending = list(roots)
     while pending:
@@ -382,9 +379,8 @@ def _distribution_closure(
         entry = installed.get(name)
         if entry is None:
             continue
-        versions[name] = entry.version
-        declared = entry.metadata.get_all("Provides-Extra") or []
-        selected = {"", *(declared if extras is None else extras)}
+        names.add(name)
+        selected = {"", *extras}
         new = {extra for extra in selected if (name, extra) not in followed}
         if not new:
             continue
@@ -402,7 +398,7 @@ def _distribution_closure(
                 required = True
             if required:
                 pending.append((requirement.name, frozenset(requirement.extras)))
-    return tuple(sorted(versions.items()))
+    return tuple(installed[name].identity(name) for name in sorted(names))
 
 
 def _read_stable(path: Path) -> tuple[bytes, _Revision]:

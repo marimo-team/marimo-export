@@ -17,7 +17,7 @@ def test_marimo_compatibility_reports_the_pinned_adapter() -> None:
     assert result.name == "marimo"
     assert result.details == {
         "adapter": "private",
-        "release_commit": "b0e402345e0a0c0731e745c8e1183ef0840804b2",
+        "release_commit": "cfc323fa22f6db008939324d5dd6e92a46da9b7b",
         "version": "0.25.2",
     }
     assert result.to_dict()["details"] == result.details

@@ -18,9 +18,10 @@ def create_kernel_runtime() -> KernelRuntime:
     """Construct the adapter for one attached marimo kernel."""
 
     from marimo_export._marimo.compat.cache.probe import require_cache_capabilities
-    from marimo_export._marimo.compat.kernel import PrivateKernelRuntime
 
     require_cache_capabilities()
+    from marimo_export._marimo.compat.kernel import PrivateKernelRuntime
+
     return PrivateKernelRuntime()
 
 
@@ -57,7 +58,17 @@ def saved_cells(notebook: Path, source: bytes) -> tuple[NotebookCell, ...]:
 
     from marimo_export._marimo.compat.inspection import saved_cells as parse
 
-    return parse(notebook, source)
+    try:
+        return parse(notebook, source)
+    except ModuleNotFoundError as error:
+        if error.name != "marimo":
+            raise
+        from marimo_export.errors import CompatibilityError
+
+        raise CompatibilityError(
+            "install marimo-export[producer] to execute notebooks",
+            code="marimo_incompatible",
+        ) from error
 
 
 def observe_kernel_inputs(kernel: object) -> KernelInputObservation:

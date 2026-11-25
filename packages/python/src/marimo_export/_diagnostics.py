@@ -8,7 +8,7 @@ _DEFAULT_MAXIMUM_CHARS = 4096
 _CLEANUP_FAILURES_ATTRIBUTE = "_marimo_export_cleanup_failures"
 _URL_USERINFO_PATTERN = re.compile(r"(?i)(\bhttps?://)[^/?#\s@]+@")
 _QUERY_CREDENTIAL_PATTERN = re.compile(
-    r"(?i)((?:[?&]|\b)(?:access_token|server_token|token|api_key)(?:=|%3d))"
+    r"(?i)((?:[?&]|\b)(?:access_token|server_token|host_token|token|api_key)(?:=|%3d))"
     r"([^&#\s'\"<>]+)"
 )
 

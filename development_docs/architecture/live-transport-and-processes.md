@@ -1,9 +1,12 @@
 # Live transport and managed processes
 
 marimo-export reaches a running Marimo kernel through one strict bridge. A file
-producer creates and owns the kernel process. A live-session producer borrows a
-kernel that an application already owns. Both paths use the same bridge request,
-response, and asset-transfer contracts.
+producer starts a local marimo host and runs a notebook through its
+[host protocol](https://github.com/marimo-team/marimo/blob/cfc323fa2/protocols/host/spec.md).
+Live capture selects a running notebook on a local host or attaches to an
+application-owned edit session. These
+producers submit the same export operations in the kernel and download the
+verified assets described by the response.
 
 ```mermaid
 flowchart LR
@@ -23,7 +26,7 @@ flowchart LR
 | Managed server   | Authenticated loopback Marimo edit process and its descendant process tree                                  | `ManagedServer`                             |
 | Client           | Local authenticated HTTP transport configuration                                                            | Caller                                      |
 | Borrowed session | Handle for one session ID on an application-owned Marimo server                                             | Application                                 |
-| Bridge request   | Correlated JSON request executed through Marimo's scratchpad route                                          | `_remote/client.py` and `_marimo/bridge.py` |
+| Bridge request   | Correlated JSON request executed in the selected kernel                                                     | `_remote/client.py` and `_marimo/bridge.py` |
 | Transfer ticket  | Bounded lease over temporary Marimo virtual files                                                           | Kernel transfer registry                    |
 
 `Client.close()` invalidates the local client and every `Session` bound to it. It
@@ -36,24 +39,23 @@ missed and the preparation reservation is held. The owned path then follows this
 order:
 
 1. Read one revision-stable source byte snapshot.
-2. Create a private sibling notebook copy with the same suffix. A Python copy
-   sets `[tool.marimo.runtime] cache_cells = true` in its
-   [PEP 723](https://peps.python.org/pep-0723/) script metadata block, which
-   marimo ranks above user and project configuration. The rest of the block
-   keeps its content. A block with invalid TOML, a non-table
-   `tool.marimo.runtime`, or a second script block fails with
-   `notebook_invalid`.
+2. Validate the Python notebook's
+   [PEP 723](https://peps.python.org/pep-0723/) inline script metadata when
+   present. Invalid TOML, a non-table `tool.marimo.runtime`, or a second
+   script block fails with `notebook_invalid`. Write the snapshot bytes to a
+   private sibling file with the same suffix.
 3. Recheck the authored source revision and SHA-256.
 4. Start `ManagedServer` with the sibling copy as its executable notebook and the
    authored path as its runtime filename.
 5. Send the generated access token once through the child stdin pipe and close
    that pipe.
-6. Wait for the loopback server and edit-session stream.
-7. Instantiate the kernel with autorun disabled.
-8. Confirm the managed cache activation handshake.
-9. Submit every authored cell ID. Marimo executes the enabled graph according
-   to its disabled-cell rules, then marimo-export validates the resulting
-   baseline.
+6. Discover the managed host and select the working copy in its catalog. The host issues its own bearer token
+   separately from the edit-server access token sent over stdin.
+7. Start the notebook runtime and wait until it reports ready.
+8. Submit `pass` as scratch code to enter the kernel lifespan. Confirm the
+   cache activation token before evaluating authored code.
+9. Run the authored cells by ID and etag. Marimo applies its disabled-cell
+   rules. Read the terminal run and cell outcomes from the host.
 10. Plan and capture missing states through the bridge.
 11. Commit each prepared state and the exact export generation while the
     managed server remains active.
@@ -82,6 +84,7 @@ design.
 ```text
 python -m marimo_export._marimo.managed_server edit <working-copy>
   --headless
+  --config runtime.cache_cells=true
   --token-password-file -
   --no-skew-protection
   --host 127.0.0.1
@@ -98,8 +101,8 @@ first. Uvicorn then logs the bind error and the server exits. When the exited
 server's log reports an address in use (`EADDRINUSE`, errno 48, 98, or 10048, or
 `address already in use`), `ManagedServer` stops the failed process tree with
 `_stop_process()`, truncates the log, and starts again with a fresh port and
-access token. Readiness polling may already have sent the old token to the
-process that holds the port. One startup deadline of `timeout` seconds and five
+access token. Readiness requires the owned process’s discovery record and
+confirmation that it holds the loopback listener. One startup deadline of `timeout` seconds and five
 attempts bound the retries. Any other early exit or readiness timeout raises
 `server_start_failed` at once.
 
@@ -116,9 +119,8 @@ point. `MARIMO_KERNEL_LIFESPAN_DENYLIST` may not contain that name. When
 parent checks this policy before starting the notebook process.
 
 The kernel lifespan validates the exact supported Marimo cache seams, installs
-the managed cache lease, installs parent-stop provenance, and writes a private
-activation token. `ManagedServer.activate()` accepts the kernel only after
-reading that exact token and completing baseline validation.
+the managed cache lease, and writes a private activation token. `ManagedServer.activate()` accepts the kernel only after
+reading that exact token and observing a successful initial run.
 
 On POSIX, the server starts in a new process group. The owner records the server
 group and descendant groups before and after notebook execution. It also passes
@@ -132,31 +134,38 @@ Descendants inherit the job. Normal shutdown terminates the job and waits for it
 active-process count to reach zero before closing the handle. Abrupt owner death
 closes the inherited job handle through the operating system.
 
-## Managed edit-session activation
+## Managed runtime
 
-The managed path uses two server-sent event streams for different jobs:
+The host's catalog identifies the notebook, and its document identifies the
+cells in notebook order. A cell etag identifies the exact source and settings
+to run. The producer starts the runtime, submits the document's cells with
+`runtime.run`, and checks the host's run and execution outcomes before capturing
+any state. Disabled cells and `mo.stop` keep marimo's native execution semantics.
 
-- `_SessionStream` observes the owned edit session. It waits for `kernel-ready`,
-  records cell source and status updates, and counts `completed-run` events in
-  the unframed `/sse` shape of the supported marimo release.
-- `HttpKernelTransport` reads one scratchpad execution stream for each bridge
-  operation. It extracts the correlated bridge response from stdout and retains
-  bounded stderr only when the scratchpad reports failure.
-
-The owned edit session is instantiated with `autoRun: false`. After
-instantiation completes, `ManagedServer` checks that cells are idle, verifies the
-cache activation token, submits every authored cell, waits for another completed
-run, and invokes `validate_baseline`. Baseline validation rejects failed or
-cancelled authored cells before planning or capture.
+The host assigns each accepted run an ID. The producer follows that run until
+the host reports its terminal outcome. `runtime.execute` submits export
+operations as scratch code in the running notebook. The kernel owns
+state-child execution and validates the export request's version and source
+identity. The host protocol owns request admission and run reporting.
 
 ## Borrowed session lifecycle
 
 `sessions.connect()` constructs a `Client`. Network I/O begins when the caller
 lists sessions or invokes an operation. `Client.sessions()` reads and validates
-the complete Marimo session registry. `Client.session()` accepts an explicit
-session ID, or selects the session only when the registry contains exactly one.
+the host catalog or edit-session registry for the selected transport. In host
+mode it lists notebooks with a ready runtime and permission for
+`runtime.execute`. `Client.session()` accepts an explicit ID, or selects the
+single available session.
 
 `Session.plan()` and `Session.capture()` keep the server and session active.
+For a borrowed local host, pass the site's base URL and `host_token` to
+`connect()`. The selected ID is the host notebook ID and `runtime.execute`
+is bound to the runtime ID observed when selecting the session. If the runtime
+restarts, the handle raises `runtime_changed`. A fresh `client.session(id)`
+selects the replacement. The client checks the runtime both before submission
+and on the accepted run. If the runtime changes between those checks, the
+client requests cancellation. The host can start executing before cancellation
+arrives. Closing a borrowed client leaves that runtime active. For a borrowed edit session, the selected ID is the edit session ID.
 Live preparation resolves the producer and plan before reservation acquisition,
 then resolves them again after acquiring the reservation. A changed producer
 fails before state capture. The capture bridge records declared parent UI values
@@ -204,6 +213,7 @@ Credentials use dedicated arguments and headers:
 
 | Credential     | Header                          | Role                                                   |
 | -------------- | ------------------------------- | ------------------------------------------------------ |
+| `host_token`   | `Authorization: Bearer <value>` | Authorize operations on the local host API             |
 | `access_token` | `Authorization: Bearer <value>` | Authorize the client at the Marimo server              |
 | `server_token` | `Marimo-Server-Token: <value>`  | Satisfy Marimo server-token and skew-protection checks |
 
@@ -212,28 +222,27 @@ token authorizes the client. The server token satisfies a separate Marimo server
 check. Neither credential reduces the selected kernel's filesystem, package,
 credential, or network authority.
 
-`Client` reads `MARIMO_EXPORT_ACCESS_TOKEN` and
-`MARIMO_EXPORT_SERVER_TOKEN` when the corresponding explicit argument is
-`None`. An explicit value takes precedence. Credentials must contain
-HTTP-header-compatible characters. They remain out of normalized server URLs,
-object representations, operation URLs, and notebook exports.
+`host_token` selects the local host API. An explicit `server_token` selects
+the edit-session API. Supplying both raises `ValueError`. The client consults
+`MARIMO_EXPORT_HOST_TOKEN` for a loopback URL when neither selector was
+supplied. The applicable site credentials come from the explicit arguments
+or from `MARIMO_EXPORT_ACCESS_TOKEN` and `MARIMO_EXPORT_SERVER_TOKEN`.
+Credentials must be valid HTTP-header values.
 
 The HTTP opener rejects redirects. A credentialed request therefore stays on
 the configured origin instead of following a response to another host.
 
 ## HTTP and bridge protocol
 
-The transport uses these Marimo edit-server surfaces:
+Managed requests authenticate to the host's loopback API. The host catalog
+and notebook event streams publish snapshots and run updates.
+`runtime.start`, `runtime.run`, `runtime.execute`, and `runtime.stop` act
+on the notebook ID selected from the catalog.
 
-| Surface                        | Use                                                            |
-| ------------------------------ | -------------------------------------------------------------- |
-| `GET api/sessions`             | Discover bounded session metadata                              |
-| `POST api/kernel/execute`      | Run one correlated bridge request through the selected session |
-| `GET @file/<member>`           | Download one temporary transfer asset                          |
-| `GET /sse?session_id=...`      | Observe managed edit-session readiness and run completion      |
-| `POST /api/kernel/instantiate` | Start the owned kernel without autorun                         |
-| `POST /api/kernel/run`         | Execute the owned notebook's authored cells                    |
-| `POST /api/kernel/shutdown`    | Request graceful owned-kernel shutdown                         |
+A borrowed edit session uses `GET api/sessions` to list live edit sessions and
+`POST api/kernel/execute` to run an export operation in the selected session.
+Both producers fetch transfer files through `GET @file/<member>` on the edit
+server.
 
 Each scratchpad request uses schema `marimo-export.bridge.v1` and contains:
 
@@ -246,7 +255,7 @@ operation
 params
 ```
 
-The bridge accepts `validate_baseline`, `inspect`, `observe_inputs`, `plan`,
+The bridge accepts `inspect`, `observe_inputs`, `plan`,
 `capture`, and `release`. It requires exact request fields, the installed package
 version, the exact marimo-export implementation SHA-256, a nonempty request ID,
 one known operation, and an object of operation-specific parameters. The client
@@ -259,7 +268,15 @@ index meets the same value and canonical-form checks as a file. The 8 MiB bridge
 response limit also covers the escaped index text, so capture accepts a smaller
 index than the 16 MiB file limit.
 
-The client submits each scratchpad operation once. It performs no automatic
+The host client opens the notebook stream before submitting an execution. It
+reads the accepted run's terminal outcome and its correlated console records.
+An accepted run's own updates, including output and console items for its
+executions, renew its inactivity deadline. Unrelated activity and stream
+pings do not extend the wait. On a timeout, disconnect, or stream reset, the
+client attempts to cancel the specific accepted run. Other runs on a shared
+host retain their place in the queue.
+
+The edit-session client submits each scratchpad operation once. It performs no automatic
 retry after a transport failure. A timeout or broken response stream can leave
 the remote scratchpad operation running, so caller retry is a new operation with
 its own possible side effects.
@@ -276,17 +293,18 @@ line-feed framing, multiline `data` fields, comments, and unknown fields. It
 rejects NUL bytes, invalid UTF-8, empty or oversized event names, more than 4096
 data lines, and events beyond their configured byte limit.
 
-| Value                                               |             Bound |
-| --------------------------------------------------- | ----------------: |
-| Managed or scratchpad event                         |            40 MiB |
-| Bridge response extracted from stdout               |             8 MiB |
-| Session registry                                    |             1 MiB |
-| Managed instantiate, run, or shutdown JSON response |             1 MiB |
-| One session filename or path                        | 32 KiB characters |
-| Retained failed-scratchpad stderr                   |  8 KiB characters |
-| Bridge request JSON                                 |             8 MiB |
+| Value                                 |             Bound |
+| ------------------------------------- | ----------------: |
+| Host or edit-session scratchpad event |            40 MiB |
+| Bridge response extracted from stdout |             8 MiB |
+| Session registry                      |             1 MiB |
+| Host operation response               |            40 MiB |
+| Retained host scratch stdout          |             9 MiB |
+| One session filename or path          | 32 KiB characters |
+| Retained failed-scratchpad stderr     |  8 KiB characters |
+| Bridge request JSON                   |             8 MiB |
 
-The scratchpad reader accepts `stdout`, `stderr`, and `done`. Unknown event names
+The borrowed-session scratchpad reader accepts `stdout`, `stderr`, and `done`. Unknown event names
 are ignored. `done` ends the read, so events after it are not inspected. An absent
 `done`, invalid JSON, an invalid success flag, multiple response markers, and a
 missing response marker fail the operation. Structured bridge error messages and
@@ -298,16 +316,17 @@ nested detail keys and values pass through credential redaction before becoming
 The public timeout is positive and finite, but each owner applies it at its own
 blocking boundary:
 
-| Boundary                            | Deadline behavior                                 |
-| ----------------------------------- | ------------------------------------------------- |
-| Server readiness                    | Absolute deadline for loopback readiness          |
-| Managed kernel or run wait          | Deadline resets after an accepted kernel event    |
-| Scratchpad execution                | Deadline resets after each response chunk         |
-| Session registry or asset download  | Absolute deadline for that bounded response       |
-| Reservation acquisition             | Bounded by the preparation timeout                |
-| Repository maintenance lock         | Caller timeout per wait, polling cancellation     |
-| Managed process stop                | Soft wait, forced wait, and final bounded reaping |
-| Windows temporary-directory cleanup | Retries filesystem errors until the stop timeout  |
+| Boundary                            | Deadline behavior                                         |
+| ----------------------------------- | --------------------------------------------------------- |
+| Server readiness                    | Absolute deadline for loopback readiness                  |
+| Host runtime startup and requests   | Absolute per-operation deadline                           |
+| Accepted host run                   | Run and execution activity renews the inactivity deadline |
+| Scratchpad execution                | Deadline resets after each response chunk                 |
+| Session registry or asset download  | Absolute deadline for that bounded response               |
+| Reservation acquisition             | Bounded by the preparation timeout                        |
+| Repository maintenance lock         | Caller timeout per wait, polling cancellation             |
+| Managed process stop                | Soft wait, forced wait, and final bounded reaping         |
+| Windows temporary-directory cleanup | Retries filesystem errors until the stop timeout          |
 
 Progress on one state or operation can let a multi-state preparation exceed the
 numeric timeout. Timeout remains an inactivity or per-boundary limit rather than
@@ -351,12 +370,10 @@ that ticket.
 
 `ManagedServer.stop()` attempts every cleanup phase in this order:
 
-1. Mark the edit-session stream as closing.
-2. Capture the latest known descendant process groups.
-3. Request graceful kernel shutdown on POSIX.
-4. Terminate and reap the server process tree.
-5. Join and close the edit-session response stream.
-6. Close the log and remove the temporary server directory.
+1. Capture the latest known descendant process groups.
+2. Request shutdown of the owned runtime.
+3. Terminate and reap the server process tree.
+4. Close the log and remove the temporary server directory.
 
 POSIX process shutdown sends a soft signal, waits, sends a forced signal, waits
 again, then kills recorded descendant groups. It excludes the caller's process
@@ -385,9 +402,7 @@ uv run pytest -q \
   packages/python/tests/test_remote_client.py \
   packages/python/tests/test_remote_sse.py \
   packages/python/tests/test_producer.py \
-  packages/python/tests/test_managed_server_process.py \
-  packages/python/tests/test_managed_server_stream.py \
-  packages/python/tests/test_managed_server_cleanup.py
+  packages/python/tests/test_managed_server_*.py
 ```
 
 Then run `packages/python/tests/test_managed_server_integration.py` and the live

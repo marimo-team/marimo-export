@@ -12,6 +12,10 @@ class ServerAddress:
     base_url: str
     access_token: str | None = field(default=None, repr=False)
 
+    @property
+    def is_loopback(self) -> bool:
+        return _loopback(urlsplit(self.base_url).hostname or "")
+
 
 def parse_server_address(
     server: str,

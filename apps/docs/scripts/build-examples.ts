@@ -139,6 +139,23 @@ const verifyNotebook = async (entrypoint: string, notebook: string): Promise<voi
   }
 };
 
+// The published marimo wheel supplies the frontend used by its HTML exporter.
+const renderNotebook = (source: string, destination: string, withScriptDependencies = false) =>
+  run("uv", [
+    "run",
+    "--no-project",
+    "--isolated",
+    "--with",
+    "marimo==0.25.2",
+    ...(withScriptDependencies ? ["--with-requirements", source] : []),
+    "marimo",
+    "export",
+    "html",
+    source,
+    "--output",
+    destination,
+  ]);
+
 const buildQuickstart = async (): Promise<void> => {
   await mkdir(dirname(quickstartDestination), { recursive: true });
   const notebookSource = await readFile(quickstartNotebook);
@@ -151,24 +168,15 @@ const buildQuickstart = async (): Promise<void> => {
   try {
     await mkdir(publicRoot, { recursive: true });
     await mkdir(notebookRoot, { recursive: true });
-    await run("uv", [
-      "run",
-      "--locked",
-      "--package",
-      "marimo-export",
-      "marimo",
-      "export",
-      "html",
-      quickstartNotebook,
-      "--output",
-      notebookEntrypoint,
-    ]);
+    await renderNotebook(quickstartNotebook, notebookEntrypoint);
     await verifyNotebook(notebookEntrypoint, quickstartNotebook);
     await run("uv", [
       "run",
       "--locked",
       "--package",
       "marimo-export",
+      "--extra",
+      "producer",
       "marimo-export",
       "build",
       quickstartNotebook,
@@ -223,18 +231,7 @@ const buildMarketDashboard = async (): Promise<void> => {
     await cp(join(marketRoot, "public", "fonts"), join(publicRoot, "fonts"), {
       recursive: true,
     });
-    await run("uv", [
-      "run",
-      "--locked",
-      "--package",
-      "marimo-export-vite-vanilla-example",
-      "marimo",
-      "export",
-      "html",
-      marketNotebook,
-      "--output",
-      notebookEntrypoint,
-    ]);
+    await renderNotebook(marketNotebook, notebookEntrypoint, true);
     await verifyNotebook(notebookEntrypoint, marketNotebook);
     await run("uv", [
       "run",

@@ -14,22 +14,20 @@ marimo-export](../why) first.
 
 ## Install marimo-export
 
-Install a Python version accepted by the
-[package metadata](https://github.com/marimo-team/marimo-export/blob/main/packages/python/pyproject.toml), plus
-[uv](https://docs.astral.sh/uv/). Continuous integration tests each supported
-version. The package metadata pins its supported marimo release.
+Use Python 3.11–3.14 and [uv](https://docs.astral.sh/uv/). The
+`producer` extra installs the marimo revision used to execute notebooks.
 
 Create an empty project:
 
 ```bash
 mkdir notebook-export-demo
 cd notebook-export-demo
-uv init --bare --no-workspace
-uv add marimo-export
+uv init --bare --no-workspace --python 3.13
+uv add "marimo-export[producer]"
 ```
 
-The installation downloads packages from the Python package registry when they
-are absent from the local uv cache.
+The producer installation needs access to PyPI and the marimo Git repository
+when those dependencies are absent from the uv cache.
 
 To test unreleased changes, use a [preview build](../reference/compatibility#try-a-preview-build).
 

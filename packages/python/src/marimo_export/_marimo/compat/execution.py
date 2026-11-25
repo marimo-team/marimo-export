@@ -24,8 +24,8 @@ from marimo_export._marimo.capabilities import (
     StateExecution,
     unavailable_output,
 )
-from marimo_export._marimo.compat.cache.attempts import (
-    CacheAttemptLog,
+from marimo_export._marimo.compat.cache.scope import (
+    CacheLog,
     force_cache_misses,
     track_notebook_cache,
     tracked_environment,
@@ -39,7 +39,7 @@ from marimo_export._marimo.compat.child_run import (
 )
 from marimo_export._marimo.compat.inspection import _ui_baseline_value
 from marimo_export._marimo.compat.projections import materialize_projection_token
-from marimo_export._marimo.compat.receipts import collect_output_receipts
+from marimo_export._marimo.compat.receipts import output_receipt
 from marimo_export.descriptors import UnavailableOutput
 from marimo_export.errors import ExecutionError, OutputError
 from marimo_export.index import ControlBinding
@@ -87,7 +87,7 @@ async def execute_state(
     state_child: StateChild | None = None
     input_phase: _InputPhase | None = None
     output_phase: _OutputPhase | None = None
-    notebook_cache = CacheAttemptLog()
+    notebook_cache = CacheLog()
     setup_seconds = 0.0
     cleanup_seconds = 0.0
     try:
@@ -325,7 +325,7 @@ async def _execute_outputs(
     state: NormalizedState,
     plan: ExecutionPlan,
     run_plan: _StateRunPlan,
-    cache: CacheAttemptLog,
+    cache: CacheLog,
 ) -> _OutputPhase:
     started = time.monotonic()
     runner = child.runner
@@ -355,13 +355,14 @@ async def _execute_outputs(
         child.recording.ui_scopes,
     )
     output_cell_ids = {
-        output: cell_id
-        for output, cell_id in child.output_cell_ids.items()
+        output: child.output_cell_ids[output]
+        for output in plan.outputs
         if output not in unavailable
     }
     output_cells = frozenset(output_cell_ids.values())
     with force_cache_misses(graph, _forced_cells(run_plan, output_cells)):
         await run_state_child(runner, set(output_cells))
+    receipts: list[NativeReceipt] = []
     for output, cell_id in output_cell_ids.items():
         planned_output = plan.planned_outputs[output]
         try:
@@ -374,21 +375,15 @@ async def _execute_outputs(
                 stop_provenance=child.stop_provenance,
                 source_cell_ids=child.source_cell_ids,
             )
+            receipts.append(output_receipt(runner, cell_id, output, planned_output, cache))
         except OutputError as error:
             entry = unavailable_output(planned_output, error)
             if entry is None:
+                error._merge_details(_output_error_details(state.primary_alias, planned_output))
                 raise
             unavailable[output] = entry
-    receipts = collect_output_receipts(
-        child=child,
-        state_name=state.primary_alias,
-        outputs=tuple(output for output in plan.outputs if output not in unavailable),
-        planned_outputs=plan.planned_outputs,
-        output_cell_ids=child.output_cell_ids,
-        cache=cache,
-    )
     return _OutputPhase(
-        receipts=receipts,
+        receipts=tuple(receipts),
         unavailable=MappingProxyType(unavailable),
         control_bindings=control_bindings,
         seconds=time.monotonic() - started,

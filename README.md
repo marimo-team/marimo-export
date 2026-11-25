@@ -46,11 +46,14 @@ or [compare deployment options](docs/why.md).
 
 ## Get started
 
-Install with [uv](https://docs.astral.sh/uv/) in a Python project:
+Install the producer with [uv](https://docs.astral.sh/uv/) in a Python 3.11–3.14 project:
 
 ```bash
-uv add marimo-export
+uv add "marimo-export[producer]"
 ```
+
+For an application that reads or verifies an existing export, install the
+reader with `uv add marimo-export`.
 
 The [quickstart](docs/guide/getting-started.md) creates `report.py` and
 `report.export.yaml`, selecting weekly and monthly reports. Build and verify them:

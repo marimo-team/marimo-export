@@ -276,7 +276,10 @@ if __name__ == "__main__":
     assert notebook.read_bytes() == edited
 
 
-def test_native_output_rejects_a_pickle_representation(tmp_path: Path) -> None:
+@pytest.mark.parametrize("optional", [False, True])
+def test_native_output_reports_an_unavailable_representation(
+    tmp_path: Path, optional: bool
+) -> None:
     notebook = tmp_path / "unsupported.py"
     notebook.write_text(
         """
@@ -299,8 +302,14 @@ if __name__ == "__main__":
     spec = ExportSpec(
         default_state="baseline",
         states={"baseline": {}},
-        outputs={"unsupported": OutputSpec.native("unsupported")},
+        outputs={"unsupported": OutputSpec.native("unsupported", optional=optional)},
     )
+
+    if optional:
+        result = build(notebook, spec=spec, output=tmp_path / "export", timeout=NOTEBOOK_TIMEOUT)
+        unavailable = open_export(result.path).default_state.output("unsupported").unavailable
+        assert unavailable is not None and unavailable.reason == "representation_unavailable"
+        return
 
     with pytest.raises(OutputError) as raised:
         build(notebook, spec=spec, output=tmp_path / "export", timeout=NOTEBOOK_TIMEOUT)

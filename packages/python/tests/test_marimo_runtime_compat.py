@@ -14,21 +14,21 @@ from marimo._save.loaders.lazy import LazyLoader
 from marimo._save.signing import CacheSignatureError, CacheSigner
 from marimo._save.stores.dict_store import DictStore
 from marimo._save.stubs.lazy_stub import UnhashableStub
-from marimo_export._marimo.compat.cache.attempts import (
+from marimo_export._marimo.compat.cache.lifecycle import (
     _rerun_unavailable_attempt,
 )
 from marimo_export._marimo.compat.cache.loader import SequentialLazyLoader
-from marimo_export._marimo.compat.cache.patch import sequential_cache_loader
+from marimo_export._marimo.compat.cache.patch import borrowed_cache_compat
 from marimo_export._marimo.compat.managed_kernel import kernel_lifespan
 
 
 @pytest.mark.asyncio
-async def test_sequential_cache_loader_owns_the_global_registry(
+async def test_borrowed_cache_runs_are_serialized(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from marimo._save.loaders import PERSISTENT_LOADERS, DualLoader
+    from marimo._runtime.executor.lifecycles import cached
 
-    original = PERSISTENT_LOADERS["lazy"]
+    original = cached.CachedLifecycle
     first_entered = asyncio.Event()
     release_first = asyncio.Event()
     second_entered = asyncio.Event()
@@ -42,16 +42,13 @@ async def test_sequential_cache_loader_owns_the_global_registry(
     monkeypatch.setattr(cache_patch.asyncio, "sleep", observed_sleep)
 
     async def first() -> None:
-        async with sequential_cache_loader():
-            entry = PERSISTENT_LOADERS["lazy"]
-            assert isinstance(entry, DualLoader)
-            assert entry.native is SequentialLazyLoader
+        async with borrowed_cache_compat():
             first_entered.set()
             await release_first.wait()
 
     async def second() -> None:
         await first_entered.wait()
-        async with sequential_cache_loader():
+        async with borrowed_cache_compat():
             second_entered.set()
 
     first_task = asyncio.create_task(first())
@@ -62,28 +59,20 @@ async def test_sequential_cache_loader_owns_the_global_registry(
     release_first.set()
     await asyncio.gather(first_task, second_task)
 
-    assert PERSISTENT_LOADERS["lazy"] is original
+    assert cached.CachedLifecycle is original
 
 
 @pytest.mark.asyncio
-async def test_sequential_cache_loader_releases_lock_after_setup_failure() -> None:
-    from marimo._save.loaders import PERSISTENT_LOADERS
-
-    original = PERSISTENT_LOADERS.pop("lazy")
-    try:
-        with pytest.raises(KeyError):
-            async with sequential_cache_loader():
-                pass
-    finally:
-        PERSISTENT_LOADERS["lazy"] = original
+async def test_borrowed_cache_run_releases_ownership_after_failure() -> None:
+    with pytest.raises(ValueError, match="failed"):
+        async with borrowed_cache_compat():
+            raise ValueError("failed")
 
     async def load_after_failure() -> None:
-        async with sequential_cache_loader():
-            assert PERSISTENT_LOADERS["lazy"] is not original
+        async with borrowed_cache_compat():
+            pass
 
     await asyncio.wait_for(load_after_failure(), timeout=1)
-
-    assert PERSISTENT_LOADERS["lazy"] is original
 
 
 def test_managed_cache_installation_is_idempotent() -> None:

@@ -99,8 +99,14 @@ jobs:
           enable-cache: true
           python-version: ${{ matrix.python-version }}
 
+      - name: Check the reader installation on Python 3.10
+        if: matrix.python-version == '3.10'
+        run: >-
+          uv run --no-project --isolated --python 3.10 --with ./packages/python
+          python scripts/smoke_python_package.py
+
       - name: Run Python contracts
-        if: matrix.os != 'windows-latest'
+        if: matrix.os != 'windows-latest' && matrix.python-version != '3.10'
         run: >-
           uv run
           --frozen
@@ -117,7 +123,7 @@ jobs:
           --durations=50 packages/python/tests
 
       - name: Run Python contracts on Windows
-        if: matrix.os == 'windows-latest'
+        if: matrix.os == 'windows-latest' && matrix.python-version != '3.10'
         run: >-
           uv run
           --frozen
@@ -132,7 +138,7 @@ jobs:
           --durations=50 packages/python/tests
 
       - name: Run lease timing contracts
-        if: matrix.os != 'windows-latest'
+        if: matrix.os != 'windows-latest' && matrix.python-version != '3.10'
         run: >-
           uv run
           --frozen

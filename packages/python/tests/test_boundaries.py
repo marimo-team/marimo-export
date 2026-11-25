@@ -14,11 +14,6 @@ import marimo_export.integration as integration_module
 import pytest
 from marimo_export.inspection import CellDescription, DefinitionDescription, SessionDescription
 
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
-
 _MARIMO_NAME = r"(?<![\w-])marimo(?!-export)"
 _MARIMO_VERSION = re.compile(
     rf"(?i){_MARIMO_NAME}(?:\[[^\]\r\n]+\])?"
@@ -325,12 +320,9 @@ def test_development_marimo_release_references_match_the_adapter() -> None:
             encoding="utf-8"
         )
     )
-    with (root / "packages/python/pyproject.toml").open("rb") as stream:
-        package = tomllib.load(stream)
     expected_version = release["version"]
     expected_commit = release["commit"]
 
-    assert f"marimo=={expected_version}" in package["project"]["dependencies"]
     assert re.fullmatch(r"[0-9a-f]{40}", expected_commit)
 
     version_drift: list[str] = []

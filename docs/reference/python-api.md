@@ -7,31 +7,19 @@ description: Choose the Python API for producing, reading, serving, or integrati
 
 The Python package prepares selected marimo notebook states, writes verified
 notebook exports, and reads the same files that browser applications consume.
-The supported Python range and classifiers are declared in the
-[package metadata](https://github.com/marimo-team/marimo-export/blob/main/packages/python/pyproject.toml). Continuous
-integration tests each supported version, and the package metadata pins its
-exact supported marimo release.
-See [Compatibility](compatibility) for the complete boundary.
-
-Install the base package to produce and read portable JSON, scalar, NumPy,
-rendered-output, complete-cell, and blob outputs:
+Use Python 3.11–3.14 and install the producer to execute notebooks:
 
 ```bash
-uv add marimo-export
+uv add "marimo-export[producer]"
 ```
 
-Install a producer extra when an `ExportSpec` uses its exporter:
+For a Python 3.10–3.14 application that reads existing exports, install
+`marimo-export`. See [Compatibility](compatibility) for dependency details.
 
-| Exporter                      | Install                             |
-| ----------------------------- | ----------------------------------- |
-| Altair Vega-Lite, PNG, or SVG | `uv add "marimo-export[charts]"`    |
-| AnyWidget                     | `uv add "marimo-export[anywidget]"` |
-| Parquet                       | `uv add "marimo-export[parquet]"`   |
-| Every built-in exporter       | `uv add "marimo-export[all]"`       |
-
-The `media` exporter needs the `charts` extra for Altair charts only. It
-renders matplotlib figures with the notebook's own matplotlib and other values
-with their display methods.
+Install format libraries in the environment that executes the notebook. For
+example, `uv add pyarrow` supplies the Parquet writer for `parquet.table`.
+See [Built-in exporters](python/produce#built-in-exporters) for the package
+each output uses.
 
 ## Choose a Python path
 

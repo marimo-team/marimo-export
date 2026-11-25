@@ -157,6 +157,18 @@ Choose the accessor from the descriptor codec:
 | `apache.arrow.file.v1`         | `asset_bytes()`                   |
 | `marimo.blob-asset.msgpack.v1` | `blob_asset()` or `asset_bytes()` |
 
+The base package verifies NumPy array files and returns their NPY bytes.
+To work with an array in Python, install [NumPy](https://numpy.org/doc/stable/reference/generated/numpy.load.html)
+in the reader's environment and pass those bytes to `numpy.load`:
+
+```python
+from io import BytesIO
+
+import numpy as np
+
+array = np.load(BytesIO(output.asset_bytes()), allow_pickle=False)
+```
+
 Calling an accessor for another codec raises `NotebookExportError` with code
 `codec_invalid`.
 

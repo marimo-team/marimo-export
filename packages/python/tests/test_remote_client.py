@@ -24,6 +24,8 @@ from marimo_export._remote.client import (
 )
 from marimo_export.errors import SessionError, TransportError
 
+_SESSION = SessionInfo("session-1", None, None)
+
 
 class Response:
     def __init__(
@@ -126,7 +128,7 @@ def test_invoke_posts_correlated_bridge_request_once() -> None:
         _opener=opener,
     )
 
-    assert transport.invoke("session-1", "capture", {"spec": {}}) == {"ticket": "ticket-1"}
+    assert transport.invoke(_SESSION, "capture", {"spec": {}}) == {"ticket": "ticket-1"}
     assert captured == {
         "schema": BRIDGE_SCHEMA,
         "client_version": captured["client_version"],
@@ -157,9 +159,9 @@ def test_transport_rejects_operation_outside_the_bridge_contract() -> None:
 
     with pytest.raises(
         ValueError,
-        match="validate_baseline, inspect, observe_inputs, plan, capture, or release",
+        match="inspect, observe_inputs, plan, capture, or release",
     ):
-        transport.invoke("session-1", "unknown", {})
+        transport.invoke(_SESSION, "unknown", {})
 
 
 @pytest.mark.asyncio
@@ -182,10 +184,7 @@ async def test_bridge_rejects_operation_outside_the_contract() -> None:
     assert response["ok"] is False
     assert response["error"] == {
         "code": "session_error",
-        "message": (
-            "bridge operation must be validate_baseline, inspect, observe_inputs, "
-            "plan, capture, or release"
-        ),
+        "message": ("bridge operation must be inspect, observe_inputs, plan, capture, or release"),
     }
 
 
@@ -201,7 +200,7 @@ def test_invoke_rejects_loaded_source_drift_before_request(
     monkeypatch.setattr(remote_client, "require_implementation_stable", drift)
 
     with pytest.raises(TransportError, match="restart") as raised:
-        transport.invoke("session-1", "inspect", {})
+        transport.invoke(_SESSION, "inspect", {})
 
     assert raised.value.code == "implementation_changed"
     assert opener.requests == []
@@ -236,7 +235,7 @@ def test_invoke_rejects_source_drift_after_bridge_response(
     monkeypatch.setattr(remote_client, "require_implementation_stable", stable_then_drift)
 
     with pytest.raises(TransportError, match="restart") as raised:
-        transport.invoke("session-1", "inspect", {})
+        transport.invoke(_SESSION, "inspect", {})
 
     assert raised.value.code == "implementation_changed"
     assert len(opener.requests) == 1
@@ -320,7 +319,7 @@ def test_invoke_reads_a_bridge_response_larger_than_one_stdout_write() -> None:
         _opener=Opener(respond),
     )
 
-    assert transport.invoke("session-1", "inspect", {}) == {"value": value}
+    assert transport.invoke(_SESSION, "inspect", {}) == {"value": value}
 
 
 def test_invoke_surfaces_structured_bridge_error_and_redacts_tokens() -> None:
@@ -355,7 +354,7 @@ def test_invoke_surfaces_structured_bridge_error_and_redacts_tokens() -> None:
     )
 
     with pytest.raises(BridgeError) as caught:
-        transport.invoke("session-1", "inspect", {})
+        transport.invoke(_SESSION, "inspect", {})
     assert caught.value.remote_code == "selection_error"
     assert str(caught.value) == "token <redacted> could not select value"
     assert caught.value.details == {
@@ -392,7 +391,7 @@ def test_failed_scratchpad_preserves_bounded_redacted_stderr() -> None:
     )
 
     with pytest.raises(TransportError, match="scratchpad execution failed") as caught:
-        transport.invoke("session-1", "inspect", {})
+        transport.invoke(_SESSION, "inspect", {})
 
     diagnostic = cast(str, caught.value.details["stderr"])
     assert "auth-secret" not in diagnostic
@@ -419,7 +418,7 @@ def test_invoke_rejects_mismatched_response_correlation() -> None:
     )
 
     with pytest.raises(TransportError, match="does not match"):
-        transport.invoke("session-1", "inspect", {})
+        transport.invoke(_SESSION, "inspect", {})
 
 
 def test_execute_request_is_never_retried_after_transport_failure() -> None:
@@ -436,7 +435,7 @@ def test_execute_request_is_never_retried_after_transport_failure() -> None:
     )
 
     with pytest.raises(TransportError, match="remote capture"):
-        transport.invoke("session-1", "capture", {})
+        transport.invoke(_SESSION, "capture", {})
     assert attempts == 1
 
 

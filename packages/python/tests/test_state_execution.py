@@ -21,7 +21,6 @@ from marimo_export import (
 from marimo_export._remote.managed import ManagedServer
 from marimo_export.descriptors import UnavailableOutput
 from marimo_export.errors import ExecutionError, SpecError
-from marimo_export.exporters import importable
 from marimo_export.inspection import inspect_notebook
 
 
@@ -357,13 +356,11 @@ if __name__ == "__main__":
         assert raised.value.code == "spec_input_invalid"
 
 
-def test_capture_preserves_the_parent_lazy_cache_store(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_captures_reuse_the_authored_persistent_cache(tmp_path: Path) -> None:
     notebook = tmp_path / "notebook.py"
+    calls = tmp_path / "samples"
     notebook.write_text(
-        """
+        f"""
 import marimo
 
 app = marimo.App()
@@ -371,7 +368,23 @@ app = marimo.App()
 
 @app.cell
 def _():
-    value = 1
+    import marimo as mo
+    from pathlib import Path
+    from uuid import uuid4
+
+    def sample():
+        value = uuid4().hex
+        with Path({str(calls)!r}).open("a") as stream:
+            stream.write(value + "\\n")
+        return value
+
+    return mo, sample
+
+
+@app.cell
+def _(mo, sample):
+    with mo.persistent_cache("sample"):
+        value = sample()
     return (value,)
 
 
@@ -380,51 +393,20 @@ if __name__ == "__main__":
 """.lstrip(),
         encoding="utf-8",
     )
-    (tmp_path / "cache_probe.py").write_text(
-        """
-def describe(value):
-    del value
-    from marimo._runtime.context import get_context
-    from marimo_export.outputs import BlobAsset
-
-    context = get_context()
-    while context.parent is not None:
-        context = context.parent
-    loader = context.cache.active_lazy_loaders["cell_cache"]
-    store = loader.store
-    inner = type(getattr(store, "_inner", None)).__name__
-    description = f"{type(store).__name__}:{inner}:{len(store.export_keys())}"
-    return BlobAsset(data=description.encode(), media_type="text/plain")
-""".lstrip(),
-        encoding="utf-8",
-    )
-    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
     spec = ExportSpec(
         default_state="baseline",
         states={"baseline": {}},
-        outputs={
-            "cache": OutputSpec.export(
-                "value",
-                importable("cache_probe:describe"),
-            )
-        },
+        outputs={"value": OutputSpec.json("value")},
     )
     server = ManagedServer(notebook, timeout=NOTEBOOK_TIMEOUT)
     try:
         server.activate()
+        initial = calls.read_text().strip()
         for position in range(2):
-            _capture_live(server, spec, tmp_path / f"export-{position}")
+            output = tmp_path / f"export-{position}"
+            _capture_live(server, spec, output)
+            assert open_export(output).default_state.output("value").json() == initial
     finally:
         server.stop()
 
-    for position in range(2):
-        value = (
-            open_export(tmp_path / f"export-{position}")
-            .state("baseline")
-            .output("cache")
-            .blob_asset()
-            .data.decode()
-        )
-        store, inner, touched = value.split(":")
-        assert (store, inner) == ("LazyStore", "FileStore")
-        assert int(touched) > 0
+    assert calls.read_text().splitlines() == [initial]

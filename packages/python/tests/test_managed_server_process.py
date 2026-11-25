@@ -76,17 +76,6 @@ def _live_processes_and_groups(
     return live_pids, live_groups
 
 
-class _Stream:
-    def __init__(self, events: list[str]) -> None:
-        self.events = events
-
-    def request_close(self) -> None:
-        self.events.append("stream-closing")
-
-    def close(self) -> None:
-        self.events.append("stream-closed")
-
-
 class _TokenInput:
     def __init__(self, failure: BaseException | None = None) -> None:
         self.failure = failure
@@ -124,7 +113,6 @@ class _NoopTreeOwner:
 class _ManagedServerHarness(ManagedServer):
     def __init__(self, events: list[str]) -> None:
         self.events = events
-        self._stream = cast(Any, _Stream(events))
 
     def _stop_process(self, owned_groups: set[int] | None = None) -> None:
         assert owned_groups == {100}
@@ -140,16 +128,14 @@ class _ManagedServerHarness(ManagedServer):
         self.events.append("files-closed")
 
 
-def test_managed_server_stops_process_before_joining_session_stream() -> None:
+def test_managed_server_requests_runtime_shutdown_before_stopping_the_process() -> None:
     events: list[str] = []
 
     _ManagedServerHarness(events).stop()
 
     assert events == [
-        "stream-closing",
         "server-shutdown-requested",
         "process-stopped",
-        "stream-closed",
         "files-closed",
     ]
 
@@ -176,10 +162,8 @@ def test_managed_server_reports_incomplete_process_ownership() -> None:
 
     assert raised.value.code == "server_shutdown_failed"
     assert events == [
-        "stream-closing",
         "server-shutdown-failed",
         "process-stopped",
-        "stream-closed",
         "files-closed",
     ]
 
@@ -198,12 +182,9 @@ def test_managed_server_finishes_cleanup_when_process_stop_is_cancelled() -> Non
     with pytest.raises(KeyboardInterrupt, match="cancelled"):
         server.stop()
 
-    assert server._stream is None
     assert events == [
-        "stream-closing",
         "server-shutdown-requested",
         "process-stop-cancelled",
-        "stream-closed",
         "files-closed",
     ]
 

@@ -3,8 +3,8 @@ from __future__ import annotations
 from io import BytesIO
 from typing import Any, Literal
 
-from marimo_export.exporters._optional import optional
 from marimo_export.outputs import BlobAsset
+from marimo_export.values import RepresentationDependencyError
 
 Compression = Literal["snappy", "none", "gzip", "brotli", "lz4", "zstd"]
 _COMPRESSIONS = frozenset({"snappy", "none", "gzip", "brotli", "lz4", "zstd"})
@@ -18,8 +18,15 @@ def table(
 ) -> BlobAsset:
     if not isinstance(compression, str) or compression not in _COMPRESSIONS:
         raise ValueError("compression must be one of: brotli, gzip, lz4, none, snappy, zstd")
-    pyarrow = optional("pyarrow", "parquet")
-    parquet = optional("pyarrow.parquet", "parquet")
+    try:
+        import pyarrow
+        import pyarrow.parquet as parquet
+    except ModuleNotFoundError as error:
+        if error.name != "pyarrow":
+            raise
+        raise RepresentationDependencyError(
+            "Parquet output requires pyarrow in the notebook environment."
+        ) from error
     arrow_table = _arrow_table(value, pyarrow)
     output = BytesIO()
     parquet.write_table(

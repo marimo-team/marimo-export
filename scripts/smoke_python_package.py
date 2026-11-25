@@ -1,4 +1,4 @@
-"""Validate the installed Python distribution and released marimo dependency."""
+"""Validate the installed Python reader, CLI, and Agent Plugin."""
 
 from __future__ import annotations
 
@@ -81,16 +81,14 @@ def main(expected_version: str | None = None) -> None:
         raise RuntimeError(
             f"Installed marimo-export {package_version} does not match expected {expected_version}"
         )
-    requirements = metadata.requires("marimo-export") or []
+    requirements = {Requirement(value) for value in metadata.requires("marimo-export") or []}
     requires_python = metadata.metadata("marimo-export")["Requires-Python"]
     if SpecifierSet(requires_python) != SpecifierSet(source_requires_python):
         raise RuntimeError(
             "marimo-export wheel must preserve the Python range from packages/python/pyproject.toml"
         )
-    for name in ("marimo", "agent-plugins"):
-        requirement = project_requirements[name]
-        if requirement not in requirements:
-            raise RuntimeError(f"marimo-export wheel must require {requirement}")
+    if Requirement(project_requirements["agent-plugins"]) not in requirements:
+        raise RuntimeError("marimo-export wheel must declare its Agent Plugin dependency")
 
     import marimo_export
 
@@ -167,7 +165,14 @@ def main(expected_version: str | None = None) -> None:
     if installed_plugin_files != _AGENT_PLUGIN_FILES:
         raise RuntimeError("marimo-export wheel contains an unexpected Agent Plugin file inventory")
     skill = export_agent.agent_skill()
-    _verify_installed_scaffold(skill.path, package_version, source_requires_python)
+    with tempfile.TemporaryDirectory() as directory:
+        fixture = Path(__file__).resolve().parents[1] / "tests/fixtures/export/scalar-index.json"
+        Path(directory, "index.json").write_bytes(fixture.read_bytes().rstrip(b"\n"))
+        export = marimo_export.open_export(directory)
+        if export.default_state.output("answer").scalar() != 42:
+            raise RuntimeError("installed reader failed to resolve the default scalar")
+        export.verify()
+    _verify_installed_scaffold(skill.path, package_version)
     _verify_installed_cli(package_version)
 
 
@@ -207,9 +212,7 @@ def _source_project() -> tuple[str, dict[str, str]]:
     )
 
 
-def _verify_installed_scaffold(
-    skill: Path, package_version: str, source_requires_python: str
-) -> None:
+def _verify_installed_scaffold(skill: Path, package_version: str) -> None:
     script = skill / "scripts/scaffold_app.py"
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
@@ -234,13 +237,12 @@ def _verify_installed_scaffold(
         if completed.returncode != 0:
             raise RuntimeError(f"installed Agent Skill scaffold failed: {completed.stderr.strip()}")
         browser = json.loads((output / "package.json").read_text(encoding="utf-8"))
-        expected_python = f"marimo-export[all]=={package_version}"
+        expected_python = f"marimo-export[producer]=={package_version}"
         expected_browser = package_version
         if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.dev[0-9]+", package_version):
             downloads = "https://github.com/marimo-team/marimo-export/releases/download/preview"
-            expected_python = (
-                f"marimo-export[all] @ {downloads}/marimo_export-{package_version}-py3-none-any.whl"
-            )
+            wheel = f"{downloads}/marimo_export-{package_version}-py3-none-any.whl"
+            expected_python = f"marimo-export[producer] @ {wheel}"
             expected_browser = (
                 f"{downloads}/marimo-team-marimo-export-"
                 f"{package_version.replace('.dev', '-dev.')}.tgz"
@@ -251,8 +253,8 @@ def _verify_installed_scaffold(
             python = tomllib.load(stream)
         if python["project"]["dependencies"] != [expected_python]:
             raise RuntimeError("installed scaffold must pin the matching Python package")
-        if python["project"]["requires-python"] != source_requires_python:
-            raise RuntimeError("installed scaffold must preserve the supported Python range")
+        if SpecifierSet(python["project"]["requires-python"]) != SpecifierSet(">=3.11,<3.15"):
+            raise RuntimeError("installed scaffold must target the producer Python range")
         if (output / "vendor").exists():
             raise RuntimeError("installed scaffold must use published packages")
 

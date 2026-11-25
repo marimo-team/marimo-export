@@ -29,11 +29,11 @@ class _Transport:
 
     def invoke(
         self,
-        session_id: str,
+        session: SessionInfo,
         operation: str,
         params: Mapping[str, object],
     ) -> dict[str, object]:
-        raise AssertionError((session_id, operation, params))
+        raise AssertionError((session, operation, params))
 
     def download_asset(self, session_id: str, url: str, maximum_bytes: int) -> bytes:
         raise AssertionError((session_id, url, maximum_bytes))
@@ -42,7 +42,7 @@ class _Transport:
 class _OverLimitIndexTransport(_Transport):
     def invoke(
         self,
-        session_id: str,
+        session: SessionInfo,
         operation: str,
         params: Mapping[str, object],
     ) -> dict[str, object]:
@@ -179,3 +179,42 @@ def test_session_capture_raises_export_invalid_for_an_index_over_the_kernel_limi
 
     assert raised.value.code == "export_invalid"
     assert raised.value.details == {"index_values": 3, "max_index_values": 2}
+
+
+def test_remote_session_uses_its_site_credentials_with_a_local_host_configured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MARIMO_EXPORT_HOST_TOKEN", "local-host")
+    sessions = (SessionInfo("edit-1", "analysis.py", "/work/analysis.py"),)
+    monkeypatch.setattr(
+        client_module, "HttpKernelTransport", lambda *_args, **_kwargs: _Transport(sessions)
+    )
+    with Client("https://remote.test", access_token="site") as client:
+        assert client.session().id == "edit-1"
+
+
+def test_host_sessions_select_ready_runtimes_and_use_the_notebook_filename(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from marimo_export._remote.host import HostNotebook
+
+    monkeypatch.setattr(
+        client_module.HostClient,
+        "notebooks",
+        lambda _self: (
+            HostNotebook(
+                "n1", "Quarterly report", "/work/report.py", frozenset({"runtime.execute"}), "r1"
+            ),
+            HostNotebook(
+                "n2", "New report", "/work/notes.py", frozenset({"runtime.execute"}), None
+            ),
+        ),
+    )
+    with Client("http://localhost:2718", host_token="local-host") as client:
+        session = client.session()
+        assert (session.id, session.filename) == ("n1", "report.py")
+
+
+def test_host_and_edit_credentials_select_distinct_notebook_authorities() -> None:
+    with pytest.raises(ValueError, match="select different marimo APIs"):
+        Client("http://localhost:2718", host_token="local-host", server_token="edit")

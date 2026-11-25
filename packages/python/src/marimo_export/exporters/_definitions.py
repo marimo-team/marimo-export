@@ -63,6 +63,9 @@ _BUILTINS = {
         distributions=("pyarrow",),
     ),
 }
+BUILTIN_DISTRIBUTIONS = frozenset(
+    name for definition in _BUILTINS.values() for name in definition.distributions
+)
 _COMPRESSIONS = frozenset({"snappy", "none", "gzip", "brotli", "lz4", "zstd"})
 _MAX_CUSTOM_DEPENDENCIES = 256
 
@@ -237,4 +240,4 @@ def is_module_name(value: str) -> bool:
     )
 
 
-__all__ = ["ExporterDefinition", "normalize_exporter", "runtime_reference"]
+__all__ = ["BUILTIN_DISTRIBUTIONS", "ExporterDefinition", "normalize_exporter", "runtime_reference"]

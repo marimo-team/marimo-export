@@ -1,11 +1,13 @@
-"""Read verified return values from Marimo's native lazy cache."""
+"""Read one output's return value from the native cache bytes of its run."""
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
-import threading
-from pathlib import Path
-from typing import Any
+from collections.abc import Mapping
+from pathlib import PurePosixPath
+from typing import Any, cast
 
 import msgspec
 
@@ -16,83 +18,50 @@ from marimo_export._marimo.capabilities import (
     NativeCacheReturn,
     NativeNumpyReturn,
     NativeScalarReturn,
+    UnavailableOutputError,
 )
-from marimo_export._marimo.compat.cache.attempts import NativeCacheAttempt
 from marimo_export._marimo.compat.cache.barrier import flush_native_caches
+from marimo_export._marimo.compat.cache.scope import CacheDisposition
+from marimo_export._marimo.compat.cache.store import CellTraffic
+from marimo_export.descriptors import ScalarValue
 from marimo_export.errors import CodecError, OutputError
 
-
-class ReadSnapshotStore:
-    """Hold each native cache byte string stable for one receipt."""
-
-    def __init__(self, store: Any) -> None:
-        self._store = store
-        self._values: dict[str, bytes | None] = {}
-        self._lock = threading.Lock()
-
-    def get(self, key: str) -> bytes | None:
-        with self._lock:
-            if key not in self._values:
-                self._values[key] = self._store.get(key)
-            return self._values[key]
+_SPECIAL_FLOATS = {"nan": math.nan, "inf": math.inf, "-inf": -math.inf}
+_INLINE_ITEM_FIELDS = frozenset({"primitive", "special_float", "hash", "type_hint"})
 
 
 def read_cached_return(
-    attempt: NativeCacheAttempt,
+    traffic: CellTraffic,
+    disposition: CacheDisposition,
     *,
     output: str,
     value: object,
     python_type: str,
+    native_value: bool = False,
 ) -> NativeCacheReturn:
-    """Verify and decode one persisted return without mutating its loader."""
+    """Decode the entry marimo restored or saved for one output cell.
 
-    from marimo._save.loaders.lazy import (
-        CacheSignatureError,
-        _verify_signed_blob,
-        from_item,
-    )
+    A hit reads the bytes marimo's loader accepted when it restored the cell.
+    A miss reads the bytes the loader wrote after the cell ran. Each blob is
+    checked against the digest its manifest records.
+    """
+
     from marimo._save.stubs import BlobAsset as NativeBlobAsset
-    from marimo._save.stubs.lazy_stub import Cache as CacheSchema
 
     flush_native_caches()
-    store = ReadSnapshotStore(attempt.loader.store)
-    encoded = store.get(attempt.manifest_key)
+    recorded = traffic.reads if disposition == "hit" else traffic.writes
+    encoded = None if traffic.manifest_key is None else recorded.get(traffic.manifest_key)
     if not encoded:
         raise OutputError(
             f"output {output!r} has no native cache receipt",
             code="cache_receipt_missing",
             details={"output": output},
         )
-    try:
-        manifest = msgspec.json.decode(encoded, type=CacheSchema)
-    except msgspec.DecodeError as error:
-        raise OutputError(
-            f"output {output!r} has an invalid native cache manifest",
-            code="cache_receipt_invalid",
-            details={"output": output},
-        ) from error
-    if manifest.hash != attempt.expected_hash:
-        raise OutputError(
-            f"output {output!r} native cache hash changed",
-            code="cache_receipt_invalid",
-            details={"output": output},
-        )
-
-    verification = attempt.loader._effective_verification()
-    try:
-        signer = attempt.loader._resolve_effective_signer(manifest, verification)
-    except CacheSignatureError as error:
-        if verification == "strict":
-            raise
-        raise OutputError(
-            f"output {output!r} has an unverifiable native cache receipt",
-            code="cache_receipt_missing",
-            details={"output": output},
-        ) from error
-
-    returned = manifest.meta.return_value
-    if returned is None or returned.reference is None:
-        manifest_value = None if returned is None else from_item(returned, "return")
+    manifest = _manifest(encoded, output)
+    returned = manifest["meta"].get("return_value")
+    reference = None if returned is None else returned.get("reference")
+    if reference is None:
+        manifest_value = _inline_value(returned, output)
         manifest_type = _python_type(manifest_value)
         if (
             not _is_scalar(manifest_value)
@@ -100,35 +69,31 @@ def read_cached_return(
             or manifest_type != python_type
         ):
             raise OutputError(
-                f"output {output!r} live scalar differs from its verified cache receipt",
+                f"output {output!r} live scalar differs from its native cache receipt",
                 code="cache_receipt_invalid",
                 details={"output": output},
             )
         return NativeScalarReturn(
             python_type=manifest_type,
-            value=manifest_value,
+            value=cast(ScalarValue, manifest_value),
         )
 
-    reference = returned.reference
-    payload = store.get(reference)
+    payload = recorded.get(reference) if isinstance(reference, str) else None
     if payload is None:
         raise OutputError(
             f"output {output!r} native return asset is missing",
             code="cache_receipt_missing",
             details={"output": output},
         )
-    try:
-        _verify_signed_blob(reference, payload, manifest.meta.blob_hashes, signer)
-    except CacheSignatureError as error:
-        if verification == "strict":
-            raise
+    expected = manifest["meta"].get("blob_hashes", {}).get(reference)
+    if expected is not None and expected != hashlib.sha256(payload).hexdigest():
         raise OutputError(
-            f"output {output!r} has an unverifiable native return asset",
-            code="cache_receipt_missing",
+            f"output {output!r} native return asset differs from its manifest digest",
+            code="cache_receipt_invalid",
             details={"output": output},
-        ) from error
+        )
 
-    suffix = Path(reference).suffix
+    suffix = PurePosixPath(reference).suffix
     if suffix == ".npy":
         return NativeNumpyReturn(
             python_type=python_type,
@@ -138,6 +103,14 @@ def read_cached_return(
         return NativeArrowReturn(
             python_type=python_type,
             payload=payload,
+        )
+    if native_value and suffix in {".pickle", ".pt"}:
+        message = f"{python_type} has no portable native representation."
+        raise UnavailableOutputError(
+            f"output {output!r}: {message}",
+            reason="representation_unavailable",
+            reason_message=message,
+            details={"output": output, "codec": suffix[1:]},
         )
     if suffix != ".bin":
         raise CodecError(
@@ -177,6 +150,60 @@ def read_cached_return(
     )
 
 
+def _manifest(encoded: bytes, output: str) -> Mapping[str, Any]:
+    """Parse the manifest fields a return receipt reads.
+
+    The manifest is marimo's lazy cache entry: a JSON object whose `meta`
+    holds the `return_value` item and, for a signed entry, `blob_hashes`.
+    """
+
+    try:
+        manifest = json.loads(encoded)
+    except ValueError as error:
+        raise _invalid_manifest(output) from error
+    if not isinstance(manifest, dict):
+        raise _invalid_manifest(output)
+    meta = manifest.get("meta")
+    if not isinstance(manifest.get("hash"), str) or not isinstance(meta, dict):
+        raise _invalid_manifest(output)
+    returned = meta.get("return_value")
+    hashes = meta.get("blob_hashes", {})
+    if (returned is not None and not isinstance(returned, dict)) or not isinstance(hashes, dict):
+        raise _invalid_manifest(output)
+    return manifest
+
+
+def _invalid_manifest(output: str) -> OutputError:
+    return OutputError(
+        f"output {output!r} has an invalid native cache manifest",
+        code="cache_receipt_invalid",
+        details={"output": output},
+    )
+
+
+def _inline_value(returned: Mapping[str, Any] | None, output: str) -> object:
+    """Return the scalar a manifest item holds inline.
+
+    An item that holds a module, function, class, import, or unserializable
+    marker is not a scalar return.
+    """
+
+    if returned is None:
+        return None
+    if not set(returned) <= _INLINE_ITEM_FIELDS:
+        raise OutputError(
+            f"output {output!r} native cache receipt holds no scalar or asset",
+            code="cache_receipt_invalid",
+            details={"output": output},
+        )
+    special = returned.get("special_float")
+    if special is not None:
+        if special not in _SPECIAL_FLOATS:
+            raise _invalid_manifest(output)
+        return _SPECIAL_FLOATS[special]
+    return returned.get("primitive")
+
+
 def _python_type(value: object) -> str:
     return f"{type(value).__module__}.{type(value).__qualname__}"
 
@@ -196,4 +223,4 @@ def _same_scalar(left: object, right: object) -> bool:
     return left == right
 
 
-__all__ = ["ReadSnapshotStore", "read_cached_return"]
+__all__ = ["read_cached_return"]
