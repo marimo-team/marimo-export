@@ -1,96 +1,65 @@
 ---
-title: Python API
-description: Choose the Python API for producing, reading, serving, or integrating notebook exports.
+title: "Python API"
+description: "Record a file or running host, then open and verify a notebook recording in Python."
 ---
 
 # Python API
 
-The Python package prepares selected marimo notebook states, writes verified
-notebook exports, and reads the same files that browser applications consume.
-Use Python 3.11–3.14 and install the producer to execute notebooks:
+```python
+import asyncio
+import json
 
-```bash
-uv add marimo "marimo-export[producer]"
+from marimo_export import RecordingPlan, record_notebook
+
+plan = RecordingPlan.from_file("report.plan.yaml")
+report = asyncio.run(record_notebook("report.py", "dist/report", plan=plan))
+print(json.loads(report.media(report.state("monthly").reads["summary"].media)))
 ```
 
-For a Python 3.10–3.14 application that reads existing exports or connects
-to a running notebook through the [host client](python/host-client), install
-`marimo-export`. See [Compatibility](compatibility) for dependency details.
+With the [quickstart files](../guide/getting-started) and an existing
+`dist/` directory, this prints `{'days': 30, 'label': 'Last 30 days'}`.
+In an async application, use `await record_notebook(...)` directly.
 
-Install format libraries in the environment that executes the notebook. For
-example, `uv add pyarrow` supplies the Parquet writer for `parquet.table`.
-See [Built-in exporters](python/produce#built-in-exporters) for the package
-each output uses.
-
-## Choose a Python path
-
-| Job                                                                     | Reference                                                         |
-| ----------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Define states and outputs, plan work, prepare, or build                 | [Produce an export](python/produce)                               |
-| Open states and decode outputs                                          | [Read and verify exports](python/reader)                          |
-| Parse value selectors or render a value in an accepted media type       | [Select and represent values](python/values)                      |
-| Record states through a live or application host                        | [Record notebook states](recorder)                                |
-| Drive a local host, read values, and update controls                    | [Python host client](python/host-client)                          |
-| Inspect a notebook or capture a live session                            | [Sessions and inspection](python/sessions-and-inspection)         |
-| Configure retention or record observed inputs                           | [Repository and observations](python/repository-and-observations) |
-| Commit an application directory or retain a Python prepared publication | [Delivery and publications](python/delivery-and-publications)     |
-| Embed marimo-export behavior in a marimo host                           | [Host integration](python/host-integration)                       |
-| Discover the version-matched code-mode workflow                         | [`marimo_export.agent`](../guide/agents-and-automation)           |
-| Convert portable values or encode canonical JSON                        | [Portable JSON](portable-json)                                    |
-| Construct indexes and descriptors or handle typed errors                | [Format records and errors](python/format-records-and-errors)     |
-| Interpret progress events and cache activity                            | [Produce an export](python/produce#progress-callbacks)            |
-| Check lower-level capture record reachability                           | [Narrow protocol records](python/produce#narrow-protocol-records) |
-
-## The common workflow
+## `record_notebook()`
 
 ```python
-from pathlib import Path
-
-from marimo_export import ExportSpec, OutputSpec, build, open_export
-
-spec = ExportSpec(
-    default_state="baseline",
-    states={
-        "baseline": {},
-        "weekly": {"interval": "1wk"},
-    },
-    outputs={"summary": OutputSpec.json("report.summary")},
-)
-
-Path("dist").mkdir(exist_ok=True)
-result = build("report.py", spec=spec, output="dist/report")
-summary = open_export(result.path).default_state.output("summary").json()
+async def record_notebook(
+    notebook, destination, *, plan=None, command=("marimo",),
+    timeout=60.0, cache_cells=None, replace=False,
+) -> Recording: ...
 ```
 
-An `ExportSpec` declares named state rows and named outputs. Planning fills each
-sparse row from the notebook baseline and creates one complete input vector per
-state. Preparation stores reusable results in the export repository. Writing
-creates a notebook export whose `index.json` and assets can be verified without
-running notebook code.
+Starts a local host on a private copy of the notebook, starts its runtime,
+executes the cells, applies the plan, and closes the host after recording.
+The returned `Recording` reads the verified files. Omit `plan` to record the
+current notebook once. Supply a command argv if the notebook's marimo
+executable lives outside the client's environment. The host uses its
+configured cache policy unless `cache_cells` explicitly enables or disables it.
 
-The package root exposes the common workflow:
+## `RecordingPlan`
+
+`RecordingPlan.from_file(path)` loads a [JSON or YAML plan](recording-plan).
+Construct a plan in Python with keyword arguments `states` (a `StateSpace`),
+`reads` (a mapping of names to `ReadSpec`), `outputs`, `ordinary`, `widgets`,
+`include_code`, and `limits`. To record an initialized host, call
+`await plan.record(host, notebook_id, destination, replace=False)`.
+
+For a per-state application callback or programmatic discovery, use
+[`record()` and `discover_states()`](recorder). For host discovery, streams,
+notebook edits, value reads, and control writes, see [Host client](python/host-client).
+
+## `open_recording()`
 
 ```python
-from marimo_export import (
-    ExportPlan,
-    ExportRepository,
-    ExportResult,
-    ExportSpec,
-    NotebookExport,
-    OutputSpec,
-    PreparedExport,
-    ProgressEvent,
-    StateSpace,
-    VerificationResult,
-    build,
-    capture,
-    open_export,
-    plan,
-    prepare,
-    verify_export,
-)
+from marimo_export import open_recording
+
+report = open_recording("dist/report")
+report.verify()
+monthly = report.resolve({"days": 30})
+summary_bytes = report.media(monthly.reads["summary"].media)
 ```
 
-Focused modules own application delivery, live sessions, observations, host
-integration, output values, and the low-level format records. Their reference
-pages identify the canonical import path for each API.
+Opening reads the manifest. `state(alias)` and `resolve(complete_inputs)` read
+and validate the chosen state. `media(ref)` returns verified bytes.
+`verify()` checks the complete referenced recording. The [recording reader
+reference](recording) covers the manifest, extensions, budgets, and errors.

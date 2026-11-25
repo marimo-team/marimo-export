@@ -26,43 +26,23 @@ const introductionItems = [
 
 const guideItems = [
   {
-    text: "Core ideas",
+    text: "Notebook recordings",
     collapsed: false,
     items: [
-      { text: "States", link: "/concepts/states-and-inputs" },
-      {
-        text: "Outputs",
-        link: "/concepts/outputs-and-representations",
-      },
-      { text: "Reuse", link: "/concepts/preparation-and-reuse" },
-      { text: "Caching", link: "/concepts/caching" },
-      {
-        text: "Publishing updates",
-        link: "/concepts/exports-and-publications",
-      },
+      { text: "States and inputs", link: "/concepts/states-and-inputs" },
+      { text: "Cell output and named reads", link: "/concepts/outputs-and-representations" },
+      { text: "Notebook computation cache", link: "/concepts/caching" },
       { text: "Verification and trust", link: "/concepts/integrity-and-trust" },
     ],
   },
   {
-    text: "Build and use",
-    collapsed: true,
+    text: "Work with recordings",
+    collapsed: false,
     items: [
-      { text: "Choose states and outputs", link: "/guide/choose-states" },
-      { text: "Build and capture", link: "/guide/build-and-capture" },
-      { text: "Read an export", link: "/guide/consume-an-export" },
-      { text: "Browser applications", link: "/guide/browser-applications" },
-      { text: "Agents and automation", link: "/guide/agents-and-automation" },
-    ],
-  },
-  {
-    text: "Publish and operate",
-    collapsed: true,
-    items: [
-      { text: "Prepared publications", link: "/guide/prepared-publications" },
-      { text: "Custom representations", link: "/guide/custom-representations" },
-      { text: "Repository storage", link: "/guide/manage-repository" },
-      { text: "Deployment", link: "/guide/deploy" },
-      { text: "Troubleshoot", link: "/guide/troubleshooting" },
+      { text: "Choose states and reads", link: "/guide/choose-states" },
+      { text: "Read a recording in a browser", link: "/guide/browser-applications" },
+      { text: "Deploy a recording", link: "/guide/deploy" },
+      { text: "Troubleshooting", link: "/guide/troubleshooting" },
     ],
   },
 ] satisfies readonly NavigationItem[];
@@ -73,58 +53,16 @@ const exampleItems = [
 
 const referenceItems = [
   { text: "Reference overview", link: "/reference/" },
-  { text: "StateSpace and ExportSpec", link: "/reference/export-spec" },
-  { text: "Output representations", link: "/reference/representations" },
-  { text: "Export format reference", link: "/reference/export-format" },
+  { text: "Recording plan", link: "/reference/recording-plan" },
+  { text: "Command-line interface", link: "/reference/cli" },
+  { text: "Python API", link: "/reference/python-api" },
   { text: "Record notebook states", link: "/reference/recorder" },
-  { text: "Notebook recordings", link: "/reference/recording" },
-  { text: "CLI reference", link: "/reference/cli" },
-  {
-    text: "Python",
-    collapsed: true,
-    items: [
-      { text: "Python API", link: "/reference/python-api" },
-      { text: "Produce an export from Python", link: "/reference/python/produce" },
-      { text: "Read and verify exports from Python", link: "/reference/python/reader" },
-      { text: "Python host client", link: "/reference/python/host-client" },
-      { text: "Select and represent values", link: "/reference/python/values" },
-      {
-        text: "Sessions and inspection",
-        link: "/reference/python/sessions-and-inspection",
-      },
-      {
-        text: "Repository and observations",
-        link: "/reference/python/repository-and-observations",
-      },
-      {
-        text: "Delivery and publications",
-        link: "/reference/python/delivery-and-publications",
-      },
-      { text: "Advanced host integration", link: "/reference/python/host-integration" },
-      {
-        text: "Format records and errors",
-        link: "/reference/python/format-records-and-errors",
-      },
-    ],
-  },
-  {
-    text: "Browser",
-    collapsed: true,
-    items: [
-      { text: "Browser API reference", link: "/reference/browser-api" },
-      { text: "Browser reader", link: "/reference/browser/reader" },
-      {
-        text: "Prepared publications",
-        link: "/reference/browser/prepared-publications",
-      },
-      { text: "Output loaders", link: "/reference/browser/loaders" },
-      { text: "marimo snapshots", link: "/reference/browser/snapshots" },
-      { text: "Browser errors and limits", link: "/reference/browser/errors-and-limits" },
-    ],
-  },
+  { text: "Python host client", link: "/reference/python/host-client" },
+  { text: "Select and represent values", link: "/reference/python/values" },
+  { text: "Browser API", link: "/reference/browser-api" },
+  { text: "Recording reader and format", link: "/reference/recording" },
   { text: "Portable JSON", link: "/reference/portable-json" },
   { text: "Compatibility", link: "/reference/compatibility" },
-  { text: "Terminology", link: "/reference/terminology" },
 ] satisfies readonly NavigationItem[];
 
 export const documentationSections = [
@@ -159,19 +97,10 @@ export const topNavigation = [
     text: "Guide",
     items: [
       { text: "Get started", link: page("/guide/getting-started").link },
-      { text: "States", link: page("/concepts/states-and-inputs").link },
-      {
-        text: "Outputs",
-        link: page("/concepts/outputs-and-representations").link,
-      },
-      { text: "Build and capture", link: page("/guide/build-and-capture").link },
-      { text: "Read an export", link: page("/guide/consume-an-export").link },
+      { text: "Choose states and reads", link: page("/guide/choose-states").link },
       { text: "Browser applications", link: page("/guide/browser-applications").link },
-      { text: "Caching", link: page("/concepts/caching").link },
-      {
-        text: "Publishing updates",
-        link: page("/concepts/exports-and-publications").link,
-      },
+      { text: "Deploy a recording", link: page("/guide/deploy").link },
+      { text: "Notebook computation cache", link: page("/concepts/caching").link },
     ],
   },
   {

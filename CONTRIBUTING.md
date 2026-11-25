@@ -1,7 +1,7 @@
 # Contributing
 
-marimo-export accepts focused changes that preserve the notebook, preparation,
-repository, export-format, reader, and browser ownership boundaries.
+marimo-export records finite notebook states through the marimo host protocol.
+The Python and browser packages read the same recording format.
 
 ## Before you start
 
@@ -46,16 +46,15 @@ layouts, light and dark themes, search, links, code blocks, and browser errors.
 
 ## Keep changes inside the owning boundary
 
-- marimo owns notebook parsing, reactive execution, computation caching, UI
-  updates, and native serialization. Private marimo imports stay under
-  `marimo_export._marimo.compat`.
-- Producer operations call services under `marimo_export._services`. Services
-  use focused private repository capabilities.
-- `packages/portable-json` owns cross-language JSON values.
-  `packages/browser` owns export reading and prepared-publication control. Each
-  loader workspace owns one representation runtime.
+- marimo owns the notebook runtime and its cell cache. marimo-export reaches
+  the runtime through the host protocol and the operations the notebook permits.
+- The recorder owns input transitions, selected cell results, named reads,
+  extension data, and publication. Keep rendering and application grants in
+  the consuming application.
+- Update both readers, the [format specification](protocols/recording/README.md),
+  and shared validity cases when changing a wire contract.
 - `docs/` owns public workflows and reference. `development_docs/` owns
-  architecture, lifecycle, compatibility seams, validation, and release work.
+  contributor architecture, validation, and release mechanics.
 - Add dependencies to the smallest workspace member that imports them.
 
 Read [Development](development_docs/development.md) for package workflows and
@@ -67,7 +66,7 @@ map.
 - Keep the diff tied to one product or ownership goal.
 - Include tests for supported behavior and distinct failure boundaries.
 - Update public docs when commands, APIs, formats, or user workflows change.
-- List skipped validation commands and the reason.
+- Tell reviewers which user-visible behavior changed and why.
 - Keep generated build directories out of the commit.
 
 First-time contributors may be asked to sign the
