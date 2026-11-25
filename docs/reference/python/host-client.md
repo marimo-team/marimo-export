@@ -166,6 +166,8 @@ Use `request()` for a checked request that decodes a JSON object.
 
 ## Values, media and controls
 
+Browser notebook hosts can use the same [runtime value read program](../read-program).
+
 `await host.capabilities(notebook)` distinguishes operations the host offers,
 operations it serves for this notebook, and operations the client can emulate.
 Use `await host.require(notebook, operations)` before work that depends on

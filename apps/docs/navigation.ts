@@ -58,6 +58,7 @@ const referenceItems = [
   { text: "Python API", link: "/reference/python-api" },
   { text: "Record notebook states", link: "/reference/recorder" },
   { text: "Python host client", link: "/reference/python/host-client" },
+  { text: "Runtime value read program", link: "/reference/read-program" },
   { text: "Select and represent values", link: "/reference/python/values" },
   { text: "Browser API", link: "/reference/browser-api" },
   { text: "Recording reader and format", link: "/reference/recording" },

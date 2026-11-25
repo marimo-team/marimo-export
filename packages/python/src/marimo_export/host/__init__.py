@@ -6,6 +6,7 @@ from marimo_export.host._copy import CopyLimitError
 from marimo_export.host._discovery import HostRecord, discover_hosts
 from marimo_export.host._managed import open_host
 from marimo_export.host._values import MediaHandle, Revision, ValueMedia, ValueRead
+from marimo_export.host.program import build_read_code, read_program_source
 
 __all__ = [
     "Control",
@@ -20,6 +21,8 @@ __all__ = [
     "ValueMedia",
     "ValueRead",
     "WidgetState",
+    "build_read_code",
     "discover_hosts",
     "open_host",
+    "read_program_source",
 ]

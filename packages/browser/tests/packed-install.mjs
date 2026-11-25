@@ -14,6 +14,9 @@ const tarball = join(root, "marimo-export.tgz");
 
 const app = `import { openRecording } from "@marimo-team/marimo-export";
 import type { Recording } from "@marimo-team/marimo-export/recording";
+import { buildReadCode, type ReadProgramRequest } from "@marimo-team/marimo-export/read-program";
+
+export const scratchCode = (request: ReadProgramRequest) => buildReadCode(request);
 
 const recording: Recording = await openRecording("./recording/");
 const state = await recording.state("weekly");
@@ -86,6 +89,68 @@ try {
     { cwd: root },
   );
   assert.equal(stdout.trim(), "42");
+  const token = `market's "quoted"\n東京\\value`;
+  const request = {
+    nonce: "read-1",
+    name: "report",
+    tokens: [token],
+    accept: ["application/json"],
+    size: null,
+    limit: 1024,
+    start: 0,
+    slice: 1024,
+  };
+  await writeFile(join(root, "request.json"), JSON.stringify(request));
+  await execFile(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+      import assert from "node:assert/strict";
+      import { readFile, writeFile } from "node:fs/promises";
+      import { buildReadCode, readProgramSource } from "@marimo-team/marimo-export/read-program";
+      const source = new URL(import.meta.resolve("@marimo-team/marimo-export/read-program.py"));
+      assert.equal(await readFile(source, "utf8"), readProgramSource);
+      const request = JSON.parse(await readFile("request.json", "utf8"));
+      await writeFile("scratch.py", buildReadCode(request));
+      await writeFile("program.py", readProgramSource);
+      `,
+    ],
+    { cwd: root },
+  );
+  const python = `
+import ast
+import base64
+import json
+import sys
+from pathlib import Path
+
+from marimo_export.host import read_program_source
+
+root = Path(sys.argv[1])
+assert (root / "program.py").read_bytes() == read_program_source().encode("utf-8")
+request = json.loads((root / "request.json").read_text(encoding="utf-8"))
+namespace = {"report": {request["tokens"][0]: 9223372036854775809}}
+tree = ast.parse((root / "scratch.py").read_text(encoding="utf-8"))
+last = tree.body.pop()
+assert isinstance(last, ast.Expr)
+exec(compile(tree, "<scratch>", "exec"), namespace)
+result = eval(compile(ast.Expression(last.value), "<scratch>", "eval"), namespace)
+mime, data = result._mime_()
+assert mime == "application/json"
+envelope = json.loads(data)
+assert envelope["read"] == "read-1"
+assert envelope["kind"] == "bytes"
+assert base64.b64decode(envelope["data"]) == b"9223372036854775809"
+`;
+  await execFile(
+    "uv",
+    ["run", "--locked", "--package", "marimo-export", "python", "-c", python, root],
+    {
+      cwd: fileURLToPath(new URL("../../..", import.meta.url)),
+    },
+  );
   const installed = JSON.parse(
     await readFile(join(root, "node_modules/@marimo-team/marimo-export/package.json"), "utf8"),
   );
