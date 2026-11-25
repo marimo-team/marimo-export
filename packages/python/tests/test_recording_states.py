@@ -212,3 +212,86 @@ async def test_author_change_during_recording_survives_restoration(tmp_path: Pat
             control.name: state.values.get(control.object_id, control.initial)
             for control in controls
         } == {"count": 3, "rate": 2}
+
+
+@pytest.mark.application
+@pytest.mark.asyncio
+async def test_recording_reapplies_requested_values_to_recreated_controls(tmp_path: Path) -> None:
+    from marimo_export.recorder import ReadSpec
+
+    source = tmp_path / "choices.py"
+    source.write_text(
+        """import marimo
+app = marimo.App()
+
+@app.cell
+def _():
+    import marimo as mo
+    return (mo,)
+
+@app.cell
+def _():
+    options = ["a", "b", "c"]
+    step = 1
+    return options, step
+
+@app.cell
+def _(mo, options):
+    selected = mo.ui.multiselect(options=options, value=["a"])
+    selected
+    return (selected,)
+
+@app.cell
+def _(mo):
+    changes = []
+    level = mo.ui.slider(1, 3, value=1, on_change=changes.append)
+    level
+    return changes, level
+
+@app.cell
+def _(selected, step, level, changes):
+    summary = [selected.value, step, level.value, list(changes)]
+    summary
+    return (summary,)
+""",
+        encoding="utf-8",
+    )
+
+    async with open_host(source, command=(sys.executable, "-m", "marimo"), cache_cells=False) as (
+        host,
+        n,
+    ):
+        await host.start(n)
+        await host.run_cells(n)
+        await host.widgets.set_values(n, {"selected": ["a", "b"]}, key=host.new_key())
+        captured = await record(
+            host,
+            n,
+            tmp_path / "recorded",
+            states=StateSpace(
+                default_state="full",
+                states={
+                    "full": {"selected": ["a", "b", "c"], "level": 2},
+                    "weekly": {"selected": ["a", "b", "c"], "level": 2, "step": 2},
+                    "weekly_pair": {"selected": ["a", "b"], "level": 2, "step": 2},
+                },
+            ),
+            ordinary=("step",),
+            reads={"summary": ReadSpec("summary", accept=("application/json",))},
+        )
+        frames = await host.snapshot(n, kinds=("variable",))
+        summary_id = next(
+            f.data["variable"]["id"]
+            for f in frames
+            if f.kind == "variable" and f.data["variable"]["name"] == "summary"
+        )
+        restored = await host.read_value(n, summary_id, accept=("application/json",))
+        assert isinstance(restored.content, ValueMedia)
+        assert json.loads(restored.content.data)[:3] == [["a", "b"], 1, 1]
+
+    def summary(state: str):
+        return json.loads(captured.media(captured.state(state).reads["summary"].media))
+
+    assert summary("full") == [["a", "b", "c"], 1, 2, [2]]
+    assert summary("weekly") == [["a", "b", "c"], 2, 2, [2]]
+    assert summary("weekly_pair") == [["a", "b"], 2, 2, [2]]

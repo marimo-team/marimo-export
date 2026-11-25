@@ -9,7 +9,7 @@ import tokenize
 from collections.abc import Mapping
 
 from marimo_export._json import JsonValue
-from marimo_export.errors import ExecutionError
+from marimo_export.errors import SpecError
 
 
 def ordinary_cell_code(
@@ -74,7 +74,7 @@ def final_expression_bindings(code: str) -> frozenset[str]:
     try:
         module = ast.parse(code)
     except SyntaxError as error:
-        raise ExecutionError(
+        raise SpecError(
             "an authored cell could not be inspected for state overrides",
             code="notebook_invalid",
         ) from error

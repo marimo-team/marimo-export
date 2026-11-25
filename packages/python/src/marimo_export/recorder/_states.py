@@ -95,6 +95,7 @@ class StateDriver:
         self.document_etag = ""
         self._owners: dict[str, _Owner] = {}
         self._baseline: JsonObject = {}
+        self._bindings: dict[str, Control] = {}
         self._touched = False
         self._writes: dict[str, tuple[Control, JsonValue] | None] = {}
 
@@ -205,6 +206,7 @@ class StateDriver:
             self._owners[cell_id] = _Owner(row, names, row["etag"])
 
         bindings, controls = await self._control_values()
+        self._bindings = bindings
         self._baseline = portable_json_object({**controls, **ordinary_values})
         if self.inputs:
             after = await self.host.snapshot(
@@ -241,7 +243,7 @@ class StateDriver:
             aliases.setdefault(key, []).append(name)
         self.entries = tuple((tuple(names), vectors[key]) for key, names in aliases.items())
 
-    async def _edit(self, values: JsonObject, *, restoring: bool) -> None:
+    async def _edit(self, values: JsonObject, *, restoring: bool) -> bool:
         snapshot = await self.host.snapshot(self.notebook, kinds=("document", "runtime", "cell"))
         if _runtime(snapshot) != self.runtime_id:
             raise HostError("runtime-changed", "The notebook runtime changed before a state edit.")
@@ -275,7 +277,7 @@ class StateDriver:
                     }
                 )
         if not changes:
-            return
+            return False
 
         self._touched = True
         for change in changes:
@@ -325,10 +327,12 @@ class StateDriver:
             raise
         if completed["state"]["outcome"]["kind"] != "succeeded":
             raise HostError("run-failed", "The notebook failed while applying ordinary inputs.")
+        return True
 
     async def move(self, values: JsonObject, *, restoring: bool = False) -> dict[str, Control]:
+        may_rebind = False
         if self._owners:
-            await self._edit(values, restoring=restoring)
+            may_rebind = await self._edit(values, restoring=restoring)
         elif self._controls:
             snapshot = await self.host.snapshot(self.notebook, kinds=("document", "runtime"))
             if (
@@ -336,31 +340,7 @@ class StateDriver:
                 or _document(snapshot)["etag"] != self.document_etag
             ):
                 raise HostError("conflict", "The notebook changed before applying a control state.")
-        bindings, held = await self._control_values()
-        changed = {
-            name: values[name]
-            for name in self._controls
-            if canonical_bytes(values[name]) != canonical_bytes(held[name])
-        }
-        if changed:
-            self._touched = True
-            expected = {name: (bindings[name], held[name]) for name in changed}
-            # A transport failure can leave a submitted write pending. Restore a
-            # control only after the host has identified the revision we wrote.
-            self._writes.update(dict.fromkeys(changed))
-            state, confirmed = await self.host.widgets._apply(
-                self.notebook,
-                changed,
-                key=self.host.new_key(),
-                expected=expected,
-                runtime_id=self.runtime_id,
-            )
-            for name, control in confirmed.items():
-                self._writes[name] = (control, state.values.get(control.object_id, control.initial))
-            bindings, held = await self._control_values()
-        for name, actual in held.items():
-            if canonical_bytes(actual) != canonical_bytes(values[name]):
-                raise HostError("conflict", f"Control {name!r} changed while applying the state.")
+        bindings = await self._move_controls(values, may_rebind=may_rebind)
         if self._owners:
             snapshot = await self.host.snapshot(
                 self.notebook, kinds=("document", "runtime", "cell", "variable", "execution")
@@ -376,6 +356,59 @@ class StateDriver:
                         "conflict", f"Ordinary input {name!r} differs from its requested value."
                     )
         return bindings
+
+    async def _move_controls(self, values: JsonObject, *, may_rebind: bool) -> dict[str, Control]:
+        previous = self._bindings
+        for attempt in range(len(self._controls) + 1):
+            bindings, held = await self._control_values()
+            # An owner rerun can reuse the frontend object ID. Its retained
+            # value can then describe the prior instance while the new Python
+            # control holds its constructor value.
+            rebound = {
+                name
+                for name, binding in bindings.items()
+                if (binding.variable_id, binding.object_id, binding.revision.execution_id)
+                != (
+                    previous[name].variable_id,
+                    previous[name].object_id,
+                    previous[name].revision.execution_id,
+                )
+            }
+            if rebound and not may_rebind:
+                raise HostError("conflict", "A control was replaced between recorded states.")
+            reapply = frozenset(
+                name
+                for name in rebound
+                if canonical_bytes(values[name]) != canonical_bytes(bindings[name].initial)
+            )
+            changed = {
+                name: values[name]
+                for name in self._controls
+                if name in reapply or canonical_bytes(values[name]) != canonical_bytes(held[name])
+            }
+            if not changed:
+                self._bindings = bindings
+                return bindings
+            if (attempt and not changed.keys() <= rebound) or attempt == len(self._controls):
+                break
+            self._touched = True
+            expected = {name: (bindings[name], held[name]) for name in changed}
+            # A transport failure can leave a submitted write pending. Restore a
+            # control only after the host has identified the revision we wrote.
+            self._writes.update(dict.fromkeys(changed))
+            state, confirmed = await self.host.widgets._apply(
+                self.notebook,
+                changed,
+                key=self.host.new_key(),
+                expected=expected,
+                runtime_id=self.runtime_id,
+                reapply=reapply,
+            )
+            for name, control in confirmed.items():
+                self._writes[name] = (control, state.values.get(control.object_id, control.initial))
+            previous = bindings | confirmed
+            may_rebind = True
+        raise HostError("conflict", "The requested controls did not settle at one input vector.")
 
     async def restore(self) -> None:
         if self._owners:

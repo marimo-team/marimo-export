@@ -8,7 +8,7 @@ import warnings
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from threading import Lock
 from typing import Literal
 
@@ -112,6 +112,21 @@ def _catalog(
     ) else None
 
 
+def _catalog_path(frames: tuple[HostEvent, ...], notebook_id: str) -> Path | None:
+    roots = {
+        f.data["project"]["id"]: f.data["project"].get("root")
+        for f in frames
+        if f.kind == "project"
+    }
+    for frame in frames:
+        if frame.kind == "notebook" and frame.data["notebook"].get("id") == notebook_id:
+            book = frame.data["notebook"]
+            root, path = roots.get(book.get("project_id")), book.get("path")
+            if isinstance(root, str) and Path(root).is_absolute() and isinstance(path, str):
+                return Path(root) / path
+    return None
+
+
 async def record(
     host: HostClient,
     notebook_id: str,
@@ -164,7 +179,15 @@ async def record(
         operations.add("studio.widget.read")
     await host.require(notebook_id, operations)
     frames = await host.snapshot(kinds=("host", "project", "notebook"))
-    with _claim(host, notebook_id), stage(destination, replace=replace) as delivery:
+    sources = [_catalog_path(frames, notebook_id)]
+    if host.owns(notebook_id):
+        sources.append(host._source)
+    with (
+        _claim(host, notebook_id),
+        stage(
+            destination, replace=replace, sources=(path for path in sources if path is not None)
+        ) as delivery,
+    ):
         writer = RecordingWriter(delivery.path, limits)
         entries = []
         async with drive_states(host, notebook_id, states, ordinary=ordinary) as driver:

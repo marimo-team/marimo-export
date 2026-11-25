@@ -181,6 +181,7 @@ class HostClient:
         self._values = ValueReader(self)
         self.widgets = WidgetChannel(self)
         self._owned_notebook: str | None = None
+        self._source: Path | None = None
         self._closed = False
         self._close_done = anyio.Event()
 

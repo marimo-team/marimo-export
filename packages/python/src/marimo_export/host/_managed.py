@@ -28,7 +28,7 @@ from ._copy import copy_notebook
 from ._discovery import HostRecord, _directory, _read, _Record, owned_records
 
 if TYPE_CHECKING:
-    from marimo_export._remote.windows_job import WindowsJob
+    from marimo_export.host._windows_job import WindowsJob
 
     from ._client import HostClient
 
@@ -247,7 +247,7 @@ async def open_host(
             record = None
             try:
                 if os.name == "nt":
-                    from marimo_export._remote.windows_job import WindowsJob
+                    from marimo_export.host._windows_job import WindowsJob
 
                     job = WindowsJob.create_for_process(process.pid)
                 assert process.stdin is not None
@@ -284,6 +284,7 @@ async def open_host(
                             notebook_id = await client.resolve(copied)
                         await client.require(notebook_id, required_operations)
                         client._owned_notebook = notebook_id
+                        client._source = source
                     yield client, notebook_id
                 finally:
                     with _cleanup("host HTTP client"):

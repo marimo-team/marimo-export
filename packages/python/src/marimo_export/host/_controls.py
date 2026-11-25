@@ -365,10 +365,11 @@ class WidgetChannel:
         key: str,
         expected: Mapping[str, tuple[Control, JsonValue]] | None = None,
         runtime_id: str | None = None,
+        reapply: frozenset[str] = frozenset(),
     ) -> tuple[WidgetState, dict[str, Control]]:
         async with self._updates.setdefault(notebook_id, anyio.Lock()):
             return await self._set_values(
-                notebook_id, json_object(values), key, expected, runtime_id
+                notebook_id, json_object(values), key, expected, runtime_id, reapply
             )
 
     async def _set_values(
@@ -378,6 +379,7 @@ class WidgetChannel:
         key: str,
         expected: Mapping[str, tuple[Control, JsonValue]] | None,
         runtime_id: str | None,
+        reapply: frozenset[str],
     ) -> tuple[WidgetState, dict[str, Control]]:
         if not requested:
             return await self.read(notebook_id), {}
@@ -408,10 +410,14 @@ class WidgetChannel:
             if not control.accepts(value):
                 raise HostError("invalid-control", f"{control.name!r} rejects this frontend value.")
             wire[control.object_id] = value
-        if expected is not None and all(
-            canonical_bytes(before.values.get(control.object_id, control.initial))
-            == canonical_bytes(requested[control.name])
-            for control in controls
+        if (
+            not reapply
+            and expected is not None
+            and all(
+                canonical_bytes(before.values.get(control.object_id, control.initial))
+                == canonical_bytes(requested[control.name])
+                for control in controls
+            )
         ):
             return before, {control.name: control for control in controls}
         runtime = await self._send(
@@ -448,6 +454,10 @@ class WidgetChannel:
                 previous.object_id,
             ):
                 raise HostError("conflict", f"{name!r} was replaced during the widget update.")
+            if name in reapply and control.revision == previous.revision:
+                raise HostError(
+                    "conflict", f"The recreated control {name!r} did not confirm its write."
+                )
             actual = after.values.get(control.object_id, control.initial)
             if canonical_bytes(actual) != canonical_bytes(value):
                 raise HostError(

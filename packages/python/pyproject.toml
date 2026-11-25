@@ -5,7 +5,7 @@ build-backend = "agent_plugins.build.uv_build"
 [project]
 name = "marimo-export"
 version = "0.2.2"
-description = "Prepare and read verified exports of selected marimo notebook outputs."
+description = "Record notebook states over the marimo host protocol and read their verified results."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
@@ -15,7 +15,6 @@ dependencies = [
   "agent-plugins>=0.1.0",
   "anyio>=4",
   "httpx>=0.28,<1",
-  "idna>=3.7",
   "msgspec>=0.20",
   "packaging>=22",
   "psutil>=6.0; sys_platform != 'android' and sys_platform != 'emscripten'",
@@ -43,15 +42,6 @@ Issues = "https://github.com/marimo-team/marimo-export/issues"
 
 [project.scripts]
 marimo-export = "marimo_export.cli:main"
-
-[project.entry-points."marimo.kernel.lifespan"]
-marimo-export = "marimo_export._marimo.entrypoints:kernel_lifespan"
-
-[project.entry-points."marimo.agent.capability"]
-marimo-export = "marimo_export.agent"
-
-[project.optional-dependencies]
-producer = ["cryptography>=42"]
 
 [tool.agent-plugins]
 root = "../.."

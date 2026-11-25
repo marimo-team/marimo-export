@@ -12,11 +12,11 @@ _READ_BUFFER_BYTES = 64 * 1024
 
 
 class SecureReadError(OSError):
-    """Base error for a verified export file read."""
+    """Base error for a verified recording file read."""
 
 
 class SecureReadUnavailableError(SecureReadError):
-    """A secure export read failed because its storage is unavailable."""
+    """A secure recording read failed because its storage is unavailable."""
 
 
 class SecureReadLimitError(SecureReadError):
@@ -35,52 +35,6 @@ class SecureFileSizeError(SecureReadError):
         super().__init__(f"file size changed from {expected_size} bytes to {actual_size} bytes")
         self.expected_size = expected_size
         self.actual_size = actual_size
-
-
-def read_export_index(root: Path, *, max_bytes: int) -> bytes:
-    """Read ``index.json`` through verified platform file handles."""
-
-    _validate_max_bytes(max_bytes)
-    return _translate_read_errors(
-        lambda: _read_relative_file(
-            root,
-            ("index.json",),
-            max_bytes=max_bytes,
-            expected_size=None,
-        )
-    )
-
-
-def read_export_asset(
-    root: Path,
-    relative_path: str,
-    *,
-    expected_size: int,
-    max_bytes: int,
-) -> bytes:
-    """Read one cache asset and require its indexed byte size."""
-
-    _validate_max_bytes(max_bytes)
-    _validate_expected_size(expected_size)
-    if expected_size > max_bytes:
-        raise SecureReadLimitError(actual_size=expected_size, limit=max_bytes)
-    if not isinstance(relative_path, str):
-        raise TypeError("relative_path must be a string")
-    components = tuple(relative_path.split("/"))
-    if len(components) != 2 or components[0] != "assets":
-        raise SecureReadError("export asset path is invalid")
-    try:
-        _validate_component(components[1])
-    except ValueError as error:
-        raise SecureReadError("export asset path is invalid") from error
-    return _translate_read_errors(
-        lambda: _read_relative_file(
-            root,
-            components,
-            max_bytes=max_bytes,
-            expected_size=expected_size,
-        )
-    )
 
 
 def read_relative_file(
@@ -340,11 +294,6 @@ def _validate_component(component: str) -> None:
         raise ValueError("path components must be non-empty portable names")
 
 
-def _validate_max_bytes(max_bytes: object) -> None:
-    if not isinstance(max_bytes, int) or isinstance(max_bytes, bool) or max_bytes <= 0:
-        raise TypeError("max_bytes must be a positive integer")
-
-
 def _validate_expected_size(expected_size: object) -> None:
     if not isinstance(expected_size, int) or isinstance(expected_size, bool) or expected_size < 0:
         raise TypeError("expected_size must be a non-negative integer")
@@ -398,7 +347,7 @@ def _translate_read_errors(read: Callable[[], bytes]) -> bytes:
         raise SecureReadUnavailableError("file resources are unavailable") from error
     except OSError as error:
         if error.errno in {errno.ENOENT, errno.ENOTDIR, errno.EISDIR, errno.ELOOP}:
-            raise SecureReadError("export file structure is invalid") from error
+            raise SecureReadError("recording file structure is invalid") from error
         raise SecureReadUnavailableError("file storage is unavailable") from error
 
 
@@ -407,7 +356,5 @@ __all__ = [
     "SecureReadError",
     "SecureReadLimitError",
     "SecureReadUnavailableError",
-    "read_export_asset",
-    "read_export_index",
     "read_relative_file",
 ]

@@ -41,85 +41,14 @@ class MarimoExportError(Exception):
             error["details"] = details
         return error
 
-    def _merge_details(self, details: Mapping[str, object]) -> None:
-        merged = self.details
-        merged.update(json_object(details, "error.details"))
-        self._details_bytes = canonical_bytes(merged)
-
 
 class SpecError(MarimoExportError):
-    """The export specification is invalid."""
+    """The recording plan or state space is invalid."""
 
     code = "spec_invalid"
 
 
-class TransportError(MarimoExportError):
-    """A server request, stream, or bridge response failed."""
+class DeliveryError(MarimoExportError):
+    """The recording directory could not be staged or published."""
 
-    code = "transport_failed"
-
-
-class CaptureLimitError(TransportError):
-    """A capture transfer exceeds its caller's declared resource limits."""
-
-    code = "capture_limit_exceeded"
-
-
-class SessionError(MarimoExportError):
-    """A running marimo session could not be selected or used."""
-
-    code = "session_error"
-
-
-class NotebookExportError(MarimoExportError):
-    """A notebook export is missing, malformed, or cannot be read."""
-
-    code = "export_invalid"
-
-
-class ExportUnavailableError(MarimoExportError):
-    """A valid export cannot currently be read from its storage."""
-
-    code = "export_unavailable"
-
-
-class IntegrityError(NotebookExportError):
-    """An export asset failed integrity or envelope validation."""
-
-    code = "integrity_failed"
-
-
-class CompatibilityError(MarimoExportError):
-    """The installed marimo runtime lacks a required capability."""
-
-    code = "marimo_incompatible"
-
-
-class ExecutionError(MarimoExportError):
-    """A notebook baseline or state could not execute."""
-
-    code = "state_execution_failed"
-
-
-class OutputError(ExecutionError):
-    """An export output could not execute."""
-
-    code = "output_execution_failed"
-
-
-class CodecError(MarimoExportError):
-    """A native cache return cannot enter the export format."""
-
-    code = "codec_invalid"
-
-
-class StateUnavailableError(NotebookExportError):
-    """An export has no state for the requested complete input vector."""
-
-    code = "state_unavailable"
-
-
-class OutputUnavailableError(NotebookExportError):
-    """An optional export output has no value in the selected state."""
-
-    code = "output_unavailable"
+    code = "delivery_failed"
