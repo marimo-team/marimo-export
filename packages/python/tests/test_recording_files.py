@@ -5,7 +5,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from marimo_export.host import HostClient, open_host
+from marimo_export.host import HostClient, HostError, open_host
 from marimo_export.recorder import record
 
 
@@ -33,6 +33,23 @@ async def test_view_resource_uses_scoped_site_transport() -> None:
         ):
             with pytest.raises(ValueError):
                 await host.read_file("notebook", path)
+
+
+@pytest.mark.asyncio
+async def test_virtual_file_length_mismatch_is_distinct_from_byte_limit() -> None:
+    def serve(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"five!")
+
+    async with HostClient(
+        "http://localhost/api/marimo/v1", "host-secret", transport=httpx.MockTransport(serve)
+    ) as host:
+        with pytest.raises(HostError) as mismatch:
+            await host.read_file(None, "@file/4-file.txt", max_bytes=10)
+        with pytest.raises(HostError) as too_large:
+            await host.read_file(None, "@file/4-file.txt", max_bytes=3)
+
+    assert mismatch.value.code == "invalid-response"
+    assert too_large.value.code == "too-large"
 
 
 @pytest.mark.application

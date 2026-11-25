@@ -811,7 +811,14 @@ class HostClient:
                             f"Notebook file {path!r} returned HTTP {reply.status_code}.",
                             status=reply.status_code,
                         )
-                    data = await _bytes(reply, max_bytes if expected is None else expected)
+                    try:
+                        data = await _bytes(reply, max_bytes if expected is None else expected)
+                    except HostError as error:
+                        if expected is None or error.code != "too-large":
+                            raise
+                        raise HostError(
+                            "invalid-response", "A virtual file changed byte length."
+                        ) from error
                     if expected is not None and len(data) != expected:
                         raise HostError("invalid-response", "A virtual file changed byte length.")
                     mime = reply.headers.get("Content-Type") or "application/octet-stream"
