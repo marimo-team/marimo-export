@@ -53,6 +53,33 @@ raises `ValueError`. Pass the executable as
 environment. Notebook code retains the host process's access to the
 filesystem and network.
 
+### Launch options
+
+Use `copy=False` to open the authored notebook for interactive editing.
+Changes made by the editor then reach the source file. Recording ordinary
+input overrides requires the default private copy. For concurrent readers
+on storage that requires full file copies, set a byte budget per host.
+
+```python
+async with open_host("report.py", copy_limit=128 * 1024**2) as (host, notebook):
+    await host.start(notebook)
+```
+
+`copy_limit` counts regular file bytes written by the copy. Files cloned
+through the filesystem's copy-on-write facility consume zero budget.
+Exceeding the budget raises `CopyLimitError` before the host starts. Its
+`size` gives the bytes required through the file where copying stopped,
+and `limit` gives the configured budget.
+
+`arguments` supplies additional `marimo edit` arguments, such as
+`("--sandbox",)` to use marimo's [sandbox](https://docs.marimo.io/guides/package_management/environments/).
+The launcher supplies the loopback address, port and access token.
+`environment` supplies the complete child environment. Its `PATH`
+selects the command executable, and its state directory supplies the host's
+discovery record. Pass `key_factory` to identify the yielded client's
+requests and attachments. Startup failures include a bounded tail of the
+child's stdout and stderr, with credentials redacted.
+
 ### Cell caching
 
 `open_host()` leaves automatic cell caching to the notebook and marimo

@@ -26,13 +26,25 @@ def _revision(info: os.stat_result) -> tuple[int, int, int, int, int]:
     return info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns
 
 
-def _copy_file(source: Path, target: Path) -> None:
+class CopyLimitError(ValueError):
+    """The physical copies required for a notebook exceed the configured byte limit."""
+
+    def __init__(self, path: Path, *, size: int, limit: int) -> None:
+        self.path = path
+        self.size = size
+        self.limit = limit
+        super().__init__(
+            f"Copying {path} requires at least {size} bytes. The copy limit is {limit}."
+        )
+
+
+def _clone(source: Path, target: Path) -> bool:
     if sys.platform == "darwin":
         clonefile = _clonefile()
         if clonefile is not None:
             # CLONE_NOFOLLOW | CLONE_NOOWNERCOPY
             if clonefile(os.fsencode(source), os.fsencode(target), 3) == 0:
-                return
+                return True
             code = ctypes.get_errno()
             if code not in _NO_CLONE:
                 raise OSError(code, os.strerror(code), str(source))
@@ -45,10 +57,11 @@ def _copy_file(source: Path, target: Path) -> None:
             except OSError as error:
                 if error.errno not in _NO_CLONE:
                     raise
-                shutil.copyfileobj(reader, writer)
-        shutil.copystat(source, target)
-        return
-    shutil.copy2(source, target, follow_symlinks=False)
+            else:
+                shutil.copystat(source, target)
+                return True
+        target.unlink()
+    return False
 
 
 def _directory_link(source: Path, target: Path) -> None:
@@ -65,12 +78,33 @@ def _real_directory(path: Path) -> None:
         raise ValueError(f"Shared marimo cache must reside in a regular directory: {path}")
 
 
-def copy_notebook(notebook: Path, target: Path) -> Path:
+def copy_notebook(notebook: Path, target: Path, copy_limit: int | None = None) -> Path:
     """Copy the notebook folder and rebase links to files within the copy."""
 
     source = notebook.parent
     target.mkdir()
     links: list[tuple[Path, Path, bool]] = []
+
+    copied_bytes = 0
+
+    def copy_file(path: Path, output: Path) -> None:
+        nonlocal copied_bytes
+        if _clone(path, output):
+            return
+        with path.open("rb") as reader:
+            size = os.fstat(reader.fileno()).st_size
+            if copy_limit is not None and copied_bytes + size > copy_limit:
+                raise CopyLimitError(source, size=copied_bytes + size, limit=copy_limit)
+            with output.open("xb") as writer:
+                remaining = size
+                while remaining:
+                    block = reader.read(min(remaining, 1024 * 1024))
+                    if not block:
+                        raise OSError(f"Notebook file changed while copying: {path}")
+                    writer.write(block)
+                    remaining -= len(block)
+        shutil.copystat(path, output, follow_symlinks=False)
+        copied_bytes += size
 
     def visit(directory: Path, destination: Path) -> None:
         original = directory.lstat()
@@ -94,7 +128,7 @@ def copy_notebook(notebook: Path, target: Path) -> Path:
                 output.mkdir()
                 visit(path, output)
             elif stat.S_ISREG(info.st_mode):
-                _copy_file(path, output)
+                copy_file(path, output)
                 if not stat.S_ISREG(output.lstat().st_mode) or _revision(info) != _revision(
                     path.lstat()
                 ):
@@ -111,7 +145,7 @@ def copy_notebook(notebook: Path, target: Path) -> Path:
         if os.name == "nt" and is_directory:
             _directory_link(destination, link)
         elif os.name == "nt":
-            shutil.copy2(destination, link)
+            copy_file(destination, link)
         else:
             link.symlink_to(
                 os.path.relpath(destination, link.parent), target_is_directory=is_directory
