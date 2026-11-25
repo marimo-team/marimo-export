@@ -1,0 +1,210 @@
+"""Wire records for notebook recording v1."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+from typing import Annotated, Any, Literal, TypeVar
+
+import msgspec
+
+from marimo_export._json import decode_json
+from marimo_export.wire import canonical_json_bytes
+
+MAX_MANIFEST_BYTES = 16 * 1024 * 1024
+MAX_MEMBER_BYTES = 64 * 1024 * 1024
+MAX_CLOSURE_BYTES = 512 * 1024 * 1024
+
+_Name = Annotated[str, msgspec.Meta(min_length=1)]
+_Size = Annotated[int, msgspec.Meta(ge=0, le=MAX_MEMBER_BYTES)]
+_Integer = Annotated[int, msgspec.Meta(ge=0, le=2**53 - 1)]
+_TOKEN = r"[a-z0-9][a-z0-9!#$&^_.+-]{0,126}"
+_MIME = re.compile(f"{_TOKEN}/{_TOKEN}")
+_NAMESPACE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+")
+_DIGEST = re.compile(r"[a-f0-9]{64}")
+_BAD_FILE_CHAR = re.compile(r"[\x00-\x1f\x7f:#?%\\]")
+
+
+class RecordingError(ValueError):
+    """A recording document, referenced file, or input vector is invalid."""
+
+
+class _Record(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    pass
+
+
+class BlobRef(_Record, frozen=True):
+    sha256: str
+    size: _Size
+
+    def __post_init__(self) -> None:
+        if _DIGEST.fullmatch(self.sha256) is None:
+            raise RecordingError("Expected a lowercase SHA-256 digest.")
+
+
+class Media(BlobRef, frozen=True):
+    mimetype: str
+    width: _Integer | None = None
+    height: _Integer | None = None
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if _MIME.fullmatch(self.mimetype) is None:
+            raise RecordingError("Expected a concrete lowercase media type.")
+
+
+class Event(_Record, frozen=True):
+    kind: _Name
+    data: dict[str, Any]
+    id: str | None
+
+
+class Provenance(_Record, frozen=True):
+    notebook_id: _Name
+    source: str | None
+    document_etag: str | None
+
+
+class Extension(_Record, frozen=True):
+    data: Any
+    media: dict[_Name, Media]
+
+
+class Revision(_Record, frozen=True):
+    execution_id: _Name
+    update: _Integer
+
+
+class RecordedRead(_Record, frozen=True):
+    variable: _Name
+    variable_id: _Name
+    pointer: str
+    accept: tuple[str, ...]
+    revision: Revision
+    media: Media
+
+    def __post_init__(self) -> None:
+        if self.pointer and (
+            not self.pointer.startswith("/")
+            or re.search(r"~(?![01])", self.pointer)
+            or self.pointer.count("/") > 64
+            or len(self.pointer.encode("utf-8")) > 4096
+        ):
+            raise RecordingError(
+                "Expected a valid JSON Pointer of at most 64 tokens and 4096 bytes."
+            )
+        if (
+            len(self.accept) > 32
+            or len(set(self.accept)) != len(self.accept)
+            or any(mime != "*/*" and _MIME.fullmatch(mime) is None for mime in self.accept)
+        ):
+            raise RecordingError("Expected up to 32 distinct accepted media types.")
+        if self.accept and "*/*" not in self.accept and self.media.mimetype not in self.accept:
+            raise RecordingError("The recorded media type must satisfy the read's accept list.")
+
+
+class Control(_Record, frozen=True):
+    object_id: _Name
+    domain: dict[str, Any] | None
+
+
+class WidgetState(_Record, frozen=True):
+    runtime_id: _Name
+    values: dict[str, Any]
+    models: tuple[Any, ...]
+
+
+class StateEntry(_Record, frozen=True):
+    names: tuple[_Name, ...]
+    inputs: dict[_Name, Any]
+    state: BlobRef
+
+
+class Manifest(_Record, frozen=True):
+    version: Literal[1]
+    provenance: Provenance
+    catalog: tuple[Event, ...]
+    inputs: dict[_Name, Literal["ordinary", "control"]]
+    states: tuple[StateEntry, ...]
+    default: _Name
+    extensions: dict[str, Extension]
+
+    def __post_init__(self) -> None:
+        _snapshot(self.catalog)
+        _namespaces(self.extensions)
+        names: set[str] = set()
+        vectors: set[bytes] = set()
+        for entry in self.states:
+            if not entry.names:
+                raise RecordingError("Each state needs at least one name.")
+            for name in entry.names:
+                if name in names:
+                    raise RecordingError(f"Duplicate state name {name!r}.")
+                names.add(name)
+            if entry.inputs.keys() != self.inputs.keys():
+                raise RecordingError("Each state must assign every declared input.")
+            vector = canonical_json_bytes(entry.inputs)
+            if vector in vectors:
+                raise RecordingError("State input vectors must be distinct.")
+            vectors.add(vector)
+        if self.default not in names:
+            raise RecordingError("The default must name a recorded state.")
+
+
+class RecordedState(_Record, frozen=True):
+    notebook: tuple[Event, ...]
+    controls: dict[_Name, Control]
+    widgets: WidgetState | None
+    reads: dict[_Name, RecordedRead]
+    files: dict[str, Media]
+    extensions: dict[str, Extension]
+
+    def __post_init__(self) -> None:
+        _snapshot(self.notebook)
+        _namespaces(self.extensions)
+        if len({control.object_id for control in self.controls.values()}) != len(self.controls):
+            raise RecordingError("Control object IDs must be distinct within a state.")
+        for path in self.files:
+            if _BAD_FILE_CHAR.search(path) or any(
+                part in {"", ".", ".."} for part in path.split("/")
+            ):
+                raise RecordingError("Expected a relative logical file path.")
+
+    def media(self) -> Iterator[Media]:
+        """Yield every read, file, and extension media reference in the state."""
+        yield from (read.media for read in self.reads.values())
+        yield from self.files.values()
+        yield from extension_media(self.extensions)
+
+
+def extension_media(extensions: dict[str, Extension]) -> Iterator[Media]:
+    for extension in extensions.values():
+        yield from extension.media.values()
+
+
+def _snapshot(events: tuple[Event, ...]) -> None:
+    if (
+        not events
+        or events[-1].kind != "ready"
+        or any(event.kind in {"reset", "ready"} for event in events[:-1])
+    ):
+        raise RecordingError("A snapshot must end at its first ready event and contain no reset.")
+
+
+def _namespaces(extensions: dict[str, Extension]) -> None:
+    for namespace in extensions:
+        if _NAMESPACE.fullmatch(namespace) is None:
+            raise RecordingError("Expected a dot-qualified extension namespace.")
+
+
+_T = TypeVar("_T", Manifest, RecordedState)
+
+
+def decode_document(data: bytes, model: type[_T], label: str) -> _T:
+    try:
+        # Portable JSON preserves the browser's numeric identity, including
+        # integer-valued decimal and exponent spellings in integer fields.
+        encoded = canonical_json_bytes(decode_json(data, label))
+        return msgspec.json.decode(encoded, type=model)
+    except (ValueError, msgspec.DecodeError) as error:
+        raise RecordingError(f"Invalid {label}: {error}") from error

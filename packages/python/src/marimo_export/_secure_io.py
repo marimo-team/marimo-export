@@ -83,6 +83,27 @@ def read_export_asset(
     )
 
 
+def read_relative_file(
+    root: Path, components: tuple[str, ...], *, max_bytes: int, expected_size: int | None = None
+) -> bytes:
+    """Read a bounded regular file beneath the root through verified directory handles."""
+
+    if not components:
+        raise ValueError("expected a relative file path")
+    for component in components:
+        _validate_component(component)
+    _validate_max_bytes(max_bytes)
+    if expected_size is not None:
+        _validate_expected_size(expected_size)
+        if expected_size > max_bytes:
+            raise SecureReadLimitError(actual_size=expected_size, limit=max_bytes)
+    return _translate_read_errors(
+        lambda: _read_relative_file(
+            root, components, max_bytes=max_bytes, expected_size=expected_size
+        )
+    )
+
+
 def _read_relative_file(
     root: Path,
     components: tuple[str, ...],
@@ -387,4 +408,5 @@ __all__ = [
     "SecureReadUnavailableError",
     "read_export_asset",
     "read_export_index",
+    "read_relative_file",
 ]

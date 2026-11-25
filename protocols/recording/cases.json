@@ -1,0 +1,262 @@
+{
+  "cases": [
+    {
+      "name": "unknown-version",
+      "target": "manifest",
+      "path": ["version"],
+      "value": 2
+    },
+    {
+      "name": "duplicate-alias",
+      "target": "manifest",
+      "path": ["states", 1, "names"],
+      "value": ["weekly"]
+    },
+    {
+      "name": "duplicate-vector",
+      "target": "manifest",
+      "path": ["states", 1, "inputs"],
+      "value": {
+        "days": 7
+      }
+    },
+    {
+      "name": "incomplete-inputs",
+      "target": "manifest",
+      "path": ["states", 0, "inputs"],
+      "value": {}
+    },
+    {
+      "name": "unknown-default",
+      "target": "manifest",
+      "path": ["default"],
+      "value": "monthly"
+    },
+    {
+      "name": "invalid-extension-namespace",
+      "target": "state",
+      "path": ["extensions"],
+      "value": {
+        "renders": {
+          "data": {},
+          "media": {}
+        }
+      }
+    },
+    {
+      "name": "missing-ready",
+      "target": "state",
+      "path": ["notebook"],
+      "value": [
+        {
+          "kind": "output",
+          "id": null,
+          "data": {
+            "output": {
+              "id": "total",
+              "execution_id": "execution",
+              "media": {
+                "mimetype": "text/plain",
+                "data": "42"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "duplicate-ready",
+      "target": "state",
+      "path": ["notebook"],
+      "value": [
+        {
+          "kind": "ready",
+          "data": {},
+          "id": "first"
+        },
+        {
+          "kind": "ready",
+          "data": {},
+          "id": "again"
+        }
+      ]
+    },
+    {
+      "name": "unsafe-logical-file",
+      "target": "state",
+      "path": ["files"],
+      "value": {
+        "../trend.svg": {
+          "sha256": "ad4d0026c5c322850f2f5d57b868d2d4e248ec0c14c414392b58335d48d899d7",
+          "size": 146,
+          "mimetype": "image/svg+xml",
+          "width": 80,
+          "height": 24
+        }
+      }
+    },
+    {
+      "name": "invalid-media-type",
+      "target": "state",
+      "path": ["reads", "total", "media", "mimetype"],
+      "value": "image"
+    },
+    {
+      "name": "invalid-pointer",
+      "target": "state",
+      "path": ["reads", "total", "pointer"],
+      "value": "/~3"
+    },
+    {
+      "name": "unknown-state-field",
+      "target": "state",
+      "path": ["unknown"],
+      "value": true
+    },
+    {
+      "name": "invalid-digest",
+      "target": "manifest",
+      "path": ["states", 0, "state", "sha256"],
+      "value": "abc"
+    },
+    {
+      "name": "control-name-mismatch",
+      "target": "state",
+      "path": ["controls"],
+      "value": {}
+    },
+    {
+      "name": "negative-asset-size",
+      "target": "state",
+      "path": ["reads", "total", "media", "size"],
+      "value": -1
+    },
+    {
+      "name": "negative-revision",
+      "target": "state",
+      "path": ["reads", "total", "revision", "update"],
+      "value": -1
+    },
+    {
+      "name": "unsafe-integer",
+      "target": "manifest",
+      "path": ["states", 0, "inputs", "days"],
+      "value": 9007199254740992
+    },
+    {
+      "name": "snapshot-reset",
+      "target": "state",
+      "path": ["notebook"],
+      "value": [
+        {
+          "kind": "reset",
+          "data": {},
+          "id": "invalidated"
+        },
+        {
+          "kind": "ready",
+          "data": {},
+          "id": "snapshot-end"
+        }
+      ]
+    },
+    {
+      "name": "duplicate-media-preference",
+      "target": "state",
+      "path": ["reads", "total", "accept"],
+      "value": ["application/json", "application/json"]
+    },
+    {
+      "name": "wildcard-return-type",
+      "target": "state",
+      "path": ["reads", "total", "media", "mimetype"],
+      "value": "*/*"
+    },
+    {
+      "name": "escaped-logical-file",
+      "target": "state",
+      "path": ["files"],
+      "value": {
+        "public/%2e%2e/chart.svg": {
+          "height": 24,
+          "mimetype": "image/svg+xml",
+          "sha256": "ad4d0026c5c322850f2f5d57b868d2d4e248ec0c14c414392b58335d48d899d7",
+          "size": 146,
+          "width": 80
+        }
+      }
+    },
+    {
+      "name": "widget-value-disagrees-with-state",
+      "target": "state",
+      "path": ["widgets", "values", "c1-0"],
+      "value": 14
+    },
+    {
+      "name": "returned-media-outside-accept",
+      "target": "state",
+      "path": ["reads", "total", "accept"],
+      "value": ["text/plain"]
+    }
+  ],
+  "valid": [
+    {
+      "name": "book-page-using-cell-output",
+      "target": "state",
+      "path": ["reads"],
+      "value": {}
+    },
+    {
+      "name": "application-metadata",
+      "target": "manifest",
+      "path": ["extensions"],
+      "value": {
+        "org.example.book": {
+          "data": {
+            "chapter": 2
+          },
+          "media": {}
+        }
+      }
+    },
+    {
+      "name": "opaque-future-host-event",
+      "target": "state",
+      "path": ["notebook"],
+      "value": [
+        {
+          "kind": "example.result",
+          "data": {
+            "example.result": {
+              "quality": "measured"
+            }
+          },
+          "id": null
+        },
+        {
+          "kind": "ready",
+          "data": {},
+          "id": "end"
+        }
+      ]
+    },
+    {
+      "name": "empty-source-label",
+      "target": "manifest",
+      "path": ["provenance", "source"],
+      "value": ""
+    },
+    {
+      "name": "implicit-control-value",
+      "target": "state",
+      "path": ["widgets", "values"],
+      "value": {}
+    },
+    {
+      "name": "native-media-accepted",
+      "target": "state",
+      "path": ["reads", "total", "accept"],
+      "value": ["text/plain", "*/*"]
+    }
+  ]
+}
