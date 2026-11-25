@@ -76,17 +76,6 @@ def test_private_notebook_shares_computation_cache_and_owns_other_files(tmp_path
     assert (source / "__marimo__" / "cache" / "entry").read_bytes() == b"shared"
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX symlinks")
-def test_private_notebook_refuses_link_outside_source(tmp_path: Path) -> None:
-    source = tmp_path / "notebooks"
-    source.mkdir()
-    notebook = source / "report.py"
-    notebook.touch()
-    (source / "parent").symlink_to(source.parent, target_is_directory=True)
-    with pytest.raises(ValueError, match="outside the copy"):
-        copy_notebook(notebook, tmp_path / "copy")
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("authored", "override", "expected"),

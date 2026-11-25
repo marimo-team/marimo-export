@@ -46,30 +46,44 @@ The quickstart's slider starts at 7, so the program prints `7`.
 `open_host` copies the notebook folder to a private temporary directory,
 links `__marimo__/cache` to the source folder's cache, and starts a marimo editor. Reads and edits address the
 copy. The context closes the client, reaps the processes it started, and
-removes the temporary directory on exit. Keep the notebook's relative file
-dependencies inside its folder. A symlink that points outside the copy
-raises `ValueError`. Pass the executable as
-`command=("/path/to/venv/bin/marimo",)` to select a particular notebook
-environment. Notebook code retains the host process's access to the
-filesystem and network.
+removes the temporary directory on exit. Use `copy=False` to open the authored notebook for
+interactive editing. Changes made by the editor then reach the source file.
 
-### Launch options
+### Copy policy and preflight
 
-Use `copy=False` to open the authored notebook for interactive editing.
-Changes made by the editor then reach the source file. Recording ordinary
-input overrides requires the default private copy. For concurrent readers
-on storage that requires full file copies, set a byte budget per host.
+A private copy shares the author's computation cache and links Python
+virtual environments (identified by `pyvenv.cfg`) and conda environments
+(identified by `conda-meta/`). A launcher such as `command=("uv", "run", "marimo")`
+can use the project's existing environment. Links to external data retain
+their targets. Writes through those links reach the original files.
 
 ```python
-async with open_host("report.py", copy_limit=128 * 1024**2) as (host, notebook):
+from marimo_export.host import measure_copy, open_host
+
+exclude = (".artifacts", "results/**/*.tmp")
+budget = 128 * 1024**2
+required_bytes = measure_copy("report.py", exclude=exclude, limit=budget)
+
+async with open_host("report.py", exclude=exclude, copy_limit=budget) as (host, notebook):
     await host.start(notebook)
 ```
 
-`copy_limit` counts regular file bytes written by the copy. Files cloned
-through the filesystem's copy-on-write facility consume zero budget.
-Exceeding the budget raises `CopyLimitError` before the host starts. Its
-`size` gives the bytes required through the file where copying stopped,
-and `limit` gives the configured budget.
+`measure_copy(project, *, exclude=(), limit=None)` measures the bytes that
+require a full copy on the host's temporary filesystem. Links and
+copy-on-write clones consume zero budget. A pattern with no slash matches names at any depth. A pattern with a
+slash matches a path relative to the project root. For example,
+`./draft.md` excludes the root draft and `**` matches zero or more
+directory components.
+Excluded directories are skipped with their contents.
+
+Preflight raises `CopyLimitError` as soon as the running total exceeds
+`limit`. Its `path` is the project root, `size` is the bytes required
+through the file that crossed the budget, and `limit` is the budget.
+`open_host` enforces `copy_limit` while copying, including changes since
+preflight. Notebook code retains the host process's filesystem and network
+access.
+
+### Launch options
 
 `arguments` supplies additional `marimo edit` arguments, such as
 `("--sandbox",)` to use marimo's [sandbox](https://docs.marimo.io/guides/package_management/environments/).

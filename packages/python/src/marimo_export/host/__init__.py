@@ -2,7 +2,7 @@
 
 from marimo_export.host._client import HostCapabilities, HostClient, HostError, HostEvent
 from marimo_export.host._controls import Control, WidgetState
-from marimo_export.host._copy import CopyLimitError
+from marimo_export.host._copy import CopyLimitError, measure_copy
 from marimo_export.host._discovery import HostRecord, discover_hosts
 from marimo_export.host._managed import open_host
 from marimo_export.host._values import MediaHandle, Revision, ValueMedia, ValueRead
@@ -23,6 +23,7 @@ __all__ = [
     "WidgetState",
     "build_read_code",
     "discover_hosts",
+    "measure_copy",
     "open_host",
     "read_program_source",
 ]

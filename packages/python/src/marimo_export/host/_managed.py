@@ -176,6 +176,7 @@ async def open_host(
     key_factory: Callable[[], str] | None = None,
     copy: bool = True,
     copy_limit: int | None = None,
+    exclude: Collection[str] = (),
     startup_timeout: float = 60.0,
     timeout: float = 30.0,
     cache_cells: bool | None = None,
@@ -204,6 +205,8 @@ async def open_host(
         raise TypeError("copy must be a boolean.")
     if copy_limit is not None and (type(copy_limit) is not int or copy_limit < 0 or not copy):
         raise ValueError("copy_limit requires a private copy and a nonnegative byte count.")
+    if exclude and not copy:
+        raise ValueError("exclude requires a private copy.")
     if key_factory is not None and not callable(key_factory):
         raise TypeError("key_factory must be callable.")
     managed_options = {
@@ -237,7 +240,9 @@ async def open_host(
         served = source
         if temporary is not None:
             target = Path(temporary.name).resolve() / (source.parent.name or "notebook")
-            served = await anyio.to_thread.run_sync(copy_notebook, source, target, copy_limit)
+            served = await anyio.to_thread.run_sync(
+                copy_notebook, source, target, copy_limit, exclude
+            )
         records = served.parent / _directory(child_env)
         token = secrets.token_urlsafe(32)
         cache_options = (
