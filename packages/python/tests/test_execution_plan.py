@@ -14,12 +14,12 @@ from marimo_export._execution import (
     Definition,
     PlannedOutput,
     create_execution_plan,
-    ordinary_cell_code,
     output_cell_code,
     snapshot_token_name,
 )
 from marimo_export._execution.plan import exporter_token_name
 from marimo_export._json import canonical_bytes, sha256_bytes
+from marimo_export._overrides import ordinary_cell_code
 from marimo_export.errors import SpecError
 from marimo_export.exporters import anywidget, importable, media
 

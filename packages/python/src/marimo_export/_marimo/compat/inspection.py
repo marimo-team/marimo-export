@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import hashlib
 import unicodedata
 from collections.abc import Callable, Mapping
@@ -20,6 +19,7 @@ from marimo_export._json import (
 )
 from marimo_export._marimo.capabilities import MarimoCapabilities, NotebookCell
 from marimo_export._notebook import cells_document_sha256
+from marimo_export._overrides import final_expression_bindings
 from marimo_export.errors import CompatibilityError, ExecutionError
 from marimo_export.index import (
     ControlDomain,
@@ -335,7 +335,7 @@ def _inspect_definitions(
         cell = graph.cells[owner]
         final_bindings = final_bindings_by_owner.get(owner)
         if final_bindings is None:
-            final_bindings = _final_expression_bindings(cell.code)
+            final_bindings = final_expression_bindings(cell.code)
             final_bindings_by_owner[owner] = final_bindings
         value = globals_[name]
         portable_input = True
@@ -409,34 +409,6 @@ def _inspect_ui_definitions(
             ),
         )
     return definitions
-
-
-def _final_expression_bindings(code: str) -> frozenset[str]:
-    try:
-        module = ast.parse(code)
-    except SyntaxError as error:
-        raise ExecutionError(
-            "an authored cell could not be inspected for state overrides",
-            code="notebook_invalid",
-        ) from error
-    if not module.body or not isinstance(module.body[-1], ast.Expr):
-        return frozenset()
-    visitor = _NamedExpressionBindings()
-    visitor.visit(module.body[-1].value)
-    return frozenset(visitor.names)
-
-
-class _NamedExpressionBindings(ast.NodeVisitor):
-    def __init__(self) -> None:
-        self.names: set[str] = set()
-
-    def visit_NamedExpr(self, node: ast.NamedExpr) -> None:
-        if isinstance(node.target, ast.Name):
-            self.names.add(node.target.id)
-        self.visit(node.value)
-
-    def visit_Lambda(self, node: ast.Lambda) -> None:
-        del node
 
 
 def _cell_ui_dependencies(

@@ -15,12 +15,12 @@ from marimo_export._diagnostics import record_cleanup_failure
 from marimo_export._execution.plan import (
     ExecutionPlan,
     NormalizedState,
-    ordinary_cell_code,
     output_cell_code,
     snapshot_token_code,
 )
 from marimo_export._json import JsonObject, JsonValue
 from marimo_export._marimo.capabilities import PreparedExporter, UnavailableOutputError
+from marimo_export._overrides import ordinary_cell_code
 from marimo_export.errors import ExecutionError, MarimoExportError, OutputError
 from marimo_export.spec import CellSource, RenderedOutputSource
 from marimo_export.values import (

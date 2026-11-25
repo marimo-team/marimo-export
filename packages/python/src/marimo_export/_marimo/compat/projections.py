@@ -355,10 +355,10 @@ def materialize_complete_cell(
             code="output_execution_failed",
             details={"cell_id": cell_id, "status": status or "unknown"},
         )
-    from marimo_export._execution.plan import _ends_with_semicolon
+    from marimo_export._overrides import ends_with_semicolon
 
     terminal_output = (
-        None if cell is not None and _ends_with_semicolon(cell.code) else notification.output
+        None if cell is not None and ends_with_semicolon(cell.code) else notification.output
     )
     console = notification.console
     if not isinstance(console, list):
