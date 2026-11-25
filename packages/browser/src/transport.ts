@@ -1,8 +1,3 @@
-import { isAbortError } from "./abort.js";
-import { isNotebookExportError, NotebookExportError } from "./types.js";
-
-const MAX_DIAGNOSTIC_PATH = 256;
-
 export function normalizeBase(base: string | URL): URL {
   let url: URL;
   if (base instanceof URL) {
@@ -13,7 +8,7 @@ export function normalizeBase(base: string | URL): URL {
       try {
         url = new URL(base);
       } catch (error) {
-        throw new TypeError("A string export base must be absolute outside a document.", {
+        throw new TypeError("A string recording base must be absolute outside a document.", {
           cause: error,
         });
       }
@@ -22,23 +17,19 @@ export function normalizeBase(base: string | URL): URL {
     }
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new TypeError("Export base URL must use HTTP or HTTPS.");
+    throw new TypeError("Recording base URL must use HTTP or HTTPS.");
   }
   if (url.username !== "" || url.password !== "") {
-    throw new TypeError("Export base URL must not contain user information.");
+    throw new TypeError("Recording base URL must not contain user information.");
   }
-  if (url.hash !== "") throw new TypeError("Export base URL must not contain a fragment.");
+  if (url.hash !== "") throw new TypeError("Recording base URL must not contain a fragment.");
   if (!url.pathname.endsWith("/")) url.pathname += "/";
   return url;
 }
 
-export function resolveExportUrl(base: URL | string, path: string): URL {
-  if (path.length === 0 || path.includes("?") || path.includes("#")) {
-    throw new TypeError("Export object path must be a non-empty path without a query or fragment.");
-  }
-  const normalized = base instanceof URL ? base : new URL(base);
-  const url = new URL(path, normalized);
-  url.search = normalized.search;
+export function memberUrl(directory: URL, path: string): URL {
+  const url = new URL(path, directory);
+  url.search = directory.search;
   return url;
 }
 
@@ -47,71 +38,35 @@ export async function fetchBytes(
   url: URL,
   path: string,
   options: {
-    readonly cache?: RequestCache;
     readonly maxBytes: number;
     readonly signal?: AbortSignal;
     readonly expectedBytes?: number;
   },
 ): Promise<Uint8Array> {
   throwIfAborted(options.signal);
-  let response: Response;
-  try {
-    const request: RequestInit = {};
-    if (options.cache !== undefined) request.cache = options.cache;
-    if (options.signal !== undefined) request.signal = options.signal;
-    response = await fetcher(url, request);
-  } catch (error) {
-    throwReadError(error, options.signal, path);
-  }
+  const response = await fetcher(url, options.signal ? { signal: options.signal } : {});
   if (!response.ok) {
-    cancelBody(response, new Error("Unsuccessful response"));
-    throw new NotebookExportError("read_failed", `Export file ${quotePath(path)} was not found.`, {
-      details: { path: boundedPath(path), status: response.status },
-    });
+    cancelBody(response);
+    throw new Error(`Could not read recording file ${path} (HTTP ${response.status}).`);
   }
-
   const declared = decodedContentLength(response);
-  if (declared !== undefined) {
-    if (declared > options.maxBytes) {
-      cancelBody(response, new Error("Response exceeds byte limit"));
-      throw limitError(path, options.maxBytes, declared);
-    }
-    if (options.expectedBytes !== undefined && declared !== options.expectedBytes) {
-      cancelBody(response, new Error("Response size differs from descriptor"));
-      throw new NotebookExportError(
-        "integrity_failed",
-        `Export file ${quotePath(path)} has an unexpected declared size.`,
-        {
-          details: {
-            path: boundedPath(path),
-            expectedSize: options.expectedBytes,
-            observedSize: declared,
-          },
-        },
-      );
-    }
+  if (declared !== undefined && declared > options.maxBytes) {
+    cancelBody(response);
+    throw new RangeError(`Recording file ${path} exceeds its byte limit.`);
   }
-
-  try {
-    const bytes = await readBody(response, path, options.maxBytes, options.signal);
-    if (options.expectedBytes !== undefined && bytes.byteLength !== options.expectedBytes) {
-      throw new NotebookExportError(
-        "integrity_failed",
-        `Export file ${quotePath(path)} has an unexpected size.`,
-        {
-          details: {
-            path: boundedPath(path),
-            expectedSize: options.expectedBytes,
-            observedSize: bytes.byteLength,
-          },
-        },
-      );
-    }
-    return bytes;
-  } catch (error) {
-    if (isNotebookExportError(error)) throw error;
-    throwReadError(error, options.signal, path);
+  if (
+    options.expectedBytes !== undefined &&
+    declared !== undefined &&
+    declared !== options.expectedBytes
+  ) {
+    cancelBody(response);
+    throw new Error(`Recording file ${path} has an unexpected declared size.`);
   }
+  const bytes = await readBody(response, path, options.maxBytes, options.signal);
+  if (options.expectedBytes !== undefined && bytes.byteLength !== options.expectedBytes) {
+    throw new Error(`Recording file ${path} has an unexpected size.`);
+  }
+  return bytes;
 }
 
 async function readBody(
@@ -120,13 +75,7 @@ async function readBody(
   maxBytes: number,
   signal: AbortSignal | undefined,
 ): Promise<Uint8Array> {
-  if (response.body === null) {
-    throw new NotebookExportError(
-      "read_failed",
-      `Export file ${quotePath(path)} has no readable response body.`,
-      { details: { path: boundedPath(path) } },
-    );
-  }
+  if (response.body === null) throw new Error(`Recording file ${path} has no response body.`);
   const reader = response.body.getReader();
   let buffer = new Uint8Array(Math.min(64 * 1024, maxBytes));
   let size = 0;
@@ -143,7 +92,7 @@ async function readBody(
       if (next.done) break;
       const chunk = next.value;
       if (chunk.byteLength > maxBytes - size) {
-        throw limitError(path, maxBytes, size + chunk.byteLength);
+        throw new RangeError(`Recording file ${path} exceeds its byte limit.`);
       }
       const required = size + chunk.byteLength;
       if (required > buffer.byteLength) {
@@ -171,7 +120,7 @@ async function readBody(
     if (!deferredRelease) reader.releaseLock();
   }
   throwIfAborted(signal);
-  return buffer.slice(0, size);
+  return size === buffer.length ? buffer : buffer.slice(0, size);
 }
 
 async function waitForRead(
@@ -184,9 +133,7 @@ async function waitForRead(
   let abort: (() => void) | undefined;
   const aborted = new Promise<never>((_resolve, reject) => {
     abort = () => {
-      const error = new NotebookExportError("abort", "Export operation was aborted.", {
-        cause: signal.reason,
-      });
+      const error = new DOMException("Reading the recording was aborted.", "AbortError");
       void reader.cancel(signal.reason).catch(() => undefined);
       reject(error);
     };
@@ -208,46 +155,10 @@ function decodedContentLength(response: Response): number | undefined {
   return Number.isSafeInteger(value) ? value : undefined;
 }
 
-function limitError(path: string, maxBytes: number, observed: number): NotebookExportError {
-  return new NotebookExportError(
-    "read_limit_exceeded",
-    `Export file ${quotePath(path)} exceeds its byte limit.`,
-    {
-      details: {
-        path: boundedPath(path),
-        maxBytes,
-        observedBytes: observed,
-      },
-    },
-  );
+export function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new DOMException("Reading the recording was aborted.", "AbortError");
 }
 
-export function throwIfAborted(signal: AbortSignal | undefined): void {
-  if (signal?.aborted) {
-    throw new NotebookExportError("abort", "Export operation was aborted.", {
-      cause: signal.reason,
-    });
-  }
-}
-
-function throwReadError(cause: unknown, signal: AbortSignal | undefined, path: string): never {
-  if (signal?.aborted || isAbortError(cause)) {
-    throw new NotebookExportError("abort", "Export operation was aborted.", { cause });
-  }
-  throw new NotebookExportError("read_failed", `Failed to read export object ${quotePath(path)}.`, {
-    cause,
-    details: { path: boundedPath(path) },
-  });
-}
-
-function cancelBody(response: Response, cause: unknown): void {
-  if (response.body !== null) void response.body.cancel(cause).catch(() => undefined);
-}
-
-function boundedPath(path: string): string {
-  return path.length <= MAX_DIAGNOSTIC_PATH ? path : `${path.slice(0, MAX_DIAGNOSTIC_PATH - 3)}...`;
-}
-
-function quotePath(path: string): string {
-  return JSON.stringify(boundedPath(path));
+function cancelBody(response: Response): void {
+  if (response.body !== null) void response.body.cancel().catch(() => undefined);
 }

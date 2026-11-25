@@ -78,29 +78,26 @@ it.each([
 
 it.each([
   "examples/quickstart/report.py",
-  "examples/quickstart/report.export.yaml",
+  "examples/quickstart/report.plan.yaml",
   "pyproject.toml",
 ])("documentation producer inputs select Python and documentation builds: %s", (path) => {
   expect(selected(path)).toEqual(expect.arrayContaining(["python_contracts", "pages"]));
 });
 
-it.each(["anywidget", "arrow", "numpy", "parquet", "vegalite"])(
-  "bundled %s loader source selects packed-consumer validation",
-  (loader) => {
-    expect(selected(`packages/loader-${loader}/src/index.ts`)).toEqual(
+it.each(["src/recording/index.ts", "package.json", "tsconfig.json", "vite.config.ts"])(
+  "browser recording reader changes select packed-consumer validation: %s",
+  (path) => {
+    expect(selected(`packages/browser/${path}`)).toEqual(
       expect.arrayContaining(["frontend_contracts", "distribution"]),
     );
   },
 );
 
-it.each(["package.json", "tsconfig.json", "vite.config.ts"])(
-  "loader build inputs select packed-consumer validation: %s",
-  (input) => {
-    expect(selected(`packages/loader-parquet/${input}`)).toEqual(
-      expect.arrayContaining(["frontend_contracts", "distribution"]),
-    );
-  },
-);
+it("shared recording cases select both readers' tests", () => {
+  expect(selected("protocols/recording/cases.json")).toEqual(
+    expect.arrayContaining(["frontend_contracts", "python_contracts"]),
+  );
+});
 
 it("registry verification selects its retry tests", () => {
   expect(selected("scripts/verify-npm.sh")).toEqual(

@@ -1,6 +1,5 @@
 import { portableJsonObject, type JsonObject } from "@marimo-team/portable-json";
-import { canonicalJson } from "../schema.js";
-import { fetchBytes, normalizeBase, resolveExportUrl, throwIfAborted } from "../transport.js";
+import { fetchBytes, normalizeBase, memberUrl, throwIfAborted } from "../transport.js";
 import { isStringValue } from "../value-types.js";
 import {
   extensionMedia,
@@ -8,6 +7,7 @@ import {
   parseState,
   validateMedia,
   validateStateInputs,
+  valueKey,
 } from "./schema.js";
 import type { BlobRef, Manifest, Media, RecordedState, StateEntry } from "./types.js";
 export type {
@@ -58,7 +58,7 @@ export async function openRecording(
   const totalBytes = budget(options.limits?.totalBytes, 512 * 1024 * 1024);
   const manifestPath = "recording.json";
   const manifest = parseManifest(
-    await fetchBytes(fetcher, resolveExportUrl(directory, manifestPath), manifestPath, {
+    await fetchBytes(fetcher, memberUrl(directory, manifestPath), manifestPath, {
       maxBytes: manifestBytes,
       ...(options.signal && { signal: options.signal }),
     }),
@@ -67,11 +67,11 @@ export async function openRecording(
   const inputs = new Map<string, StateEntry>();
   for (const entry of manifest.states) {
     for (const alias of entry.names) aliases.set(alias, entry);
-    inputs.set(canonicalJson(entry.inputs), entry);
+    inputs.set(valueKey(entry.inputs), entry);
   }
   async function verifiedBytes(path: string, ref: BlobRef, signal?: AbortSignal) {
     if (ref.size > memberBytes) throw new RangeError("Recording member exceeds the byte limit.");
-    const bytes = await fetchBytes(fetcher, resolveExportUrl(directory, path), path, {
+    const bytes = await fetchBytes(fetcher, memberUrl(directory, path), path, {
       maxBytes: ref.size,
       expectedBytes: ref.size,
       ...(signal && { signal }),
@@ -95,7 +95,7 @@ export async function openRecording(
     async state(selection: string | JsonObject = manifest.default, { signal }: ReadOptions = {}) {
       const entry = isStringValue(selection)
         ? aliases.get(selection)
-        : inputs.get(canonicalJson(portableJsonObject(selection)));
+        : inputs.get(valueKey(portableJsonObject(selection)));
       if (!entry) throw new RangeError("The recording has no matching state.");
       const state = await readState(entry.state, signal);
       validateStateInputs(state, entry);

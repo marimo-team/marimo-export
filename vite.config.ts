@@ -6,7 +6,7 @@ const generated = [
   "**/dist/**",
   "**/node_modules/**",
   "packages/python/.pytest_cache/**",
-  "tests/fixtures/export/*.json",
+  "protocols/recording/fixtures/**",
 ];
 
 const ignored = [...generated, ...antiSlopIgnorePatterns];
@@ -56,92 +56,8 @@ export default defineConfig({
         },
       },
       {
-        files: ["packages/browser/src/**/*.ts", "packages/loader-*/src/**/*.ts"],
-        rules: {
-          "no-restricted-imports": [
-            "error",
-            {
-              patterns: ["node:*"],
-            },
-          ],
-        },
-      },
-      {
         files: ["packages/browser/src/**/*.ts"],
-        rules: {
-          "no-restricted-imports": [
-            "error",
-            {
-              patterns: [
-                "node:*",
-                "#loaders/*",
-                "@marimo-export/internal-loader-*",
-                "@marimo-team/marimo-export/loader/*",
-                "@anywidget/types",
-                "@uwdata/flechette",
-                "hyparquet",
-                "lz4js",
-                "vega-embed",
-              ],
-            },
-          ],
-        },
-      },
-      {
-        files: ["packages/browser/src/loader/**/*.ts"],
-        rules: {
-          "no-restricted-imports": [
-            "error",
-            {
-              patterns: [
-                "node:*",
-                "@marimo-export/internal-loader-*",
-                "@marimo-team/marimo-export/loader/*",
-                "@anywidget/types",
-                "@uwdata/flechette",
-                "hyparquet",
-                "lz4js",
-                "vega-embed",
-              ],
-            },
-          ],
-        },
-      },
-      {
-        files: ["packages/browser/src/loader/anywidget.ts"],
-        rules: {
-          "no-restricted-imports": [
-            "error",
-            {
-              paths: [
-                "@marimo-export/internal-loader-arrow",
-                "@marimo-export/internal-loader-numpy",
-                "@marimo-export/internal-loader-parquet",
-                "@marimo-export/internal-loader-vegalite",
-              ],
-              patterns: [
-                "node:*",
-                "@marimo-team/marimo-export/loader/*",
-                "@anywidget/types",
-                "@uwdata/flechette",
-                "hyparquet",
-                "lz4js",
-                "vega-embed",
-              ],
-            },
-          ],
-        },
-      },
-      {
-        files: ["packages/loader-*/src/**/*.ts"],
-        rules: {
-          "no-restricted-imports": [
-            "error",
-            {
-              patterns: ["node:*", "#loaders/*", "@marimo-export/internal-loader-*"],
-            },
-          ],
-        },
+        rules: { "no-restricted-imports": ["error", { patterns: ["node:*"] }] },
       },
     ],
   },

@@ -143,6 +143,55 @@ describe("recording", () => {
     await expect(recording.verify()).rejects.toThrow(/digest/);
   });
 
+  test("cancels an oversized manifest stream while it is being read", async () => {
+    let cancelled = false;
+    const fetch = async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array(17));
+          },
+          cancel() {
+            cancelled = true;
+          },
+        }),
+      );
+    await expect(openRecording(base, { fetch, limits: { manifestBytes: 16 } })).rejects.toThrow(
+      /byte limit/,
+    );
+    expect(cancelled).toBe(true);
+  });
+
+  test("aborting a pending state read closes its response body", async () => {
+    let started!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let cancelled = false;
+    const fetchManifest = fixture();
+    const fetch: typeof globalThis.fetch = async (request, init) => {
+      const url = request instanceof Request ? request.url : String(request);
+      if (url.endsWith("/recording.json")) return fetchManifest(request, init);
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          pull() {
+            started();
+          },
+          cancel() {
+            cancelled = true;
+          },
+        }),
+      );
+    };
+    const recording = await openRecording(base, { fetch });
+    const controller = new AbortController();
+    const reading = recording.state("weekly", { signal: controller.signal });
+    await ready;
+    controller.abort();
+    await expect(reading).rejects.toThrow(/abort/i);
+    expect(cancelled).toBe(true);
+  });
+
   test("rejects an aborted media read before fetching", async () => {
     const requests: string[] = [];
     const recording = await openRecording(base, { fetch: fixture(new Map(), requests) });

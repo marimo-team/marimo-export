@@ -1,5 +1,4 @@
 import { parsePortableJson, type JsonObject, type JsonValue } from "@marimo-team/portable-json";
-import { canonicalJson } from "../schema.js";
 import { isJsonNumber, isJsonString, isRecordValue } from "../value-types.js";
 import type { BlobRef, Event, Manifest, Media, RecordedState, StateEntry } from "./types.js";
 
@@ -24,6 +23,16 @@ function integer(value: JsonValue | undefined, field: string): number {
 
 function isObject(value: JsonValue | undefined): value is JsonObject {
   return isRecordValue(value);
+}
+
+/** Derive an equality key for a value already validated as portable JSON. */
+export function valueKey(value: JsonValue): string {
+  if (Array.isArray(value)) return `[${value.map(valueKey).join(",")}]`;
+  if (!isObject(value)) return JSON.stringify(value);
+  return `{${Object.keys(value)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${valueKey(value[key]!)}`)
+    .join(",")}}`;
 }
 
 function object(value: JsonValue | undefined, field: string): JsonObject {
@@ -142,7 +151,7 @@ function validateManifest(value: JsonValue): asserts value is Manifest {
       inputs.some(([key]) => !Object.hasOwn(row, key))
     )
       invalid("state inputs");
-    const vector = canonicalJson(row);
+    const vector = valueKey(row);
     if (vectors.has(vector)) invalid("duplicate input vector");
     vectors.add(vector);
   }
@@ -268,7 +277,7 @@ export function validateStateInputs(state: RecordedState, entry: StateEntry): vo
   for (const [input, control] of Object.entries(state.controls)) {
     if (
       Object.hasOwn(values, control.object_id) &&
-      canonicalJson(values[control.object_id]!) !== canonicalJson(entry.inputs[input]!)
+      valueKey(values[control.object_id]!) !== valueKey(entry.inputs[input]!)
     ) {
       invalid("widget value for " + input);
     }
