@@ -141,7 +141,7 @@ list must include the returned `media.mimetype` or the wildcard `*/*`.
 A read problem has the same variable binding, pointer, preferences, and
 revision as a successful read. Its `problem` field takes the place of
 `media` and carries a nonempty `type` and `title`, a `status` of 400, 404,
-406, 409, or 413, and an optional string `detail`. A read name may appear
+406, or 409, and an optional string `detail`. A read name may appear
 in one map per state. A variable absent from the state has no read entry.
 
 A media reference is a blob reference with a concrete `mimetype` of the

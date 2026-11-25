@@ -51,7 +51,6 @@ _READ_PROBLEM_STATUS = {
     "not-found": 404,
     "not-acceptable": 406,
     "conflict": 409,
-    "too-large": 413,
 }
 
 

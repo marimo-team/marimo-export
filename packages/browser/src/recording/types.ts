@@ -53,7 +53,7 @@ export type RecordedRead = ReadBinding & { readonly media: Media };
 export type ReadProblem = {
   readonly type: string;
   readonly title: string;
-  readonly status: 400 | 404 | 406 | 409 | 413;
+  readonly status: 400 | 404 | 406 | 409;
   readonly detail?: string;
 };
 

@@ -347,6 +347,7 @@ class HostClient:
                     403: "forbidden",
                     404: "not-found",
                     409: "conflict",
+                    413: "too-large",
                     501: "unsupported-operation",
                 }.get(reply.status_code, "host-error")
                 problem = None

@@ -127,7 +127,7 @@ class RecordedRead(_ReadBinding, frozen=True):
 class ReadProblem(_Record, frozen=True, omit_defaults=True):
     type: _Name
     title: _Name
-    status: Literal[400, 404, 406, 409, 413]
+    status: Literal[400, 404, 406, 409]
     detail: str | msgspec.UnsetType = msgspec.UNSET
 
 

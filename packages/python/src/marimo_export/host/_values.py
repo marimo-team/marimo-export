@@ -366,7 +366,6 @@ class ValueReader:
             presentation = {
                 "not-found": (404, "Not found"),
                 "conflict": (409, "Conflict"),
-                "too-large": (413, "Content too large"),
             }.get(code)
             if presentation is None:
                 raise HostError(code, message)

@@ -85,6 +85,17 @@ def snapshot_host(*, failures: str | None = None) -> HostClient:
                     if failures == "problem"
                     else httpx.Response(404, text="Upstream returned an invalid response.")
                 )
+            elif query.get("pointer") == "/large":
+                response = httpx.Response(
+                    413,
+                    headers={"content-type": "application/problem+json"},
+                    json={
+                        "type": "urn:marimo:problem:too-large",
+                        "title": "Content too large",
+                        "status": 413,
+                        "detail": "The representation exceeds the read limit.",
+                    },
+                )
             elif query.get("accept") == "image/png":
                 response = httpx.Response(
                     409,
@@ -200,6 +211,23 @@ async def test_record_read_problems_requires_a_structured_host_answer(tmp_path: 
                 reads={"pointer": ReadSpec("total", "/missing")},
                 record_read_problems=True,
             )
+    assert not destination.exists()
+
+
+@pytest.mark.asyncio
+async def test_record_read_problems_still_enforces_byte_limits(tmp_path: Path) -> None:
+    destination = tmp_path / "book"
+    async with snapshot_host(failures="problem") as host:
+        with pytest.raises(HostError) as failure:
+            await record(
+                host,
+                "book",
+                destination,
+                reads={"large": ReadSpec("total", "/large")},
+                record_read_problems=True,
+            )
+    assert failure.value.code == "too-large"
+    assert failure.value.status == 413
     assert not destination.exists()
 
 

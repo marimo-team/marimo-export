@@ -253,7 +253,7 @@ function validateState(value: JsonValue, manifest: Manifest): asserts value is R
       const problem = fields(read.problem, "read problem", ["type", "title", "status"], ["detail"]);
       name(problem.type, "read problem type");
       name(problem.title, "read problem title");
-      if (![400, 404, 406, 409, 413].some((status) => status === problem.status))
+      if (![400, 404, 406, 409].some((status) => status === problem.status))
         invalid("read problem status");
       if (problem.detail !== undefined && !isJsonString(problem.detail))
         invalid("read problem detail");

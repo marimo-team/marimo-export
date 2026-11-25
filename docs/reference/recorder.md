@@ -92,7 +92,7 @@ By default, a missing variable or a failed read stops publication.
 With `record_read_problems=True`, each state can keep successful reads
 alongside reported pointer, request, or representation problems in
 `state.read_problems`. A variable with no binding in that state has no
-entry in either map. Authorization, transport, media retrieval, and
+entry in either map. Budget, authorization, transport, media retrieval, and
 snapshot consistency failures still stop publication.
 
 The state includes the settled authored cell executions with their retained
