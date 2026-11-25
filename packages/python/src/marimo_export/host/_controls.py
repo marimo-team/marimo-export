@@ -16,7 +16,7 @@ import msgspec
 from marimo_export._json import JsonObject, JsonValue, canonical_bytes, json_object, json_value
 
 from ._client import HostError, segment
-from ._editor import EditorWidgets
+from ._editor import EditorWidgets, EditorWrite
 
 if TYPE_CHECKING:
     from ._client import HostClient
@@ -280,17 +280,16 @@ class WidgetChannel:
             return json_object(existing.answer)
         if len(self._receipts) >= _RECEIPT_LIMIT:
             raise HostError("busy", "The widget receipt window is full.")
+        write = EditorWrite(request, key)
         receipt = self._receipts[key] = _Receipt(digest, anyio.CancelScope(shield=True))
         try:
             with receipt.scope, anyio.fail_after(self.host.timeout):
-                receipt.answer = await self._editor.send(notebook_id, request, key, runtime_id)
+                receipt.answer = await self._editor.send(notebook_id, write, runtime_id)
             if receipt.answer is None:
                 raise HostError("closed", "The widget channel closed during the write.")
             return json_object(receipt.answer)
         except HostError as error:
             receipt.error = HostError(error.code, str(error), status=error.status)
-            if error.status in {400, 401, 403, 404, 409, 422, 501}:
-                del self._receipts[key]
             raise
         except TimeoutError as error:
             receipt.error = HostError("timeout", "The widget write timed out.")
@@ -300,7 +299,10 @@ class WidgetChannel:
             # never submit a second copy of a write that may have reached Python.
             if receipt.answer is None and receipt.error is None:
                 receipt.error = HostError("uncertain", "The widget write outcome is unknown.")
-            receipt.expires = anyio.current_time() + _RECEIPT_SECONDS
+            if write.submitted:
+                receipt.expires = anyio.current_time() + _RECEIPT_SECONDS
+            else:
+                del self._receipts[key]
             receipt.settled.set()
 
     async def discover(
