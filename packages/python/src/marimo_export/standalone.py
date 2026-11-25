@@ -148,6 +148,7 @@ async def record_notebook(
     *,
     plan: RecordingPlan | None = None,
     command: Sequence[str] = ("marimo",),
+    startup_timeout: float = 60.0,
     timeout: float = 60.0,
     cache_cells: bool | None = None,
     replace: bool = False,
@@ -158,7 +159,11 @@ async def record_notebook(
     selected = RecordingPlan() if plan is None else plan
     preflight_recording_destination(destination, replace=replace, sources=(Path(notebook),))
     async with open_host(
-        Path(notebook), command=command, timeout=timeout, cache_cells=cache_cells
+        Path(notebook),
+        command=command,
+        startup_timeout=startup_timeout,
+        timeout=timeout,
+        cache_cells=cache_cells,
     ) as (host, notebook_id):
         await host.start(notebook_id)
         await host.run_cells(notebook_id)

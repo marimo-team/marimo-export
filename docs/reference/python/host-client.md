@@ -77,7 +77,10 @@ The launcher supplies the loopback address, port and access token.
 `environment` supplies the complete child environment. Its `PATH`
 selects the command executable, and its state directory supplies the host's
 discovery record. Pass `key_factory` to identify the yielded client's
-requests and attachments. Startup failures include a bounded tail of the
+requests and attachments. `startup_timeout` allows 60 seconds by default for the
+launched process to publish its record and serve its catalog. The yielded client
+uses `timeout` for host calls (30 seconds by default). Raise it for value reads
+queued behind long cell runs. Startup failures include a bounded tail of the
 child's stdout and stderr, with credentials redacted.
 
 ### Cell caching

@@ -19,7 +19,7 @@ host over authenticated loopback HTTP. Verification reads local files.
 
 ```text
 marimo-export record NOTEBOOK --output DIR [--plan FILE] [--replace]
-    [--timeout SECONDS] [--cache-cells | --no-cache-cells] [--json]
+    [--startup-timeout SECONDS] [--timeout SECONDS] [--cache-cells | --no-cache-cells] [--json]
 ```
 
 Runs a private copy of the notebook and writes a verified recording into
@@ -36,7 +36,7 @@ caveat on the tested release.
 ## `inspect`
 
 ```text
-marimo-export inspect NOTEBOOK [--timeout SECONDS] [--cache-cells | --no-cache-cells] [--json]
+marimo-export inspect NOTEBOOK [--startup-timeout SECONDS] [--timeout SECONDS] [--cache-cells | --no-cache-cells] [--json]
 ```
 
 Runs a notebook on a private host and reports its notebook ID, cells with
@@ -104,4 +104,5 @@ success goes to standard output and failures go to standard error.
 | 7           | Destination publication failed                                |
 
 `--timeout` is a positive finite number of seconds for host communication.
+`--startup-timeout` gives an owned host a separate deadline to start and publish its catalog. Both CLI options default to 60 seconds.
 Use `marimo-export --version` to print the installed client version.

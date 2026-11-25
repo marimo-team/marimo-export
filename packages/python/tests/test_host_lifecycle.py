@@ -225,7 +225,7 @@ async def test_owned_discovery_reports_only_its_process_version(
     )
     with pytest.raises(HostError, match="version 2") as info:
         async with open_host(
-            notebook, command=(sys.executable, str(script)), environment=env, timeout=10
+            notebook, command=(sys.executable, str(script)), environment=env, startup_timeout=10
         ):
             pytest.fail("The incompatible host was accepted")
     assert info.value.code == "unsupported-protocol"
@@ -243,7 +243,7 @@ async def test_owned_command_with_no_discovery_record_names_expected_protocol(
         async with open_host(
             notebook,
             command=(sys.executable, "-c", "import time; time.sleep(120)"),
-            timeout=0.25,
+            startup_timeout=0.25,
         ):
             pytest.fail("The command exposed no host")
     assert info.value.code == "timeout"
@@ -415,7 +415,21 @@ async def test_start_timeout_reports_flushed_lines_and_omits_partial_credentials
         "time.sleep(60)\n"
     )
     with pytest.raises(HostError, match="Waiting to open the notebook") as caught:
-        async with open_host(source, command=(sys.executable, "-c", launcher), timeout=1.0):
+        async with open_host(source, command=(sys.executable, "-c", launcher), startup_timeout=1.0):
             pytest.fail("The host should time out")
     assert caught.value.code == "timeout"
     assert "incomplete-example" not in str(caught.value)
+
+
+@pytest.mark.asyncio
+async def test_host_readiness_and_client_calls_have_independent_deadlines(tmp_path: Path) -> None:
+    from marimo_export.host import HostError
+
+    source = tmp_path / "report.py"
+    source.write_text("import marimo\napp = marimo.App()\n", encoding="utf-8")
+    async with open_host(
+        source, command=(sys.executable, "-m", "marimo"), startup_timeout=30.0, timeout=0.000001
+    ) as (host, _):
+        with pytest.raises(HostError) as caught:
+            await host.snapshot()
+        assert caught.value.code == "timeout"

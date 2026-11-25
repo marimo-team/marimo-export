@@ -176,7 +176,8 @@ async def open_host(
     key_factory: Callable[[], str] | None = None,
     copy: bool = True,
     copy_limit: int | None = None,
-    timeout: float = 60.0,
+    startup_timeout: float = 60.0,
+    timeout: float = 30.0,
     cache_cells: bool | None = None,
     required_operations: Collection[str] = ("runtime.start", "runtime.run"),
 ) -> AsyncIterator[tuple[HostClient, str]]:
@@ -218,6 +219,8 @@ async def open_host(
         raise ValueError("open_host manages the edit host, port, and access token.")
     if cache_cells is not None and not isinstance(cache_cells, bool):
         raise TypeError("cache_cells must be a boolean or None.")
+    if not math.isfinite(startup_timeout) or startup_timeout <= 0:
+        raise ValueError("startup_timeout must be finite and positive.")
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("timeout must be finite and positive.")
     source = Path(notebook).expanduser().absolute()
@@ -257,7 +260,7 @@ async def open_host(
             "--token-password-file",
             "-",
         )
-        deadline = anyio.current_time() + timeout
+        deadline = anyio.current_time() + startup_timeout
         while True:
             port = _port_number()
             owner = secrets.token_hex(16)
@@ -305,7 +308,7 @@ async def open_host(
                     raise HostError(
                         "timeout",
                         f"The owned host did not publish a usable host protocol v1 record "
-                        f"within {timeout:g} s. {TESTED_HOST}",
+                        f"within {startup_timeout:g} s. {TESTED_HOST}",
                     )
                 if record is None:
                     continue
@@ -313,7 +316,7 @@ async def open_host(
                     record.url,
                     record.token,
                     access_token=token,
-                    timeout=timeout,
+                    timeout=startup_timeout,
                     key_factory=key_factory,
                 )
                 try:
@@ -326,6 +329,7 @@ async def open_host(
                         if copy:
                             client._owned_notebook = notebook_id
                         client._source = source
+                    client.timeout = timeout
                     started = True
                     output.discard()
                     yield client, notebook_id
@@ -351,7 +355,7 @@ async def open_host(
                 if isinstance(error, TimeoutError):
                     error = HostError(
                         "timeout",
-                        f"The owned host did not become ready within {timeout:g} s. {TESTED_HOST}",
+                        f"The owned host did not become ready within {startup_timeout:g} s. {TESTED_HOST}",
                     )
                 if not detail:
                     raise error

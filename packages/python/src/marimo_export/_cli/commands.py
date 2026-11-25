@@ -21,7 +21,10 @@ def _summary(recording: Recording) -> dict[str, object]:
 
 async def _inspect(arguments: argparse.Namespace) -> dict[str, Any]:
     async with open_host(
-        arguments.notebook, timeout=arguments.timeout, cache_cells=arguments.cache_cells
+        arguments.notebook,
+        startup_timeout=arguments.startup_timeout,
+        timeout=arguments.timeout,
+        cache_cells=arguments.cache_cells,
     ) as (host, notebook):
         await host.start(notebook)
         await host.run_cells(notebook)
@@ -88,6 +91,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         recording = await record_notebook(
             args.notebook,
             args.output,
+            startup_timeout=args.startup_timeout,
             timeout=args.timeout,
             plan=plan,
             replace=args.replace,

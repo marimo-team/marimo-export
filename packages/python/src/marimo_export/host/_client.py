@@ -171,7 +171,6 @@ class HostClient:
         self._connection = Connection(
             httpx.AsyncClient(
                 transport=transport,
-                timeout=timeout,
                 follow_redirects=False,
                 trust_env=False,
                 headers={"Accept-Encoding": "identity"},
@@ -257,7 +256,7 @@ class HostClient:
         url = (self._root if editor else self.api_url) + "/" + path.lstrip("/")
         query = params if params is None or isinstance(params, Mapping) else tuple(params)
         request = self._connection.client.build_request(
-            method, url, params=query, headers=supplied, content=body
+            method, url, params=query, headers=supplied, content=body, timeout=self.timeout
         )
         try:
             async with self._connection.stream(request) as reply:
@@ -690,7 +689,7 @@ class HostClient:
             if parts[0] == "public":
                 headers["X-Notebook-Id"] = quote(await self._notebook_file(notebook_id), safe="")
         request = self._connection.client.build_request(
-            "GET", self._root + "/" + quote(path, safe="@/"), headers=headers
+            "GET", self._root + "/" + quote(path, safe="@/"), headers=headers, timeout=self.timeout
         )
         try:
             with anyio.fail_after(self.timeout):
