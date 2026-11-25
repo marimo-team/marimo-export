@@ -14,12 +14,17 @@ async def test_view_resource_uses_scoped_site_transport() -> None:
     def serve(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/view/public/asset.svg"
         assert "Authorization" not in request.headers
-        return httpx.Response(200, content=b"<svg/>", headers={"Content-Type": "image/svg+xml"})
+        return httpx.Response(
+            200, content=b"<svg/>", headers={"Content-Type": "image/SVG+xml; charset=utf-8"}
+        )
 
     async with HostClient(
         "http://localhost/view/api/marimo/v1", "host-secret", transport=httpx.MockTransport(serve)
     ) as host:
-        assert await host.read_file("notebook", "public/asset.svg") == ("image/svg+xml", b"<svg/>")
+        assert await host.read_file("notebook", "public/asset.svg") == (
+            "image/SVG+xml; charset=utf-8",
+            b"<svg/>",
+        )
         for path in (
             "public/../hidden",
             "@file/4-a/b",
@@ -79,6 +84,7 @@ if __name__ == "__main__":
 
     recording = open_recording(destination)
     files = recording.default_state.files
+    assert files["public/css/plot.css"].mimetype == "text/css"
     assert recording.media(files["public/css/plot.css"]) == stylesheet
     assert recording.media(files["public/mark.svg"]) == b"<svg/>"
     (image,) = (key for key in files if key.startswith("@file/"))

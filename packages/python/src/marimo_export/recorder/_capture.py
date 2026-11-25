@@ -401,7 +401,10 @@ async def capture_state(
         path = paths.pop()
         if path in files:
             continue
-        mime, data = await host.read_file(notebook_id, path, max_bytes=writer.limits.member_bytes)
+        content_type, data = await host.read_file(
+            notebook_id, path, max_bytes=writer.limits.member_bytes
+        )
+        mime = content_type.partition(";")[0].strip().lower()
         files[path] = writer.add_media(data, mime)
         paths.update(media_files(data, mime, parent=path))
     widget_state = None

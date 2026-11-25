@@ -725,9 +725,19 @@ class HostClient:
         raise HostError("not-found", "The editor requires a file-backed notebook.")
 
     async def read_file(
-        self, notebook_id: str, path: str, *, max_bytes: int = 64 * 1024 * 1024
+        self,
+        notebook_id: str | None,
+        path: str,
+        *,
+        max_bytes: int = DEFAULT_MEDIA_BYTES,
+        read_timeout: float | None = None,
     ) -> tuple[str, bytes]:
-        """Fetch a notebook public file or virtual file from its site."""
+        """Return the file's Content-Type and bytes.
+
+        Editor reads of `public/` files use `notebook_id` to resolve the notebook.
+        Reads of `@file/` resources may pass None. By default the client timeout
+        bounds the full transfer. Set `read_timeout` to bound each network wait.
+        """
 
         if self._closed:
             raise closed()
@@ -762,12 +772,17 @@ class HostClient:
         if self._access is not None:
             headers["Authorization"] = f"Bearer {self._access}"
             if parts[0] == "public":
+                if notebook_id is None:
+                    raise ValueError("An editor public file read requires a notebook id.")
                 headers["X-Notebook-Id"] = quote(await self._notebook_file(notebook_id), safe="")
         request = self._connection.client.build_request(
-            "GET", self._root + "/" + quote(path, safe="@/"), headers=headers, timeout=self.timeout
+            "GET",
+            self._root + "/" + quote(path, safe="@/"),
+            headers=headers,
+            timeout=self.timeout if read_timeout is None else read_timeout,
         )
         try:
-            with anyio.fail_after(self.timeout):
+            with anyio.fail_after(self.timeout if read_timeout is None else None):
                 async with self._connection.stream(request) as reply:
                     if reply.status_code != 200:
                         code = {401: "unauthorized", 403: "forbidden", 404: "not-found"}.get(
@@ -781,8 +796,8 @@ class HostClient:
                     data = await _bytes(reply, max_bytes if expected is None else expected)
                     if expected is not None and len(data) != expected:
                         raise HostError("invalid-response", "A virtual file changed byte length.")
-                    mime = reply.headers.get("Content-Type", "application/octet-stream")
-                    return mime.partition(";")[0].strip().lower(), data
+                    mime = reply.headers.get("Content-Type") or "application/octet-stream"
+                    return mime, data
         except (TimeoutError, httpx.TimeoutException) as error:
             raise HostError("timeout", "The notebook file read timed out.") from error
         except httpx.HTTPError as error:
