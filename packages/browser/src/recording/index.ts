@@ -16,7 +16,9 @@ export type {
   Extension,
   Manifest,
   Media,
+  ReadProblem,
   RecordedRead,
+  RecordedReadProblem,
   RecordedState,
   StateEntry,
 } from "./types.js";

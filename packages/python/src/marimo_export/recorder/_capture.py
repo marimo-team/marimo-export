@@ -21,7 +21,9 @@ from marimo_export.recording import (
     Event,
     Extension,
     Media,
+    ReadProblem,
     RecordedRead,
+    RecordedReadProblem,
     RecordedState,
     RecordingLimits,
     Revision,
@@ -44,6 +46,13 @@ _KINDS = (
     "input",
 )
 _ITEMS = frozenset({"output", "console", "input", "variable"})
+_READ_PROBLEM_STATUS = {
+    "invalid-request": 400,
+    "not-found": 404,
+    "not-acceptable": 406,
+    "conflict": 409,
+    "too-large": 413,
+}
 
 
 class _Writer(Protocol):
@@ -280,6 +289,7 @@ async def capture_state(
     writer: _Writer,
     widgets: bool,
     include_code: bool = False,
+    record_read_problems: bool = False,
     outputs: Literal["all"] | tuple[str, ...] = "all",
     extend: Callable[[RecordedState], Awaitable[Mapping[str, Extension]]] | None = None,
 ) -> RecordedState:
@@ -366,18 +376,39 @@ async def capture_state(
             )
 
     captured = {}
+    problems = {}
     for name, request in reads.items():
         row = variables.get(request.variable)
         if row is None:
+            if record_read_problems:
+                continue
             raise HostError("not-found", f"The notebook has no variable {request.variable!r}.")
-        read = await host.read_value(
-            notebook_id,
-            row["id"],
-            pointer=request.pointer,
-            accept=request.accept,
-            size=request.size,
-            max_bytes=writer.limits.member_bytes,
-        )
+        try:
+            read = await host.read_value(
+                notebook_id,
+                row["id"],
+                pointer=request.pointer,
+                accept=request.accept,
+                size=request.size,
+                max_bytes=writer.limits.member_bytes,
+            )
+        except HostError as error:
+            if (
+                not record_read_problems
+                or error.problem is None
+                or error.problem["status"] != _READ_PROBLEM_STATUS.get(error.code)
+                or error.problem["type"] != f"urn:marimo:problem:{error.code}"
+            ):
+                raise
+            problems[name] = RecordedReadProblem(
+                request.variable,
+                row["id"],
+                request.pointer,
+                request.accept,
+                msgspec.convert(row["revision"], type=Revision),
+                msgspec.convert(error.problem, type=ReadProblem),
+            )
+            continue
         if read.variable_id != row["id"] or msgspec.to_builtins(read.revision) != row["revision"]:
             raise HostError("conflict", f"Variable {request.variable!r} changed during capture.")
         value = read.content
@@ -413,7 +444,7 @@ async def capture_state(
             key: value for key, value in frozen_widgets.values.items() if key in safe_controls
         }
         widget_state = WidgetState(frozen_widgets.runtime_id, values, frozen_widgets.models)
-    state = RecordedState(notebook, bindings, widget_state, captured, files, {})
+    state = RecordedState(notebook, bindings, widget_state, captured, files, {}, problems)
     if extend is not None:
         state = msgspec.structs.replace(state, extensions=dict(await extend(state)))
     if frozen_widgets is not None:

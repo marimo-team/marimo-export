@@ -349,19 +349,36 @@ class HostClient:
                     409: "conflict",
                     501: "unsupported-operation",
                 }.get(reply.status_code, "host-error")
+                problem = None
                 if (
                     reply.headers.get("content-type", "").split(";")[0]
                     == "application/problem+json"
                 ):
                     raw = await _bytes(reply, 65536)
                     with suppress(HostError):
-                        kind = _json(raw).get("type")
+                        item = _json(raw)
+                        kind = item.get("type")
+                        if (
+                            isinstance(kind, str)
+                            and kind
+                            and isinstance(item.get("title"), str)
+                            and item["title"]
+                            and type(item.get("status")) is int
+                            and item["status"] == reply.status_code
+                            and ("detail" not in item or isinstance(item["detail"], str))
+                        ):
+                            problem = {
+                                key: item[key]
+                                for key in ("type", "title", "status", "detail")
+                                if key in item
+                            }
                         if isinstance(kind, str) and kind.startswith("urn:marimo:problem:"):
                             code = kind.removeprefix("urn:marimo:problem:")
                 raise HostError(
                     code,
                     f"The host returned HTTP {reply.status_code} ({code}).",
                     status=reply.status_code,
+                    problem=problem,
                 )
             yield reply
 

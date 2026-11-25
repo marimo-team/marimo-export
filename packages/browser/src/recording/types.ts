@@ -40,14 +40,24 @@ export type Manifest = {
   readonly extensions: Readonly<Record<string, Extension>>;
 };
 
-export type RecordedRead = {
+type ReadBinding = {
   readonly variable: string;
   readonly variable_id: string;
   readonly pointer: string;
   readonly accept: readonly string[];
   readonly revision: { readonly execution_id: string; readonly update: number };
-  readonly media: Media;
 };
+
+export type RecordedRead = ReadBinding & { readonly media: Media };
+
+export type ReadProblem = {
+  readonly type: string;
+  readonly title: string;
+  readonly status: 400 | 404 | 406 | 409 | 413;
+  readonly detail?: string;
+};
+
+export type RecordedReadProblem = ReadBinding & { readonly problem: ReadProblem };
 
 export type RecordedState = {
   readonly notebook: readonly Event[];
@@ -60,6 +70,7 @@ export type RecordedState = {
     readonly models: readonly JsonValue[];
   } | null;
   readonly reads: Readonly<Record<string, RecordedRead>>;
+  readonly read_problems?: Readonly<Record<string, RecordedReadProblem>>;
   readonly files: Readonly<Record<string, Media>>;
   readonly extensions: Readonly<Record<string, Extension>>;
 };

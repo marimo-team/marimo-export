@@ -125,6 +125,7 @@ async def record(
     ordinary: Collection[str] = (),
     widgets: bool | None = None,
     include_code: bool = False,
+    record_read_problems: bool = False,
     extensions: Mapping[str, Extension] | None = None,
     extend_state: StateExtensions | None = None,
     replace: bool = False,
@@ -157,6 +158,8 @@ async def record(
         raise TypeError("widgets must be a boolean or None.")
     if not isinstance(include_code, bool):
         raise TypeError("include_code must be a boolean.")
+    if not isinstance(record_read_problems, bool):
+        raise TypeError("record_read_problems must be a boolean.")
     caps = await host.capabilities(notebook_id)
     operations = set()
     if requested_reads:
@@ -217,6 +220,7 @@ async def record(
                     writer=writer,
                     widgets=capture_widgets,
                     include_code=include_code,
+                    record_read_problems=record_read_problems,
                     outputs=selected,
                     extend=extend if extend_state is not None else None,
                 )

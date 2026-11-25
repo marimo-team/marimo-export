@@ -360,7 +360,27 @@ class ValueReader:
                 else ValueMedia("text/plain", "")
             )
         if value.get("kind") == "error":
-            raise HostError(str(value["code"]), str(value["message"]))
+            code, message = value.get("code"), value.get("message")
+            if not isinstance(code, str) or not isinstance(message, str):
+                raise HostError("invalid-response", "The read program returned an invalid error.")
+            presentation = {
+                "not-found": (404, "Not found"),
+                "conflict": (409, "Conflict"),
+                "too-large": (413, "Content too large"),
+            }.get(code)
+            if presentation is None:
+                raise HostError(code, message)
+            status, title = presentation
+            raise HostError(
+                code,
+                message,
+                problem={
+                    "type": f"urn:marimo:problem:{code}",
+                    "title": title,
+                    "status": status,
+                    "detail": message,
+                },
+            )
         size, digest, start = value.get("size"), value.get("sha256"), value.get("start")
         if (
             value.get("kind") != "bytes"

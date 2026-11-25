@@ -87,14 +87,15 @@ event shape, including large media and embedded HTML.
 
 ## State document
 
-| Field        | Value                                                   |
-| ------------ | ------------------------------------------------------- |
-| `notebook`   | Ordered snapshot of host notebook events                |
-| `controls`   | Map of control input name to its binding in this state  |
-| `widgets`    | Widget snapshot or null when a snapshot was unavailable |
-| `reads`      | Map of published read name to a variable read           |
-| `files`      | Map of logical file path to media reference             |
-| `extensions` | Application records for this state                      |
+| Field           | Value                                                   |
+| --------------- | ------------------------------------------------------- |
+| `notebook`      | Ordered snapshot of host notebook events                |
+| `controls`      | Map of control input name to its binding in this state  |
+| `widgets`       | Widget snapshot or null when a snapshot was unavailable |
+| `reads`         | Map of published read name to a variable read           |
+| `read_problems` | Optional map of published read name to a read problem   |
+| `files`         | Map of logical file path to media reference             |
+| `extensions`    | Application records for this state                      |
 
 An event has `kind` (the event name), `data` (the event's JSON object), and
 `id` (an opaque stream cursor or null). Each snapshot ends with its first
@@ -136,6 +137,12 @@ The pointer is at most 4,096 UTF-8 bytes long with at most 64 reference
 tokens. Accept at most 32 distinct preferences. An empty list requests native
 rendering. A preference can be a concrete media type or `*/*`. A nonempty
 list must include the returned `media.mimetype` or the wildcard `*/*`.
+
+A read problem has the same variable binding, pointer, preferences, and
+revision as a successful read. Its `problem` field takes the place of
+`media` and carries a nonempty `type` and `title`, a `status` of 400, 404,
+406, 409, or 413, and an optional string `detail`. A read name may appear
+in one map per state. A variable absent from the state has no read entry.
 
 A media reference is a blob reference with a concrete `mimetype` of the
 form `type/subtype`. Each part matches `[a-z0-9][a-z0-9!#$&^_.+-]{0,126}`

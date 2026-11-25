@@ -177,15 +177,43 @@ function validateSelectedOutputs(events: readonly Event[], selected: readonly st
   }
 }
 
-function validateState(value: JsonValue, manifest: Manifest): asserts value is RecordedState {
-  const state = fields(value, "state", [
-    "notebook",
-    "controls",
-    "widgets",
-    "reads",
-    "files",
-    "extensions",
+function readBinding(item: JsonValue, result: "media" | "problem") {
+  const read = fields(item, "read", [
+    "variable",
+    "variable_id",
+    "pointer",
+    "accept",
+    "revision",
+    result,
   ]);
+  name(read.variable, "variable");
+  name(read.variable_id, "variable id");
+  const pointer = read.pointer;
+  if (
+    !isJsonString(pointer) ||
+    (pointer !== "" && !pointer.startsWith("/")) ||
+    /~(?![01])/u.test(pointer) ||
+    pointerBytes.encode(pointer).length > 4096 ||
+    pointer.split("/").length > 65
+  )
+    invalid("read pointer");
+  const accept = array(read.accept, "read accept");
+  if (accept.length > 32 || new Set(accept).size !== accept.length) invalid("read accept");
+  for (const type of accept)
+    if (type !== "*/*" && !mime.test(name(type, "read accept"))) invalid("read accept");
+  const revision = fields(read.revision, "revision", ["execution_id", "update"]);
+  name(revision.execution_id, "execution id");
+  integer(revision.update, "revision update");
+  return { read, accept };
+}
+
+function validateState(value: JsonValue, manifest: Manifest): asserts value is RecordedState {
+  const state = fields(
+    value,
+    "state",
+    ["notebook", "controls", "widgets", "reads", "files", "extensions"],
+    ["read_problems"],
+  );
   stream(state.notebook);
   if (manifest.outputs !== "all") validateSelectedOutputs(state.notebook, manifest.outputs);
   extensions(state.extensions);
@@ -209,37 +237,26 @@ function validateState(value: JsonValue, manifest: Manifest): asserts value is R
     object(widget.values, "widget values");
     array(widget.models, "widget models");
   }
-  for (const [, item] of entries(state.reads, "reads")) {
-    const read = fields(item, "read", [
-      "variable",
-      "variable_id",
-      "pointer",
-      "accept",
-      "revision",
-      "media",
-    ]);
-    name(read.variable, "variable");
-    name(read.variable_id, "variable id");
-    const pointer = read.pointer;
-    if (
-      !isJsonString(pointer) ||
-      (pointer !== "" && !pointer.startsWith("/")) ||
-      /~(?![01])/u.test(pointer) ||
-      pointerBytes.encode(pointer).length > 4096 ||
-      pointer.split("/").length > 65
-    )
-      invalid("read pointer");
-    const accept = array(read.accept, "read accept");
-    if (accept.length > 32 || new Set(accept).size !== accept.length) invalid("read accept");
-    for (const type of accept)
-      if (type !== "*/*" && !mime.test(name(type, "read accept"))) invalid("read accept");
-    const revision = fields(read.revision, "revision", ["execution_id", "update"]);
-    name(revision.execution_id, "execution id");
-    integer(revision.update, "revision update");
+  const reads = object(state.reads, "reads");
+  for (const [, item] of entries(reads, "reads")) {
+    const { read, accept } = readBinding(item, "media");
     const media = read.media!;
     validateMedia(media);
     if (accept.length && !accept.includes("*/*") && !accept.includes(media.mimetype)) {
       invalid("read media type outside accepted representations");
+    }
+  }
+  if (state.read_problems !== undefined) {
+    for (const [key, item] of entries(state.read_problems, "read problems")) {
+      if (Object.hasOwn(reads, key)) invalid("duplicate read name");
+      const { read } = readBinding(item, "problem");
+      const problem = fields(read.problem, "read problem", ["type", "title", "status"], ["detail"]);
+      name(problem.type, "read problem type");
+      name(problem.title, "read problem title");
+      if (![400, 404, 406, 409, 413].some((status) => status === problem.status))
+        invalid("read problem status");
+      if (problem.detail !== undefined && !isJsonString(problem.detail))
+        invalid("read problem detail");
     }
   }
   for (const [path, item] of entries(state.files, "files")) {

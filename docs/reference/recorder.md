@@ -86,7 +86,14 @@ Use a dedicated host for state exploration.
 `ReadSpec(variable, pointer="", accept=())` selects a variable, an optional
 [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901), and ordered media
 types. An empty `accept` requests the notebook's own rendering. Each read
-keeps the accepted representation and the variable revision it came from.
+keeps the accepted representation and its variable revision.
+
+By default, a missing variable or a failed read stops publication.
+With `record_read_problems=True`, each state can keep successful reads
+alongside reported pointer, request, or representation problems in
+`state.read_problems`. A variable with no binding in that state has no
+entry in either map. Authorization, transport, media retrieval, and
+snapshot consistency failures still stop publication.
 
 The state includes the settled authored cell executions with their retained
 outputs and console. A cell that stopped or failed retains the outcome the
