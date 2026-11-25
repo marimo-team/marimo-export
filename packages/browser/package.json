@@ -21,6 +21,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./prepared": "./src/prepared/index.ts",
+    "./recording": "./src/recording/index.ts",
     "./loader/anywidget": "./src/loader/anywidget.ts",
     "./loader/arrow": "./src/loader/arrow.ts",
     "./loader/html": "./src/loader/html.ts",
@@ -42,6 +43,10 @@
       "./prepared": {
         "types": "./dist/prepared/index.d.mts",
         "import": "./dist/prepared/index.mjs"
+      },
+      "./recording": {
+        "types": "./dist/recording/index.d.mts",
+        "import": "./dist/recording/index.mjs"
       },
       "./loader/anywidget": {
         "types": "./dist/loader/anywidget.d.mts",

@@ -23,6 +23,15 @@ document.querySelector("#app")!.textContent = String(outputs.count);
 `,
   },
   {
+    name: "recording",
+    peers: [],
+    source: `import { openRecording } from "@marimo-team/marimo-export/recording";
+const recording = await openRecording("/recording/");
+const state = await recording.state();
+document.querySelector("#app")!.textContent = String(state.notebook.length);
+`,
+  },
+  {
     name: "prepared",
     peers: [],
     source: `import type { ExportState } from "@marimo-team/marimo-export";

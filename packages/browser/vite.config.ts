@@ -14,6 +14,7 @@ export default defineConfig({
     entry: [
       "src/index.ts",
       "src/prepared/index.ts",
+      "src/recording/index.ts",
       "src/loader/anywidget.ts",
       "src/loader/arrow.ts",
       "src/loader/html.ts",

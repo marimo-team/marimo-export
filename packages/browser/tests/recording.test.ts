@@ -1,0 +1,113 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { describe, expect, test } from "vite-plus/test";
+import { openRecording } from "../src/recording/index.js";
+import type { JsonValue } from "@marimo-team/portable-json";
+import { isJsonString, isRecordValue } from "../src/value-types.js";
+import suite from "../../../protocols/recording/cases.json" with { type: "json" };
+
+const report = new URL("../../../protocols/recording/fixtures/report/", import.meta.url);
+const base = new URL("https://example.test/sub/recording/");
+
+function fixture(
+  overrides: Map<string, string> = new Map(),
+  requests: string[] = [],
+): typeof fetch {
+  return async (request) => {
+    const url = request instanceof Request ? request.url : String(request);
+    if (!url.startsWith(base.href)) throw new Error("Unexpected recording URL");
+    const member = url.slice(base.href.length);
+    requests.push(member);
+    return new Response(overrides.get(member) ?? (await readFile(new URL(member, report))));
+  };
+}
+
+function change(node: JsonValue, path: readonly (string | number)[], value: JsonValue): JsonValue {
+  if (path.length === 0) return value;
+  const [head, ...tail] = path;
+  if (Array.isArray(node)) {
+    return node.map((child: JsonValue, index: number) =>
+      index === head ? change(child, tail, value) : child,
+    );
+  }
+  if (!isRecordValue(node) || !isJsonString(head)) throw new Error("Invalid test case path");
+  return {
+    ...node,
+    [head]: change(Object.getOwnPropertyDescriptor(node, head)?.value ?? null, tail, value),
+  };
+}
+
+describe("recording", () => {
+  test("resolves aliases and input vectors, reads media and verifies unique members", async () => {
+    const requests: string[] = [];
+    const recording = await openRecording(base, { fetch: fixture(new Map(), requests) });
+    expect(requests).toEqual(["recording.json"]);
+    const weekly = await recording.state();
+    expect(weekly).toEqual(await recording.state("default-week"));
+    const fortnight = await recording.state({ days: 14 });
+    expect(new TextDecoder().decode(await recording.media(fortnight.reads.total!.media))).toBe(
+      "84",
+    );
+    expect(weekly.extensions["org.example.report"]!.data).toMatchObject({ title: "7-day report" });
+    expect(Object.isFrozen(fortnight.reads.total!.media)).toBe(true);
+    requests.length = 0;
+    await recording.verify();
+    expect(requests.length).toBe(5);
+    expect(new Set(requests).size).toBe(requests.length);
+  });
+
+  test.each([
+    ...suite.cases.map((item) => ({ ...item, valid: false })),
+    ...suite.valid.map((item) => ({ ...item, valid: true })),
+  ])("$name", async ({ target, path, value, valid }) => {
+    const original = await openRecording(base, { fetch: fixture() });
+    let mutated;
+    const overrides = new Map<string, string>();
+    if (target === "manifest") {
+      mutated = change(original.manifest, path, value);
+    } else {
+      const state = change(await original.state(), path, value);
+      const text = JSON.stringify(state);
+      const ref = {
+        sha256: createHash("sha256").update(text).digest("hex"),
+        size: Buffer.byteLength(text),
+      };
+      overrides.set(`states/${ref.sha256}.json`, text);
+      mutated = change(original.manifest, ["states", 0, "state"], ref);
+    }
+    overrides.set("recording.json", JSON.stringify(mutated));
+    const verify = async () => (await openRecording(base, { fetch: fixture(overrides) })).verify();
+    if (valid) await expect(verify()).resolves.toBeUndefined();
+    else await expect(verify()).rejects.toThrow();
+  });
+
+  test("checks widget values against every input vector sharing a state document", async () => {
+    const original = await openRecording(base, { fetch: fixture() });
+    const ref = original.manifest.states[0]!.state;
+    const manifest = change(original.manifest, ["states", 1, "state"], ref);
+    const recording = await openRecording(base, {
+      fetch: fixture(new Map([["recording.json", JSON.stringify(manifest)]])),
+    });
+    expect((await recording.state("weekly")).widgets?.values).toEqual({ "c1-0": 7 });
+    await expect(recording.state("fortnight")).rejects.toThrow(/widget value/);
+    await expect(recording.verify()).rejects.toThrow(/widget value/);
+  });
+
+  test("rejects changed media with the original byte length", async () => {
+    const overrides = new Map<string, string>();
+    const recording = await openRecording(base, { fetch: fixture(overrides) });
+    const ref = (await recording.state()).reads.total!.media;
+    overrides.set(`media/${ref.sha256}`, "41");
+    await expect(recording.media(ref)).rejects.toThrow(/digest/);
+    await expect(recording.verify()).rejects.toThrow(/digest/);
+  });
+
+  test("rejects an aborted media read before fetching", async () => {
+    const requests: string[] = [];
+    const recording = await openRecording(base, { fetch: fixture(new Map(), requests) });
+    const ref = (await recording.state()).reads.total!.media;
+    requests.length = 0;
+    await expect(recording.media(ref, { signal: AbortSignal.abort() })).rejects.toThrow(/abort/i);
+    expect(requests).toEqual([]);
+  });
+});

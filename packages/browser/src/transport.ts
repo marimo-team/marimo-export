@@ -222,7 +222,7 @@ function limitError(path: string, maxBytes: number, observed: number): NotebookE
   );
 }
 
-function throwIfAborted(signal: AbortSignal | undefined): void {
+export function throwIfAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) {
     throw new NotebookExportError("abort", "Export operation was aborted.", {
       cause: signal.reason,
