@@ -99,7 +99,10 @@ async def test_capture_uses_the_discovered_host_without_owning_its_runtime(tmp_p
         encoding="utf-8",
     )
     destination = tmp_path / "capture"
-    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (host, notebook_id):
+    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (
+        host,
+        (notebook_id,),
+    ):
         await host.start(notebook_id)
         await host.run_cells(notebook_id)
         record = next(item for item in discover_hosts() if item.url == host.api_url)

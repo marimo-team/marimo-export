@@ -24,7 +24,7 @@ import msgspec
 
 from marimo_export._diagnostics import record_cleanup_failure
 
-from ._copy import copy_notebook
+from ._copy import copy_notebook, share_cache
 from ._discovery import HostRecord, _directory, _read, _Record, owned_records
 from ._startup_output import StartupOutput
 
@@ -166,6 +166,18 @@ def _remove_record(record: HostRecord, directory: Path) -> None:
         path.unlink(missing_ok=True)
 
 
+def _share_nested_caches(files: Mapping[str, Path], project: Path, copied: Path) -> None:
+    for directory in {file.parent for file in files.values()}:
+        if (
+            directory != copied
+            and directory.resolve() == directory
+            and directory.is_relative_to(copied)
+        ):
+            original = project / directory.relative_to(copied)
+            if original.is_dir() and original.resolve() == original:
+                share_cache(original, directory)
+
+
 @asynccontextmanager
 async def open_host(
     notebook: str | Path,
@@ -181,8 +193,8 @@ async def open_host(
     timeout: float = 30.0,
     cache_cells: bool | None = None,
     required_operations: Collection[str] = ("runtime.start", "runtime.run"),
-) -> AsyncIterator[tuple[HostClient, str]]:
-    """Start a notebook host and yield its client and notebook ID.
+) -> AsyncIterator[tuple[HostClient, tuple[str, ...]]]:
+    """Serve a notebook file or directory and yield the client and cataloged notebook IDs.
 
     A private copy shares the author's computation cache. Pass `copy=False`
     to edit the author's notebook in place. `copy_limit` bounds bytes written
@@ -227,9 +239,11 @@ async def open_host(
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("timeout must be finite and positive.")
     source = Path(notebook).expanduser().absolute()
-    if source.is_symlink() or not source.is_file():
-        raise ValueError(f"The notebook must be a regular file: {source}")
+    directory = source.is_dir()
+    if source.is_symlink() or not (directory or source.is_file()):
+        raise ValueError(f"Expected a notebook file or project directory: {source}")
     source = source.resolve(strict=True)
+    project = source if directory else source.parent
     child_env = dict(os.environ if environment is None else environment)
     executable = shutil.which(command[0], path=os.pathsep.join(os.get_exec_path(child_env)))
     if executable is None:
@@ -239,11 +253,12 @@ async def open_host(
     try:
         served = source
         if temporary is not None:
-            target = Path(temporary.name).resolve() / (source.parent.name or "notebook")
+            target = Path(temporary.name).resolve() / (project.name or "project")
             served = await anyio.to_thread.run_sync(
                 copy_notebook, source, target, copy_limit, exclude
             )
-        records = served.parent / _directory(child_env)
+        working_directory = served if directory else served.parent
+        records = working_directory / _directory(child_env)
         token = secrets.token_urlsafe(32)
         cache_options = (
             ()
@@ -272,7 +287,7 @@ async def open_host(
             launched = time.time()
             process = subprocess.Popen(
                 [*argv, "--port", str(port)],
-                cwd=served.parent,
+                cwd=working_directory,
                 env={**child_env, "MARIMO_ANCESTOR_PID": str(os.getpid()), _PROCESS_OWNER: owner},
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
@@ -326,18 +341,17 @@ async def open_host(
                 )
                 try:
                     with anyio.fail_after(max(0, deadline - anyio.current_time())):
-                        notebook_id = await client.resolve(served)
-                        while notebook_id is None:
-                            await anyio.sleep(0.05)
-                            notebook_id = await client.resolve(served)
-                        await client.require(notebook_id, required_operations)
+                        files = await client._opened_files(served, directory, required_operations)
                         if copy:
-                            client._owned_notebook = notebook_id
-                        client._source = source
+                            await anyio.to_thread.run_sync(
+                                _share_nested_caches, files, project, working_directory
+                            )
+                            client._copy_roots = project, working_directory
+                            client._opened_paths = files
                     client.timeout = timeout
                     started = True
                     output.discard()
-                    yield client, notebook_id
+                    yield client, tuple(files)
                 finally:
                     with _cleanup("host HTTP client"):
                         await client.aclose()
@@ -360,7 +374,8 @@ async def open_host(
                 if isinstance(error, TimeoutError):
                     error = HostError(
                         "timeout",
-                        f"The owned host did not become ready within {startup_timeout:g} s. {TESTED_HOST}",
+                        f"The owned host did not become ready within {startup_timeout:g} s. "
+                        f"{TESTED_HOST}",
                     )
                 if not detail:
                     raise error

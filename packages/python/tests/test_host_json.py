@@ -32,7 +32,7 @@ if __name__ == "__main__":
 """,
         encoding="utf-8",
     )
-    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (host, book):
+    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (host, (book,)):
         await host.start(book)
         await host.run_cells(book)
         yield host, book

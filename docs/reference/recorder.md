@@ -20,7 +20,7 @@ from marimo_export.recorder import ReadSpec, record
 
 
 async def main():
-    async with open_host("report.py") as (host, notebook):
+    async with open_host("report.py") as (host, (notebook,)):
         await host.start(notebook)
         await host.run_cells(notebook)
         result = await record(

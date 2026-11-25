@@ -276,7 +276,7 @@ def _(slider):
         source,
         command=(sys.executable, "-m", "marimo"),
         key_factory=lambda: f"widget-client-{next(keys)}",
-    ) as (host, notebook):
+    ) as (host, (notebook,)):
         await host.start(notebook)
         await host.run_cells(notebook)
         (slider,) = await host.widgets.discover(notebook, ("slider",))

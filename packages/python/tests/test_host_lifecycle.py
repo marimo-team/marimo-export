@@ -118,9 +118,9 @@ async def test_owned_hosts_apply_cell_cache_policy_to_private_copies(
             notebook, command=(sys.executable, "-m", "marimo"), cache_cells=override
         ) as (
             host,
-            notebook_id,
+            (notebook_id,),
         ):
-            assert await host.resolve(notebook) is None
+            assert await host.resolve(notebook) == notebook_id
             await host.start(notebook_id)
             run = await host.run_cells(notebook_id)
             assert run["state"]["outcome"]["kind"] == "succeeded"
@@ -173,7 +173,7 @@ def _(mo):
     for override in (True, None):
         async with open_host(
             notebook, command=(sys.executable, "-m", "marimo"), cache_cells=override
-        ) as (host, notebook_id):
+        ) as (host, (notebook_id,)):
             await host.start(notebook_id)
             await host.run_cells(notebook_id)
             controls = await host.widgets.discover(notebook_id, names=("color",))
@@ -300,7 +300,7 @@ def _():
         arguments=("--base-url", "/reader"),
         environment=environment,
         key_factory=lambda: f"private-host-{next(keys)}",
-    ) as (host, notebook_id):
+    ) as (host, (notebook_id,)):
         assert await host.resolve(notebook) == notebook_id
         assert not host.owns(notebook_id)
         records = state / ("marimo" if os.name == "posix" else ".marimo") / "hosts-v1"

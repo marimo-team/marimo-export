@@ -166,13 +166,14 @@ class StateDriver:
             values[name] = portable_json_value(decode_json(data, name), name)
         return values
 
+    def _require_private_copy(self) -> None:
+        if not self.host.owns(self.notebook):
+            raise HostError("forbidden", "Ordinary input overrides require an owned notebook copy.")
+
     async def prepare(self) -> None:
         operations: set[str] = set()
         if self._ordinary_names:
-            if not self.host.owns(self.notebook):
-                raise HostError(
-                    "forbidden", "Ordinary input overrides require an owned notebook copy."
-                )
+            self._require_private_copy()
             operations.update(("notebook.edit", "runtime.run", "studio.variable.read"))
         if self._controls:
             operations.update(("studio.widget.read", "studio.widget.send", "studio.variable.read"))
@@ -279,6 +280,7 @@ class StateDriver:
         if not changes:
             return False
 
+        self._require_private_copy()
         self._touched = True
         for change in changes:
             cell = change["cell"]

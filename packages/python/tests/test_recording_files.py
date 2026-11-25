@@ -72,7 +72,7 @@ if __name__ == "__main__":
         encoding="utf-8",
     )
     destination = tmp_path / "recording"
-    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (host, book):
+    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (host, (book,)):
         await host.start(book)
         await host.run_cells(book)
         await record(host, book, destination)
@@ -100,7 +100,7 @@ async def test_recording_rejects_a_cell_that_reruns_during_application_capture(
         encoding="utf-8",
     )
     destination = tmp_path / "recording"
-    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (host, book):
+    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (host, (book,)):
         await host.start(book)
         await host.run_cells(book)
 
@@ -148,7 +148,7 @@ def other(mo):
 """,
         encoding="utf-8",
     )
-    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (host, book):
+    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (host, (book,)):
         await host.start(book)
         await host.run_cells(book)
         cells = {

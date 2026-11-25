@@ -206,7 +206,7 @@ def _(count):
         poster = context.media(f"count {number}".encode(), "text/plain")
         return {"org.example.report": Extension(data={"count": number}, media={"poster": poster})}
 
-    async with open_host(source, command=(sys.executable, "-m", "marimo")) as (host, notebook):
+    async with open_host(source, command=(sys.executable, "-m", "marimo")) as (host, (notebook,)):
         await host.start(notebook)
         await host.run_cells(notebook)
         await record(

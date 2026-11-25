@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from http.cookiejar import CookieJar, DefaultCookiePolicy
@@ -71,7 +71,9 @@ def _json(data: bytes | str) -> dict[str, Any]:
 def _operations(record: dict[str, Any]) -> frozenset[str]:
     names = record.get("operations")
     if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
-        raise HostError("invalid-response", "The host returned an invalid operations list.")
+        raise HostError(
+            "unsupported-protocol", f"The v1 catalog has an invalid operations list. {TESTED_HOST}"
+        )
     return frozenset(names)
 
 
@@ -119,6 +121,41 @@ def _record(events: Sequence[HostEvent], kind: str, id: str | None = None) -> di
     if kind == "host":
         raise HostError("invalid-response", "The catalog is missing its host record.")
     raise HostError("not-found", f"The host snapshot contains no matching {kind}.")
+
+
+def _validate_operations(operations: Collection[str]) -> None:
+    if isinstance(operations, str) or any(not isinstance(op, str) or not op for op in operations):
+        raise ValueError("operations must be a collection of operation names.")
+
+
+def _projects(catalog: Sequence[HostEvent]) -> dict[str, dict[str, Any]]:
+    return {
+        row["id"]: row
+        for frame in catalog
+        if frame.kind == "project"
+        for row in [_object(frame.data.get("project"))]
+    }
+
+
+def _catalog_files(
+    catalog: Sequence[HostEvent], projects: Mapping[str, dict[str, Any]] | None = None
+) -> Iterator[tuple[dict[str, Any], Path]]:
+    if projects is None:
+        projects = _projects(catalog)
+    for frame in catalog:
+        if frame.kind != "notebook":
+            continue
+        book = _object(frame.data.get("notebook"))
+        root = projects.get(book.get("project_id"), {}).get("root")
+        member = book.get("path")
+        if (
+            isinstance(root, str)
+            and Path(root).is_absolute()
+            and isinstance(member, str)
+            and not Path(member).anchor
+            and ".." not in Path(member).parts
+        ):
+            yield book, Path(root) / member
 
 
 class HostClient:
@@ -179,14 +216,28 @@ class HostClient:
         )
         self._values = ValueReader(self)
         self.widgets = WidgetChannel(self)
-        self._owned_notebook: str | None = None
-        self._source: Path | None = None
+        self._copy_roots: tuple[Path, Path] | None = None
+        self._opened_paths: dict[str, Path] = {}
         self._closed = False
         self._close_done = anyio.Event()
 
     def owns(self, notebook_id: str) -> bool:
         """Return whether this client owns the active private copy of this notebook."""
-        return not self._closed and self._owned_notebook == notebook_id
+        path = self._opened_paths.get(notebook_id)
+        return (
+            not self._closed
+            and self._copy_roots is not None
+            and path is not None
+            and path.is_file()
+            and path.resolve().is_relative_to(self._copy_roots[1])
+        )
+
+    def _author_path(self, notebook_id: str) -> Path | None:
+        if self._copy_roots is None:
+            return None
+        source, copy = self._copy_roots
+        member = self._opened_paths.get(notebook_id)
+        return source / member.relative_to(copy) if member is not None else None
 
     @classmethod
     def from_record(
@@ -409,24 +460,41 @@ class HostClient:
 
     async def resolve(self, path: Path) -> str | None:
         catalog = await self.snapshot(kinds=("project", "notebook"))
-        roots = {
-            row["id"]: row.get("root")
-            for frame in catalog
-            if frame.kind == "project"
-            for row in [_object(frame.data.get("project"))]
-        }
         target = path.resolve()
-        for frame in catalog:
-            if frame.kind == "notebook":
-                book = _object(frame.data.get("notebook"))
-                root, member = roots.get(book.get("project_id")), book.get("path")
-                if (
-                    isinstance(root, str)
-                    and isinstance(member, str)
-                    and (Path(root) / member).resolve() == target
+        if self._copy_roots is not None:
+            source, copy = self._copy_roots
+            if target.is_relative_to(source) and not target.is_relative_to(copy):
+                target = (copy / target.relative_to(source)).resolve()
+        return next(
+            (book["id"] for book, file in _catalog_files(catalog) if file.resolve() == target),
+            None,
+        )
+
+    async def _opened_files(
+        self, served: Path, directory: bool, operations: Collection[str]
+    ) -> dict[str, Path]:
+        # A directory catalog may describe hundreds of books. Check their grants
+        # against the same ready snapshot that supplied their IDs.
+        _validate_operations(operations)
+        while True:
+            catalog, offered = await self._grants_catalog(("host", "project", "notebook"))
+            projects = _projects(catalog)
+            files: dict[str, Path] = {}
+            for book, path in _catalog_files(catalog, projects):
+                if path == served or (directory and path.is_relative_to(served)):
+                    self._check_grants(self._capabilities(offered, book), operations)
+                    files[book["id"]] = path
+            if directory:
+                if any(
+                    project.get("status") in {"indexed", "partial"}
+                    and project.get("root") is not None
+                    and Path(project["root"]) == served
+                    for project in projects.values()
                 ):
-                    return str(book["id"])
-        return None
+                    return files
+            elif files:
+                return files
+            await anyio.sleep(0.05)
 
     async def emit(
         self, notebook_id: str, event_type: str, data: object, *, key: str | None = None
@@ -453,10 +521,27 @@ class HostClient:
         kind = "host" if notebook_id is None else "notebook"
         return _operations(_record(await self.snapshot(kinds=(kind,)), kind, notebook_id))
 
+    async def _grants_catalog(
+        self, kinds: Collection[str]
+    ) -> tuple[tuple[HostEvent, ...], frozenset[str]]:
+        try:
+            catalog = await self.snapshot(kinds=kinds)
+            return catalog, _operations(_record(catalog, "host"))
+        except HostError as error:
+            if error.code != "invalid-response" and error.status not in {404, 405}:
+                raise
+            raise HostError(
+                "unsupported-protocol",
+                f"The host did not serve a v1 catalog. {TESTED_HOST}",
+                status=error.status,
+            ) from error
+
     async def capabilities(self, notebook_id: str) -> HostCapabilities:
-        catalog = await self.snapshot(kinds=("host", "notebook"))
-        offered = _operations(_record(catalog, "host"))
+        catalog, offered = await self._grants_catalog(("host", "notebook"))
         book = _record(catalog, "notebook", notebook_id)
+        return self._capabilities(offered, book)
+
+    def _capabilities(self, offered: frozenset[str], book: dict[str, Any]) -> HostCapabilities:
         served = offered.intersection(_operations(book))
         emulated = set()
         if "studio.variable.read" not in offered and "runtime.execute" in served:
@@ -468,20 +553,12 @@ class HostClient:
     async def require(self, notebook_id: str, operations: Collection[str]) -> None:
         """Check that the notebook grants or emulates every requested operation."""
 
-        if isinstance(operations, str) or any(
-            not isinstance(op, str) or not op for op in operations
-        ):
-            raise ValueError("operations must be a collection of operation names.")
-        try:
-            capabilities = await self.capabilities(notebook_id)
-        except HostError as error:
-            if error.code != "invalid-response" and error.status not in {404, 405}:
-                raise
-            raise HostError(
-                "unsupported-protocol",
-                f"The host did not serve a v1 catalog. {TESTED_HOST}",
-                status=error.status,
-            ) from error
+        _validate_operations(operations)
+        capabilities = await self.capabilities(notebook_id)
+        self._check_grants(capabilities, operations)
+
+    @staticmethod
+    def _check_grants(capabilities: HostCapabilities, operations: Collection[str]) -> None:
         unavailable = set(operations) - capabilities.served - capabilities.emulated
         if unavailable:
             denied = unavailable & capabilities.offered
@@ -642,12 +719,10 @@ class HostClient:
 
     async def _notebook_file(self, notebook_id: str) -> str:
         catalog = await self.snapshot(kinds=("project", "notebook"))
-        book = _record(catalog, "notebook", notebook_id)
-        project = _record(catalog, "project", book["project_id"])
-        root, path = project.get("root"), book.get("path")
-        if not isinstance(root, str) or not isinstance(path, str):
-            raise HostError("not-found", "The editor requires a file-backed notebook.")
-        return str(Path(root) / path)
+        for book, path in _catalog_files(catalog):
+            if book["id"] == notebook_id:
+                return str(path)
+        raise HostError("not-found", "The editor requires a file-backed notebook.")
 
     async def read_file(
         self, notebook_id: str, path: str, *, max_bytes: int = 64 * 1024 * 1024

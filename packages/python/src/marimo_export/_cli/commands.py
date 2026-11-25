@@ -7,7 +7,7 @@ from typing import Any
 from marimo_export._diagnostics import safe_diagnostic
 from marimo_export.host import HostClient, HostError, discover_hosts, open_host
 from marimo_export.recording import Recording, RecordingLimits, open_recording
-from marimo_export.standalone import RecordingPlan, record_notebook
+from marimo_export.standalone import RecordingPlan, _notebook_file, record_notebook
 
 
 def _summary(recording: Recording) -> dict[str, object]:
@@ -21,11 +21,11 @@ def _summary(recording: Recording) -> dict[str, object]:
 
 async def _inspect(arguments: argparse.Namespace) -> dict[str, Any]:
     async with open_host(
-        arguments.notebook,
+        _notebook_file(arguments.notebook),
         startup_timeout=arguments.startup_timeout,
         timeout=arguments.timeout,
         cache_cells=arguments.cache_cells,
-    ) as (host, notebook):
+    ) as (host, (notebook,)):
         await host.start(notebook)
         await host.run_cells(notebook)
         snapshot = await host.snapshot(notebook, kinds=("cell", "document", "variable"))

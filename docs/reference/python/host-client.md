@@ -22,7 +22,7 @@ from marimo_export.host import MediaHandle, open_host
 
 
 async def main():
-    async with open_host("report.py") as (host, notebook):
+    async with open_host("report.py") as (host, (notebook,)):
         await host.start(notebook)
         await host.run_cells(notebook)
         snapshot = await host.snapshot(notebook, kinds=("variable",))
@@ -43,11 +43,31 @@ asyncio.run(main())
 ```
 
 The quickstart's slider starts at 7, so the program prints `7`.
-`open_host` copies the notebook folder to a private temporary directory,
-links `__marimo__/cache` to the source folder's cache, and starts a marimo editor. Reads and edits address the
-copy. The context closes the client, reaps the processes it started, and
-removes the temporary directory on exit. Use `copy=False` to open the authored notebook for
-interactive editing. Changes made by the editor then reach the source file.
+
+### Files and directories
+
+`open_host(path)` yields `(host, notebook_ids)`. A file yields one ID. A
+directory yields the IDs in marimo's startup catalog, including notebooks
+in subdirectories. An indexed empty directory yields an empty tuple. If
+marimo marks the project index as partial, the tuple contains the notebooks
+it discovered. Use the catalog stream to observe subsequent changes.
+
+```python
+from pathlib import Path
+from marimo_export.host import open_host
+
+async with open_host("reports") as (host, notebook_ids):
+    selected = await host.resolve(Path("reports/monthly/revenue.py"))
+    if selected in notebook_ids:
+        await host.start(selected)
+```
+
+By default, the process serves a private copy of the project. For a file,
+the project root is its parent directory. The context closes the client,
+stops the processes it launched, and removes the copy on exit.
+Use `copy=False` to open the author's project for interactive editing.
+Edits in that editor reach the authored files. Recording ordinary input
+overrides requires a notebook in a private copy.
 
 ### Copy policy and preflight
 
@@ -62,10 +82,11 @@ from marimo_export.host import measure_copy, open_host
 
 exclude = (".artifacts", "results/**/*.tmp")
 budget = 128 * 1024**2
-required_bytes = measure_copy("report.py", exclude=exclude, limit=budget)
+required_bytes = measure_copy("reports", exclude=exclude, limit=budget)
 
-async with open_host("report.py", exclude=exclude, copy_limit=budget) as (host, notebook):
-    await host.start(notebook)
+async with open_host("reports", exclude=exclude, copy_limit=budget) as (host, notebooks):
+    for notebook in notebooks:
+        await host.start(notebook)
 ```
 
 `measure_copy(project, *, exclude=(), limit=None)` measures the bytes that

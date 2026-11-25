@@ -46,8 +46,10 @@ views own per-view grants for both the read and its media.
 ## Owning a notebook process
 
 `open_host()` launches the notebook environment's `marimo` executable on
-a private copy of the notebook folder. This keeps relative inputs
-accessible and directs document edits into the copy.
+a notebook file or a project directory. A private copy shares project
+environments and external data links. The client uses the host's catalog
+to resolve authored paths to notebook IDs. Only notebook files in the
+private copy qualify for ordinary input edits.
 
 The host inherits the notebook environment's marimo cache settings.
 `cache_cells=True` or `False` explicitly overrides the setting for an
