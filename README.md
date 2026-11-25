@@ -53,8 +53,9 @@ uv add marimo "marimo-export[producer]"
 ```
 
 Use the [tested marimo release](docs/reference/compatibility.md#python-and-marimo)
-in the notebook environment. For an application that reads or verifies an existing export, install the
-reader with `uv add marimo-export`.
+in the notebook environment. Use `uv add marimo-export` for an application
+that reads completed exports or connects to notebooks through the
+[host client](docs/reference/python/host-client.md).
 
 The [quickstart](docs/guide/getting-started.md) creates `report.py` and
 `report.export.yaml`, selecting weekly and monthly reports. Build and verify them:

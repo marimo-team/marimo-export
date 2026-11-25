@@ -1,4 +1,4 @@
-"""Validate the installed Python reader, CLI, and Agent Plugin."""
+"""Validate the installed Python reader, host client, CLI, and Agent Plugin."""
 
 from __future__ import annotations
 
@@ -120,6 +120,7 @@ def main(expected_version: str | None = None) -> None:
         raise RuntimeError("installed StateSpace must use its public spec module")
 
     from marimo_export.delivery import StagedDelivery, stage
+    from marimo_export.host import discover_hosts
     from marimo_export.observations import ObservedInputs
     from marimo_export.outputs import BlobAsset
     from marimo_export.sessions import Client, Session, connect
@@ -166,6 +167,8 @@ def main(expected_version: str | None = None) -> None:
         raise RuntimeError("marimo-export wheel contains an unexpected Agent Plugin file inventory")
     skill = export_agent.agent_skill()
     with tempfile.TemporaryDirectory() as directory:
+        if discover_hosts(directory=Path(directory)):
+            raise RuntimeError("host discovery returned a host for an empty directory")
         fixture = Path(__file__).resolve().parents[1] / "tests/fixtures/export/scalar-index.json"
         Path(directory, "index.json").write_bytes(fixture.read_bytes().rstrip(b"\n"))
         export = marimo_export.open_export(directory)

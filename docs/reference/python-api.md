@@ -13,7 +13,8 @@ Use Python 3.11–3.14 and install the producer to execute notebooks:
 uv add marimo "marimo-export[producer]"
 ```
 
-For a Python 3.10–3.14 application that reads existing exports, install
+For a Python 3.10–3.14 application that reads existing exports or connects
+to a running notebook through the [host client](python/host-client), install
 `marimo-export`. See [Compatibility](compatibility) for dependency details.
 
 Install format libraries in the environment that executes the notebook. For

@@ -7,7 +7,7 @@ description: Discover or start a local marimo host, run notebook cells, and read
 
 Use `marimo_export.host` to drive a local notebook over marimo's
 [host protocol](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md).
-Install `marimo-export[producer]` in the client environment and put the
+Install `marimo-export` in the client environment and put the
 [marimo executable](../compatibility#python-and-marimo) on the client's
 `PATH` to start a host.
 

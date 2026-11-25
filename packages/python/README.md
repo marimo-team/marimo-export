@@ -51,8 +51,9 @@ in the notebook environment. Declare the libraries your notebook uses there. For
 writes a Parquet table, or `vl-convert-python` when it renders a Vega-Lite
 chart as an image.
 
-To open or verify existing exports on Python 3.10–3.14, run
-`uv add marimo-export`.
+To read completed exports or connect to a running notebook with the
+[host client](https://marimo-team.github.io/marimo-export/reference/python/host-client),
+run `uv add marimo-export` on Python 3.10–3.14.
 
 ## Quickstart
 

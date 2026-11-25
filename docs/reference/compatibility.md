@@ -13,7 +13,7 @@ and one or more consumers. Check the boundary that matches your workflow.
 | Operation                                     | Python    | Installation                                                |
 | --------------------------------------------- | --------- | ----------------------------------------------------------- |
 | Open and verify an export                     | 3.10–3.14 | `uv add marimo-export`                                      |
-| Connect to a running host over HTTP           | 3.10–3.14 | `uv add "marimo-export[producer]"`                          |
+| Connect to a running host over HTTP           | 3.10–3.14 | `uv add marimo-export`                                      |
 | Prepare an export by executing notebook cells | 3.11–3.14 | Install the producer and marimo in the notebook environment |
 
 The tested host release is [marimo 0.26.0](https://pypi.org/project/marimo/0.26.0/).

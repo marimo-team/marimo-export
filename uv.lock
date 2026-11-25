@@ -1109,9 +1109,12 @@ version = "0.2.2"
 source = { editable = "packages/python" }
 dependencies = [
     { name = "agent-plugins" },
+    { name = "anyio" },
+    { name = "httpx" },
     { name = "idna" },
     { name = "msgspec" },
     { name = "packaging" },
+    { name = "psutil", marker = "sys_platform != 'android' and sys_platform != 'emscripten'" },
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "typing-extensions" },
@@ -1119,22 +1122,19 @@ dependencies = [
 
 [package.optional-dependencies]
 producer = [
-    { name = "anyio" },
     { name = "cryptography" },
-    { name = "httpx" },
-    { name = "psutil", marker = "sys_platform != 'android' and sys_platform != 'emscripten'" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "agent-plugins", specifier = ">=0.1.0" },
-    { name = "anyio", marker = "extra == 'producer'", specifier = ">=4" },
+    { name = "anyio", specifier = ">=4" },
     { name = "cryptography", marker = "extra == 'producer'", specifier = ">=42" },
-    { name = "httpx", marker = "extra == 'producer'", specifier = ">=0.28,<1" },
+    { name = "httpx", specifier = ">=0.28,<1" },
     { name = "idna", specifier = ">=3.7" },
     { name = "msgspec", specifier = ">=0.20" },
     { name = "packaging", specifier = ">=22" },
-    { name = "psutil", marker = "sys_platform != 'android' and sys_platform != 'emscripten' and extra == 'producer'", specifier = ">=6.0" },
+    { name = "psutil", marker = "sys_platform != 'android' and sys_platform != 'emscripten'", specifier = ">=6.0" },
     { name = "pydantic", specifier = ">=2.5" },
     { name = "pyyaml", specifier = ">=6.0.1" },
     { name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=2.3.1" },
