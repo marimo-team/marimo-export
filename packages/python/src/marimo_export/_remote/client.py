@@ -16,10 +16,10 @@ from urllib.parse import SplitResult, unquote, urljoin, urlsplit
 from marimo_export._diagnostics import safe_diagnostic
 from marimo_export._identity import ImplementationDriftError, require_implementation_stable
 from marimo_export._json import JsonObject, JsonValue, decode_json, json_object
+from marimo_export._sse import SSEError, SSEEvent, SSEParser
 from marimo_export.errors import TransportError
 
 from .auth import auth_headers, parse_server_address
-from .sse import SSEError, SSEEvent, SSEParser
 
 if TYPE_CHECKING:
     from .host import HostClient

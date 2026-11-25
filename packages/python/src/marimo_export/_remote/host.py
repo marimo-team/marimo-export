@@ -17,7 +17,7 @@ from uuid import uuid4
 from marimo_export._diagnostics import safe_diagnostic
 from marimo_export._json import JsonObject, JsonValue, decode_json_object
 from marimo_export._remote.auth import _loopback, parse_server_address
-from marimo_export._remote.sse import SSEError, SSEParser
+from marimo_export._sse import SSEError, SSEParser
 from marimo_export.errors import ExecutionError, TransportError
 
 _CHUNK = 64 * 1024

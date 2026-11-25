@@ -14,6 +14,7 @@ class SSEError(ValueError):
 class SSEEvent:
     event: str
     data: str
+    id: str | None = None
 
 
 class SSEParser:
@@ -29,6 +30,7 @@ class SSEParser:
         self._maximum = maximum_event_bytes
         self._buffer = bytearray()
         self._event = b""
+        self._id: bytes | None = None
         self._data: list[bytes] = []
         self._data_bytes = 0
         self._event_wire_bytes = 0
@@ -87,6 +89,7 @@ class SSEParser:
             event_bytes = self._event or b"message"
             try:
                 event = event_bytes.decode("utf-8", errors="strict")
+                event_id = self._id.decode("utf-8") if self._id is not None else None
                 data = b"\n".join(self._data).decode(
                     "utf-8",
                     errors="strict",
@@ -94,7 +97,7 @@ class SSEParser:
             except UnicodeDecodeError as error:
                 raise SSEError("Kernel stream contains invalid UTF-8.") from error
             self._reset()
-            return SSEEvent(event=event, data=data)
+            return SSEEvent(event=event, data=data, id=event_id)
 
         self._event_wire_bytes += wire_bytes
         if self._event_wire_bytes > self._maximum:
@@ -109,6 +112,8 @@ class SSEParser:
             if not value or len(value) > _MAX_EVENT_NAME_BYTES:
                 raise SSEError("Kernel event name is invalid.")
             self._event = value
+        elif field == b"id":
+            self._id = value
         elif field == b"data":
             if len(self._data) == _MAX_DATA_LINES:
                 raise SSEError("Kernel event has too many data lines.")
@@ -122,6 +127,7 @@ class SSEParser:
         return None
 
     def _reset(self) -> None:
+        self._id = None
         self._event = b""
         self._data = []
         self._data_bytes = 0

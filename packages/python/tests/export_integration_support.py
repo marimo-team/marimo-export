@@ -12,7 +12,7 @@ from uuid import uuid4
 from marimo_export import ExportSpec, capture
 from marimo_export import build as build_notebook_export
 from marimo_export._remote.managed import ManagedServer
-from marimo_export._remote.sse import SSEParser
+from marimo_export._sse import SSEParser
 from marimo_export.progress import CacheActivity
 from marimo_export.repository import ExportRepository
 from marimo_export.result import ExportResult
