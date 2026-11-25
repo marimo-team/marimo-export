@@ -23,6 +23,20 @@ export type {
 
 type ReadOptions = { readonly signal?: AbortSignal };
 
+export type RecordingLimits = {
+  readonly manifestBytes?: number;
+  readonly memberBytes?: number;
+  readonly totalBytes?: number;
+};
+
+function budget(value: number | undefined, fallback: number): number {
+  if (value === undefined) return fallback;
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError("Recording byte limits must be nonnegative safe integers.");
+  }
+  return value;
+}
+
 export interface Recording {
   readonly manifest: Manifest;
   state(selection?: string | JsonObject, options?: ReadOptions): Promise<RecordedState>;
@@ -32,14 +46,20 @@ export interface Recording {
 
 export async function openRecording(
   base: string | URL,
-  options: ReadOptions & { readonly fetch?: typeof globalThis.fetch } = {},
+  options: ReadOptions & {
+    readonly fetch?: typeof globalThis.fetch;
+    readonly limits?: RecordingLimits;
+  } = {},
 ): Promise<Recording> {
   const directory = normalizeBase(base);
   const fetcher = options.fetch ?? globalThis.fetch;
+  const manifestBytes = budget(options.limits?.manifestBytes, 16 * 1024 * 1024);
+  const memberBytes = budget(options.limits?.memberBytes, 64 * 1024 * 1024);
+  const totalBytes = budget(options.limits?.totalBytes, 512 * 1024 * 1024);
   const manifestPath = "recording.json";
   const manifest = parseManifest(
     await fetchBytes(fetcher, resolveExportUrl(directory, manifestPath), manifestPath, {
-      maxBytes: 16 * 1024 * 1024,
+      maxBytes: manifestBytes,
       ...(options.signal && { signal: options.signal }),
     }),
   );
@@ -50,6 +70,7 @@ export async function openRecording(
     inputs.set(canonicalJson(entry.inputs), entry);
   }
   async function verifiedBytes(path: string, ref: BlobRef, signal?: AbortSignal) {
+    if (ref.size > memberBytes) throw new RangeError("Recording member exceeds the byte limit.");
     const bytes = await fetchBytes(fetcher, resolveExportUrl(directory, path), path, {
       maxBytes: ref.size,
       expectedBytes: ref.size,
@@ -96,9 +117,11 @@ export async function openRecording(
             throw new Error("Recording references disagree on byte length.");
           return false;
         }
-        total += ref.size;
-        if (total > 512 * 1024 * 1024)
+        if (ref.size > memberBytes)
+          throw new RangeError("Recording member exceeds the byte limit.");
+        if (ref.size > totalBytes - total)
           throw new RangeError("Recording exceeds the verification byte limit.");
+        total += ref.size;
         objects.set(path, ref.size);
         return true;
       }

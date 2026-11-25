@@ -46,6 +46,7 @@ reference the same bytes.
 | `inputs`     | Map of input name to `"control"` or `"ordinary"`                                                                                           |
 | `states`     | Nonempty array of state entries                                                                                                            |
 | `default`    | One of the recorded state aliases                                                                                                          |
+| `outputs`    | Cell output selection, either `"all"` or an array of distinct nonempty host cell IDs                                                       |
 | `extensions` | Application records shared across states                                                                                                   |
 
 Each state entry has `names` (a nonempty array of aliases), `inputs` (a
@@ -60,6 +61,29 @@ An authoring tool can expand a matrix by taking the Cartesian product of the
 input domains. A recording lists the resulting complete vectors, allowing a
 reader to resolve the same state whether it originated in a matrix or an
 explicit row. A notebook with no inputs has an empty vector `{}`.
+
+## Cell output selection
+
+`outputs` identifies the authored cells whose output and console items the
+recorder retains in each state. Use `"all"` to capture every cell's display
+and console. Use an array of cell IDs to choose cells explicitly. Keep the
+notebook's structural records, including unselected cells, their executions
+and variable bindings, for either selection. A selected cell can produce an
+empty output or have no output item at all.
+
+To interpret an explicit selection, pair each `output` or `console`
+item's `execution_id` with its retained `execution` record. That execution
+must identify one authored `cell_id` in `outputs`. Reject an item whose
+owner is absent, ambiguous, or outside the selection. The report fixture
+selects `["c2"]`. Its snapshots still describe the slider in `c1`, and
+retain the rendered report produced by `c2`.
+
+Use `[]` to record named variable reads and structural records without
+capturing any output or console items. The
+[values-only fixture](fixtures/values-only/recording.json) retains both cells
+and the named read `total`. The read has independent media and can select
+any accessible variable. Preserve inline output data in the host's recorded
+event shape, including large media and embedded HTML.
 
 ## State document
 
@@ -166,10 +190,19 @@ Validate the manifest, each referenced state document, and the exact size and
 digest of each referenced media file. The media closure includes named reads,
 logical files, and extension media at both levels. Verification visits the
 files reachable through those references. Extra files beside a recording can
-belong to the application that serves it. Bound one manifest to
-16 MiB, one state or media file to 64 MiB, and the sum of distinct referenced
-state and media files to 512 MiB. Each JSON document accepts at most 100,000
-values including object keys and a maximum nesting depth of 256.
+belong to the application that serves it. Opening a recording reads the
+manifest. Selecting a state reads its state document. Media bytes are read
+on access or when verifying the entire recording.
+
+Size fields admit nonnegative safe integers through 9,007,199,254,740,991.
+Readers apply configurable byte budgets when opening a manifest, fetching a
+state or media file, and verifying the sum of distinct state and media files.
+The reference readers default to 16 MiB per manifest, 64 MiB per member and
+512 MiB for full verification. An application can raise the relevant budgets
+to read a larger recording, or lower them to restrict resource use. The
+manifest is counted against its own budget. Repeated references to one stored
+member count once in the verification total. Each JSON document accepts at
+most 100,000 values including object keys and a maximum nesting depth of 256.
 
 A digest detects changed bytes relative to the manifest supplied by the
 publisher. Applications that mount notebook HTML, SVG, or JavaScript choose

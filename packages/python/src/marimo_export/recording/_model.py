@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Annotated, Any, Literal, TypeVar
 
 import msgspec
@@ -16,13 +17,27 @@ MAX_MEMBER_BYTES = 64 * 1024 * 1024
 MAX_CLOSURE_BYTES = 512 * 1024 * 1024
 
 _Name = Annotated[str, msgspec.Meta(min_length=1)]
-_Size = Annotated[int, msgspec.Meta(ge=0, le=MAX_MEMBER_BYTES)]
 _Integer = Annotated[int, msgspec.Meta(ge=0, le=2**53 - 1)]
 _TOKEN = r"[a-z0-9][a-z0-9!#$&^_.+-]{0,126}"
 _MIME = re.compile(f"{_TOKEN}/{_TOKEN}")
 _NAMESPACE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+")
 _DIGEST = re.compile(r"[a-f0-9]{64}")
 _BAD_FILE_CHAR = re.compile(r"[\x00-\x1f\x7f:#?%\\]")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RecordingLimits:
+    """Byte budgets for opening the manifest, reading a member, and verifying the closure."""
+
+    manifest_bytes: int = MAX_MANIFEST_BYTES
+    member_bytes: int = MAX_MEMBER_BYTES
+    total_bytes: int = MAX_CLOSURE_BYTES
+
+    def __post_init__(self) -> None:
+        for name in ("manifest_bytes", "member_bytes", "total_bytes"):
+            value = getattr(self, name)
+            if type(value) is not int or not 0 <= value <= 2**53 - 1:
+                raise ValueError(f"{name} must be a nonnegative safe integer.")
 
 
 class RecordingError(ValueError):
@@ -35,7 +50,7 @@ class _Record(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
 
 class BlobRef(_Record, frozen=True):
     sha256: str
-    size: _Size
+    size: _Integer
 
     def __post_init__(self) -> None:
         if _DIGEST.fullmatch(self.sha256) is None:
@@ -125,12 +140,15 @@ class Manifest(_Record, frozen=True):
     provenance: Provenance
     catalog: tuple[Event, ...]
     inputs: dict[_Name, Literal["ordinary", "control"]]
+    outputs: Literal["all"] | tuple[_Name, ...]
     states: tuple[StateEntry, ...]
     default: _Name
     extensions: dict[str, Extension]
 
     def __post_init__(self) -> None:
         _snapshot(self.catalog)
+        if self.outputs != "all" and len(set(self.outputs)) != len(self.outputs):
+            raise RecordingError("Selected output cell IDs must be distinct.")
         _namespaces(self.extensions)
         names: set[str] = set()
         vectors: set[bytes] = set()

@@ -33,6 +33,7 @@ export type Manifest = {
     readonly document_etag: string | null;
   };
   readonly catalog: readonly Event[];
+  readonly outputs: "all" | readonly string[];
   readonly inputs: Readonly<Record<string, "control" | "ordinary">>;
   readonly states: readonly StateEntry[];
   readonly default: string;

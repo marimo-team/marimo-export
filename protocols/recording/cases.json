@@ -197,6 +197,63 @@
       "target": "state",
       "path": ["reads", "total", "accept"],
       "value": ["text/plain"]
+    },
+    {
+      "name": "invalid-output-selection",
+      "target": "manifest",
+      "path": ["outputs"],
+      "value": "some"
+    },
+    {
+      "name": "duplicate-selected-cell",
+      "target": "manifest",
+      "path": ["outputs"],
+      "value": ["c2", "c2"]
+    },
+    {
+      "name": "empty-cell-id",
+      "target": "manifest",
+      "path": ["outputs"],
+      "value": [""]
+    },
+    {
+      "name": "output-in-reads-only-recording",
+      "target": "manifest",
+      "path": ["outputs"],
+      "value": []
+    },
+    {
+      "name": "output-owned-by-unselected-cell",
+      "target": "state",
+      "path": ["notebook", 9, "data", "output", "execution_id"],
+      "value": "e1"
+    },
+    {
+      "name": "output-with-unknown-owner",
+      "target": "state",
+      "path": ["notebook", 9, "data", "output", "execution_id"],
+      "value": "missing"
+    },
+    {
+      "name": "console-owned-by-unselected-cell",
+      "target": "state",
+      "path": ["notebook", 9],
+      "value": {
+        "kind": "console",
+        "id": null,
+        "data": {
+          "console": {
+            "id": "line",
+            "execution_id": "e1",
+            "seq": 1,
+            "content": {
+              "kind": "text",
+              "stream": "stdout",
+              "text": "first\n"
+            }
+          }
+        }
+      }
     }
   ],
   "valid": [
@@ -257,6 +314,45 @@
       "target": "state",
       "path": ["reads", "total", "accept"],
       "value": ["text/plain", "*/*"]
+    },
+    {
+      "name": "select-all-cells",
+      "target": "manifest",
+      "path": ["outputs"],
+      "value": "all"
+    },
+    {
+      "name": "selected-cells-with-no-output",
+      "target": "manifest",
+      "path": ["outputs"],
+      "value": ["c1", "c2"]
+    },
+    {
+      "name": "selected-inline-output",
+      "target": "state",
+      "path": ["notebook", 9, "data", "output", "media", "data"],
+      "value": "<svg><text>Inline SVG</text></svg>"
+    },
+    {
+      "name": "console-owned-by-selected-cell",
+      "target": "state",
+      "path": ["notebook", 9],
+      "value": {
+        "kind": "console",
+        "id": null,
+        "data": {
+          "console": {
+            "id": "line",
+            "execution_id": "e-7",
+            "seq": 1,
+            "content": {
+              "kind": "text",
+              "stream": "stdout",
+              "text": "total = 42\n"
+            }
+          }
+        }
+      }
     }
   ]
 }

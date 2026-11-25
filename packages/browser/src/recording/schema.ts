@@ -1,9 +1,8 @@
 import { parsePortableJson, type JsonObject, type JsonValue } from "@marimo-team/portable-json";
 import { canonicalJson } from "../schema.js";
 import { isJsonNumber, isJsonString, isRecordValue } from "../value-types.js";
-import type { BlobRef, Manifest, Media, RecordedState, StateEntry } from "./types.js";
+import type { BlobRef, Event, Manifest, Media, RecordedState, StateEntry } from "./types.js";
 
-const BLOB_LIMIT = 64 * 1024 * 1024;
 const namespace = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+$/u;
 const mime = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/u;
 const digest = /^[0-9a-f]{64}$/u;
@@ -59,7 +58,7 @@ function entries(value: JsonValue | undefined, label: string) {
 
 function blob(ref: JsonObject): void {
   if (!digest.test(name(ref.sha256, "sha256"))) invalid("sha256");
-  if (integer(ref.size, "size") > BLOB_LIMIT) invalid("size");
+  integer(ref.size, "size");
 }
 
 export function validateMedia(value: JsonValue): asserts value is Media {
@@ -79,7 +78,7 @@ function extensions(value: JsonValue | undefined): void {
   }
 }
 
-function stream(value: JsonValue | undefined): void {
+function stream(value: JsonValue | undefined): asserts value is readonly Event[] {
   const events = array(value, "event stream");
   if (!events.length) invalid("empty event stream");
   for (const [index, item] of events.entries()) {
@@ -97,6 +96,7 @@ function validateManifest(value: JsonValue): asserts value is Manifest {
     "version",
     "provenance",
     "catalog",
+    "outputs",
     "inputs",
     "states",
     "default",
@@ -113,6 +113,11 @@ function validateManifest(value: JsonValue): asserts value is Manifest {
     if (provenance[key] !== null && !isJsonString(provenance[key])) invalid(key);
   }
   stream(manifest.catalog);
+  if (manifest.outputs !== "all") {
+    const selected = array(manifest.outputs, "outputs");
+    if (new Set(selected).size !== selected.length) invalid("duplicate output cell id");
+    for (const cell of selected) name(cell, "output cell id");
+  }
   extensions(manifest.extensions);
   const inputs = entries(manifest.inputs, "inputs");
   for (const [, kind] of inputs)
@@ -144,6 +149,25 @@ function validateManifest(value: JsonValue): asserts value is Manifest {
   if (!aliases.has(name(manifest.default, "default"))) invalid("default state");
 }
 
+function validateSelectedOutputs(events: readonly Event[], selected: readonly string[]): void {
+  const allowed = new Set(selected);
+  const owners = new Map<string, string | null>();
+  for (const { kind, data } of events) {
+    if (kind !== "execution") continue;
+    const execution = object(data.execution, "execution");
+    const id = name(execution.id, "execution id");
+    const cell = execution.cell_id === null ? null : name(execution.cell_id, "execution cell id");
+    if (owners.has(id) && owners.get(id) !== cell) invalid("conflicting execution owners");
+    owners.set(id, cell);
+  }
+  for (const { kind, data } of events) {
+    if (kind !== "output" && kind !== "console") continue;
+    const item = object(data[kind], kind);
+    const cell = owners.get(name(item.execution_id, "item execution id"));
+    if (cell == null || !allowed.has(cell)) invalid(`${kind} outside selected cells`);
+  }
+}
+
 function validateState(value: JsonValue, manifest: Manifest): asserts value is RecordedState {
   const state = fields(value, "state", [
     "notebook",
@@ -154,6 +178,7 @@ function validateState(value: JsonValue, manifest: Manifest): asserts value is R
     "extensions",
   ]);
   stream(state.notebook);
+  if (manifest.outputs !== "all") validateSelectedOutputs(state.notebook, manifest.outputs);
   extensions(state.extensions);
   const controls = entries(state.controls, "controls");
   const ids = new Set<string>();

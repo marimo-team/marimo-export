@@ -13,14 +13,12 @@ from marimo_export._secure_io import SecureReadError, read_relative_file
 from marimo_export.wire import canonical_json_bytes
 
 from ._model import (
-    MAX_CLOSURE_BYTES,
-    MAX_MANIFEST_BYTES,
-    MAX_MEMBER_BYTES,
     BlobRef,
     Manifest,
     Media,
     RecordedState,
     RecordingError,
+    RecordingLimits,
     StateEntry,
     decode_document,
     extension_media,
@@ -30,17 +28,26 @@ from ._model import (
 class Recording:
     """A manifest with lazy, digest-checked reads of its states and media."""
 
-    def __init__(self, path: str | os.PathLike[str]) -> None:
+    def __init__(
+        self, path: str | os.PathLike[str], *, limits: RecordingLimits | None = None
+    ) -> None:
+        if limits is not None and not isinstance(limits, RecordingLimits):
+            raise TypeError("Expected RecordingLimits or None.")
+        self._limits = limits if limits is not None else RecordingLimits()
         root = Path(path).expanduser().absolute()
         try:
             info = root.lstat()
             if not stat.S_ISDIR(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
                 raise RecordingError("The recording root must be a regular directory.")
             self._root = root.parent.resolve(strict=True) / root.name
-            data = read_relative_file(self._root, ("recording.json",), max_bytes=MAX_MANIFEST_BYTES)
+            data = read_relative_file(
+                self._root, ("recording.json",), max_bytes=self._limits.manifest_bytes
+            )
         except OSError as error:
             raise RecordingError(f"Cannot open recording.json: {error}") from error
         self._manifest = decode_document(data, Manifest, "recording.json")
+        outputs = self._manifest.outputs
+        self._outputs = None if outputs == "all" else frozenset(outputs)
         self._by_name = {alias: entry for entry in self._manifest.states for alias in entry.names}
         self._by_inputs = {
             canonical_json_bytes(entry.inputs): entry for entry in self._manifest.states
@@ -86,6 +93,8 @@ class Recording:
         state = decode_document(self._read("states", label, ref), RecordedState, label)
         if state.controls.keys() != self._control_names:
             raise RecordingError("State controls must match the manifest's control inputs.")
+        if self._outputs is not None:
+            _check_outputs(state, self._outputs)
         return state
 
     @staticmethod
@@ -108,7 +117,10 @@ class Recording:
     def _read(self, directory: str, name: str, ref: BlobRef) -> bytes:
         try:
             data = read_relative_file(
-                self._root, (directory, name), expected_size=ref.size, max_bytes=MAX_MEMBER_BYTES
+                self._root,
+                (directory, name),
+                expected_size=ref.size,
+                max_bytes=self._limits.member_bytes,
             )
         except SecureReadError as error:
             raise RecordingError(f"Cannot read {directory}/{name}: {error}") from error
@@ -129,7 +141,7 @@ class Recording:
                     raise RecordingError("Conflicting sizes for a content-addressed file.")
                 return False
             size += ref.size
-            if size > MAX_CLOSURE_BYTES:
+            if size > self._limits.total_bytes:
                 raise RecordingError(
                     "Recording states and media exceed the verification byte limit."
                 )
@@ -152,6 +164,32 @@ class Recording:
                     self.media(media)
 
 
-def open_recording(path: str | os.PathLike[str]) -> Recording:
+def _check_outputs(state: RecordedState, selected: frozenset[str]) -> None:
+    owners: dict[str, str | None] = {}
+    for event in state.notebook:
+        if event.kind != "execution":
+            continue
+        execution = event.data.get("execution")
+        if not isinstance(execution, dict):
+            continue
+        execution_id = execution.get("id")
+        if not isinstance(execution_id, str) or not execution_id:
+            continue
+        cell = execution.get("cell_id")
+        owner = cell if isinstance(cell, str) else None
+        if execution_id in owners and owner != owners[execution_id]:
+            raise RecordingError("A recorded execution names conflicting cell owners.")
+        owners[execution_id] = owner
+    for event in state.notebook:
+        if event.kind in {"output", "console"}:
+            item = event.data.get(event.kind)
+            execution_id = item.get("execution_id") if isinstance(item, dict) else None
+            if not isinstance(execution_id, str) or owners.get(execution_id) not in selected:
+                raise RecordingError(f"A recorded {event.kind} must belong to a selected cell.")
+
+
+def open_recording(
+    path: str | os.PathLike[str], *, limits: RecordingLimits | None = None
+) -> Recording:
     """Open recording.json in a local recording directory."""
-    return Recording(path)
+    return Recording(path, limits=limits)

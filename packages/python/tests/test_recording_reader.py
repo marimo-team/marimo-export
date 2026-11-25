@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from marimo_export.recording import RecordingError, open_recording
+from marimo_export.recording import RecordingError, RecordingLimits, open_recording
 
 _PROTOCOL = Path(__file__).resolve().parents[3] / "protocols" / "recording"
 _REPORT = _PROTOCOL / "fixtures" / "report"
@@ -147,3 +147,47 @@ def test_state_read_refuses_symlinked_member_directory(report: Path) -> None:
     paths.symlink_to(moved, target_is_directory=True)
     with pytest.raises(RecordingError):
         recording.state("weekly")
+
+
+def test_empty_output_selection_keeps_structural_events_and_named_reads() -> None:
+    recording = open_recording(_PROTOCOL / "fixtures" / "values-only")
+    assert recording.manifest.outputs == ()
+    state = recording.default_state
+    assert any(event.kind == "cell" for event in state.notebook)
+    assert all(event.kind not in {"output", "console"} for event in state.notebook)
+    assert recording.media(state.reads["total"].media) == b"42"
+    recording.verify()
+
+
+def test_reader_applies_manifest_and_member_limits_at_read_time() -> None:
+    with pytest.raises(RecordingError):
+        open_recording(_REPORT, limits=RecordingLimits(manifest_bytes=0))
+    refs = open_recording(_REPORT).default_state.reads
+    tiny = open_recording(_REPORT, limits=RecordingLimits(member_bytes=1))
+    with pytest.raises(RecordingError):
+        tiny.media(refs["total"].media)
+    small = open_recording(_REPORT, limits=RecordingLimits(member_bytes=2))
+    assert small.media(refs["total"].media) == b"42"
+    with pytest.raises(RecordingError):
+        small.state("weekly")
+
+
+def test_total_byte_limit_counts_each_referenced_file_once() -> None:
+    total = sum(
+        p.stat().st_size for folder in ("states", "media") for p in (_REPORT / folder).iterdir()
+    )
+    open_recording(_REPORT, limits=RecordingLimits(total_bytes=total)).verify()
+    with pytest.raises(RecordingError):
+        open_recording(_REPORT, limits=RecordingLimits(total_bytes=total - 1)).verify()
+
+
+def test_media_reference_size_can_exceed_the_default_read_limit(report: Path) -> None:
+    size = (64 << 20) + 1
+    _mutate(report, {"target": "state", "path": ["reads", "total", "media", "size"], "value": size})
+    recording = open_recording(report)
+    media = recording.default_state.reads["total"].media
+    assert media.size == size
+    with pytest.raises(RecordingError, match="byte read limit"):
+        recording.media(media)
+    with pytest.raises(RecordingError, match="file size"):
+        open_recording(report, limits=RecordingLimits(member_bytes=size)).media(media)

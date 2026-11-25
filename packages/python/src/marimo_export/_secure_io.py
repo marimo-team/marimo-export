@@ -92,7 +92,8 @@ def read_relative_file(
         raise ValueError("expected a relative file path")
     for component in components:
         _validate_component(component)
-    _validate_max_bytes(max_bytes)
+    if type(max_bytes) is not int or max_bytes < 0:
+        raise TypeError("max_bytes must be a nonnegative integer")
     if expected_size is not None:
         _validate_expected_size(expected_size)
         if expected_size > max_bytes:

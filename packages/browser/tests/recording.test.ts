@@ -12,13 +12,14 @@ const base = new URL("https://example.test/sub/recording/");
 function fixture(
   overrides: Map<string, string> = new Map(),
   requests: string[] = [],
+  directory = report,
 ): typeof fetch {
   return async (request) => {
     const url = request instanceof Request ? request.url : String(request);
     if (!url.startsWith(base.href)) throw new Error("Unexpected recording URL");
     const member = url.slice(base.href.length);
     requests.push(member);
-    return new Response(overrides.get(member) ?? (await readFile(new URL(member, report))));
+    return new Response(overrides.get(member) ?? (await readFile(new URL(member, directory))));
   };
 }
 
@@ -56,6 +57,17 @@ describe("recording", () => {
     expect(new Set(requests).size).toBe(requests.length);
   });
 
+  test("opens a recording that publishes a named read and no displayed outputs", async () => {
+    const recording = await openRecording(base, {
+      fetch: fixture(new Map(), [], new URL("../values-only/", report)),
+    });
+    expect(recording.manifest.outputs).toEqual([]);
+    const state = await recording.state();
+    expect(state.notebook.some(({ kind }) => kind === "cell")).toBe(true);
+    expect(new TextDecoder().decode(await recording.media(state.reads.total!.media))).toBe("42");
+    await recording.verify();
+  });
+
   test.each([
     ...suite.cases.map((item) => ({ ...item, valid: false })),
     ...suite.valid.map((item) => ({ ...item, valid: true })),
@@ -91,6 +103,35 @@ describe("recording", () => {
     expect((await recording.state("weekly")).widgets?.values).toEqual({ "c1-0": 7 });
     await expect(recording.state("fortnight")).rejects.toThrow(/widget value/);
     await expect(recording.verify()).rejects.toThrow(/widget value/);
+  });
+
+  test("applies byte budgets at the operation that reads each member", async () => {
+    const bytes = await readFile(new URL("recording.json", report));
+    await expect(
+      openRecording(base, {
+        fetch: fixture(),
+        limits: { manifestBytes: bytes.length - 1 },
+      }),
+    ).rejects.toThrow(/limit/);
+    const recording = await openRecording(base, {
+      fetch: fixture(),
+      limits: { manifestBytes: bytes.length, memberBytes: 0 },
+    });
+    await expect(recording.state()).rejects.toThrow(/member/);
+    const lazy = await openRecording(base, { fetch: fixture(), limits: { totalBytes: 0 } });
+    expect((await lazy.state()).reads.total!.variable).toBe("summary");
+    await expect(lazy.verify()).rejects.toThrow(/verification byte limit/);
+  });
+
+  test("admits a larger declared member when the caller raises its budget", async () => {
+    const original = await openRecording(base, { fetch: fixture() });
+    const size = 65 * 1024 * 1024;
+    const manifest = change(original.manifest, ["states", 0, "state", "size"], size);
+    const fetch = fixture(new Map([["recording.json", JSON.stringify(manifest)]]));
+    const recording = await openRecording(base, { fetch });
+    await expect(recording.state()).rejects.toThrow(/member/);
+    const raised = await openRecording(base, { fetch, limits: { memberBytes: size } });
+    await expect(raised.state()).rejects.toThrow(/unexpected size/);
   });
 
   test("rejects changed media with the original byte length", async () => {

@@ -12,6 +12,12 @@ or by its complete inputs. In the
 the weekly report has `days = 7` and a named read `total` containing
 the JSON number `42`.
 
+`recording.json` declares which cell outputs a reader can replay. `"all"`
+retains output and console from all cells. An array of cell IDs selects their
+outputs and console while retaining the notebook structure. An empty array
+keeps the structure and named reads. The report fixture selects cell `c2`
+and also records the named read `total`.
+
 ## Read in Python
 
 Run this example at the repository root with `marimo-export` installed:
@@ -63,6 +69,32 @@ The reader checks referenced state and media bytes against their recorded
 size and SHA-256 digest. `verify()` traverses all states, including media in
 application extensions. Rendering a notebook's interactive content can run
 code with access to the page.
+
+## Read larger recordings
+
+Opening a recording reads its manifest. Selecting a state fetches its state
+document, which can include large inline cell outputs. Media reads fetch
+individual content-addressed files. The default byte budgets are 16 MiB for
+a manifest, 64 MiB for each state or media file, and 512 MiB across distinct
+state and media files during `verify()`. Each budget accepts a nonnegative
+safe integer. A zero budget permits zero bytes at that boundary.
+
+To allow a 96 MiB state document, raise the per-member budget on the reader.
+The other two budgets keep their defaults.
+
+```python
+from marimo_export.recording import RecordingLimits, open_recording
+
+recording = open_recording(
+    "protocols/recording/fixtures/report",
+    limits=RecordingLimits(member_bytes=96 * 1024**2),
+)
+```
+
+In the browser, pass `{ limits: { memberBytes: 96 * 1024 ** 2 } }` to
+`openRecording()`. Use `manifest_bytes` and `total_bytes` in Python or
+`manifestBytes` and `totalBytes` in the browser to adjust the manifest
+and verification budgets.
 
 ## Application data
 
