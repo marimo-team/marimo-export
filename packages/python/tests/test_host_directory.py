@@ -104,3 +104,58 @@ async def test_rebinding_a_private_notebook_to_an_author_file_forbids_ordinary_e
             with pytest.raises(HostError, match="owned notebook copy"):
                 await driver.move({"total": 3})
         assert source.read_text(encoding="utf-8") == _NOTEBOOK
+
+
+@pytest.mark.application
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cache_prefix", [False, True], ids=["adjacent", "prefix"])
+async def test_private_project_caches_are_fresh_on_each_launch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cache_prefix: bool
+) -> None:
+    project = tmp_path / "research"
+    nested = project / "reports"
+    nested.mkdir(parents=True)
+    author_entries = []
+    for folder in (project, nested):
+        (folder / "analysis.py").write_text(_NOTEBOOK, encoding="utf-8")
+        author_cache = folder / "__marimo__" / "cache"
+        author_cache.mkdir(parents=True)
+        entry = author_cache / "author-entry"
+        entry.write_text("warm cache", encoding="utf-8")
+        author_entries.append(entry)
+    shared_prefix = tmp_path / "shared-prefix"
+    if cache_prefix:
+        monkeypatch.setenv("PYTHONPYCACHEPREFIX", str(shared_prefix))
+    else:
+        monkeypatch.delenv("PYTHONPYCACHEPREFIX", raising=False)
+
+    private_roots = []
+    for launch in range(2):
+        async with open_host(project, command=_MARIMO, share_cache=False, cache_cells=True) as (
+            host,
+            ids,
+        ):
+            catalog = await host.snapshot(kinds=("project",))
+            root = next(
+                Path(event.data["project"]["root"]) for event in catalog if event.kind == "project"
+            )
+            private_roots.append(root)
+            cache_folders = list(root.parent.glob("**/__marimo__/cache"))
+            assert all(not list(cache.iterdir()) for cache in cache_folders)
+            assert len(ids) == 2
+            for book in ids:
+                assert host.owns(book)
+                await host.start(book)
+                run = await host.run_cells(book)
+                assert run["state"]["outcome"]["kind"] == "succeeded"
+            caches = list(root.parent.glob("**/__marimo__/cache"))
+            assert {cache.parent.parent.name for cache in caches} == {"research", "reports"}
+            assert all(list(cache.iterdir()) for cache in caches)
+            marker = next(cache for cache in caches if cache.parent.parent.name == "reports")
+            (marker / "reader-entry").write_text(f"launch {launch}", encoding="utf-8")
+        assert not root.parent.exists()
+    assert private_roots[0] != private_roots[1]
+    for entry in author_entries:
+        assert list(entry.parent.iterdir()) == [entry]
+        assert entry.read_text(encoding="utf-8") == "warm cache"
+    assert not shared_prefix.exists()

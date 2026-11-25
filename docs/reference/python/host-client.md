@@ -71,9 +71,13 @@ overrides requires a notebook in a private copy.
 
 ### Copy policy and preflight
 
-A private copy shares the author's computation cache and links Python
-virtual environments (identified by `pyvenv.cfg`) and conda environments
-(identified by `conda-meta/`). A launcher such as `command=("uv", "run", "marimo")`
+A private copy links marimo's default computation cache to the author's cache.
+Set `share_cache=False` to start with a fresh cache for every notebook in the copy.
+The host removes these caches on exit. This option requires `copy=True`.
+
+The copy links Python virtual environments (identified by `pyvenv.cfg`) and
+conda environments (identified by `conda-meta/`). A launcher such as
+`command=("uv", "run", "marimo")`
 can use the project's existing environment. Links to external data retain
 their targets. Writes through those links reach the original files.
 
@@ -135,7 +139,9 @@ hosts, add the following to its [inline script metadata](https://peps.python.org
 With the standard cache location, later hosts reuse computations through the
 linked cache directory. When the host inherits `PYTHONPYCACHEPREFIX`, marimo
 mirrors each private notebook path under that prefix. Unset it in the
-launch environment to share entries across owned hosts.
+launch environment when you want owned hosts to share entries. With
+`share_cache=False`, the launcher places an inherited prefix inside the
+temporary directory for that launch.
 
 In marimo 0.26.0, restoring a cached matplotlib figure can leave later
 cells with a missing `marimo._output.mpl` error. A slider defined by one

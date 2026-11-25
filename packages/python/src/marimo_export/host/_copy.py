@@ -81,7 +81,7 @@ def _real_directory(path: Path) -> None:
         raise ValueError(f"Shared marimo cache must reside in a regular directory: {path}")
 
 
-def share_cache(source: Path, target: Path) -> None:
+def link_cache(source: Path, target: Path) -> None:
     """Link a private notebook directory's computation cache to the author's cache."""
     state = source / "__marimo__"
     _real_directory(state)
@@ -217,7 +217,12 @@ def _copy_link(path: Path, output: Path, source: Path, target: Path, info: os.st
 
 
 def copy_notebook(
-    notebook: Path, target: Path, copy_limit: int | None = None, exclude: Collection[str] = ()
+    notebook: Path,
+    target: Path,
+    copy_limit: int | None = None,
+    exclude: Collection[str] = (),
+    *,
+    share_cache: bool = True,
 ) -> Path:
     """Copy a notebook project into target and return the served file or directory."""
     patterns = _patterns(exclude)
@@ -248,5 +253,6 @@ def copy_notebook(
             shutil.copystat(path, output, follow_symlinks=False)
         if placement == "file" and not stat.S_ISREG(output.lstat().st_mode):
             raise OSError(f"Notebook file changed while copying: {path}")
-    share_cache(source, target)
+    if share_cache:
+        link_cache(source, target)
     return target if notebook == source else target / notebook.name

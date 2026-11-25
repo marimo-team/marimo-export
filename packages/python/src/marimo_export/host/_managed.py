@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import functools
 import math
 import os
 import secrets
@@ -24,7 +25,7 @@ import msgspec
 
 from marimo_export._diagnostics import record_cleanup_failure
 
-from ._copy import copy_notebook, share_cache
+from ._copy import copy_notebook, link_cache
 from ._discovery import HostRecord, _directory, _read, _Record, owned_records
 from ._startup_output import StartupOutput
 
@@ -175,7 +176,7 @@ def _share_nested_caches(files: Mapping[str, Path], project: Path, copied: Path)
         ):
             original = project / directory.relative_to(copied)
             if original.is_dir() and original.resolve() == original:
-                share_cache(original, directory)
+                link_cache(original, directory)
 
 
 @asynccontextmanager
@@ -187,6 +188,7 @@ async def open_host(
     environment: Mapping[str, str] | None = None,
     key_factory: Callable[[], str] | None = None,
     copy: bool = True,
+    share_cache: bool = True,
     copy_limit: int | None = None,
     exclude: Collection[str] = (),
     startup_timeout: float = 60.0,
@@ -196,11 +198,13 @@ async def open_host(
 ) -> AsyncIterator[tuple[HostClient, tuple[str, ...]]]:
     """Serve a notebook file or directory and yield the client and cataloged notebook IDs.
 
-    A private copy shares the author's computation cache. Pass `copy=False`
-    to edit the author's notebook in place. `copy_limit` bounds bytes written
-    for files on a filesystem that requires a full copy. `arguments` follows
-    the notebook path on the marimo edit command. `environment` supplies the
-    child's environment, including the executable search path and state directory.
+    A private copy shares the author's computation cache by default. Pass
+    `share_cache=False` to give the copy a fresh cache for this launch.
+    Pass `copy=False` to edit the author's notebook in place, using its own
+    cache. `copy_limit` bounds bytes written on a filesystem that requires a
+    full copy. `arguments` follows the notebook path on the marimo edit command.
+    `environment` supplies the child's environment, including the executable
+    search path and state directory.
     """
 
     from ._client import TESTED_HOST, HostClient, HostError
@@ -215,6 +219,10 @@ async def open_host(
         raise TypeError("arguments must be a sequence of edit arguments.")
     if not isinstance(copy, bool):
         raise TypeError("copy must be a boolean.")
+    if not isinstance(share_cache, bool):
+        raise TypeError("share_cache must be a boolean.")
+    if not copy and not share_cache:
+        raise ValueError("share_cache=False requires a private copy.")
     if copy_limit is not None and (type(copy_limit) is not int or copy_limit < 0 or not copy):
         raise ValueError("copy_limit requires a private copy and a nonnegative byte count.")
     if exclude and not copy:
@@ -247,16 +255,26 @@ async def open_host(
     child_env = dict(os.environ if environment is None else environment)
     executable = shutil.which(command[0], path=os.pathsep.join(os.get_exec_path(child_env)))
     if executable is None:
-        raise FileNotFoundError(f"Executable not found: {command[0]}")
+        raise FileNotFoundError(errno.ENOENT, "Executable not found", command[0])
     executable = os.path.abspath(executable)
     temporary = tempfile.TemporaryDirectory(prefix="marimo-export-host-") if copy else None
     try:
         served = source
         if temporary is not None:
-            target = Path(temporary.name).resolve() / (project.name or "project")
+            scratch = Path(temporary.name).resolve()
+            target = scratch / (project.name or "project")
             served = await anyio.to_thread.run_sync(
-                copy_notebook, source, target, copy_limit, exclude
+                functools.partial(
+                    copy_notebook, source, target, copy_limit, exclude, share_cache=share_cache
+                )
             )
+            if not share_cache:
+                # marimo mirrors notebook caches under Python's bytecode cache prefix.
+                for key in child_env:
+                    if key == "PYTHONPYCACHEPREFIX" or (
+                        os.name == "nt" and key.upper() == "PYTHONPYCACHEPREFIX"
+                    ):
+                        child_env[key] = str(scratch / f"{target.name}.pycache")
         working_directory = served if directory else served.parent
         records = working_directory / _directory(child_env)
         token = secrets.token_urlsafe(32)
@@ -342,10 +360,11 @@ async def open_host(
                 try:
                     with anyio.fail_after(max(0, deadline - anyio.current_time())):
                         files = await client._opened_files(served, directory, required_operations)
-                        if copy:
+                        if copy and share_cache:
                             await anyio.to_thread.run_sync(
                                 _share_nested_caches, files, project, working_directory
                             )
+                        if copy:
                             client._copy_roots = project, working_directory
                             client._opened_paths = files
                     client.timeout = timeout

@@ -422,3 +422,14 @@ async def test_host_readiness_and_client_calls_have_independent_deadlines(tmp_pa
         with pytest.raises(HostError) as caught:
             await host.snapshot()
         assert caught.value.code == "timeout"
+
+
+@pytest.mark.asyncio
+async def test_missing_host_executable_identifies_the_requested_filename(tmp_path: Path) -> None:
+    notebook = tmp_path / "report.py"
+    notebook.touch()
+    executable = str(tmp_path / "missing-marimo")
+    with pytest.raises(FileNotFoundError, match="Executable not found") as caught:
+        async with open_host(notebook, command=(executable,)):
+            pytest.fail("The requested executable is absent")
+    assert caught.value.filename == executable
