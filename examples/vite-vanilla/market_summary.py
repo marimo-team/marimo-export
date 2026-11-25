@@ -1,22 +1,15 @@
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import polars as pl
-from marimo_export.outputs import BlobAsset
-
-_MEDIA_TYPE = "application/vnd.marimo-export.market-summary.v1+json"
-_SCHEMA = "marimo-export.market-summary.v1"
 
 
-def encode(prices: pl.DataFrame, *, currency: str) -> BlobAsset:
-    """Return the period summary consumed by the market dashboard."""
+def summarize(prices: pl.DataFrame) -> dict[str, Any]:
+    """Return period metrics for the selected market prices."""
 
     if prices.is_empty():
         raise ValueError("prices must contain at least one row")
-    if len(currency) != 3 or not currency.isascii() or not currency.isupper():
-        raise ValueError("currency must be a three-letter uppercase code")
     dates = prices.get_column("Date")
     first_session = dates.min()
     last_session = dates.max()
@@ -42,9 +35,8 @@ def encode(prices: pl.DataFrame, *, currency: str) -> BlobAsset:
     if average_return is None:
         raise ValueError("prices must contain closing prices")
 
-    payload: dict[str, Any] = {
-        "schema": _SCHEMA,
-        "currency": currency,
+    return {
+        "currency": "USD",
         "first_session": first_session.isoformat(),
         "last_session": last_session.isoformat(),
         "session_count": dates.n_unique(),
@@ -54,15 +46,3 @@ def encode(prices: pl.DataFrame, *, currency: str) -> BlobAsset:
         "leader": period_returns[0],
         "period_returns": period_returns,
     }
-    return BlobAsset(
-        data=json.dumps(
-            payload,
-            ensure_ascii=False,
-            allow_nan=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8"),
-        media_type=_MEDIA_TYPE,
-        filename="market-summary.json",
-        metadata={"schema": _SCHEMA},
-    )

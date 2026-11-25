@@ -5,20 +5,19 @@
   "type": "module",
   "scripts": {
     "build": "vp build",
-    "capture": "uv run --locked --package marimo-export-vite-vanilla-example marimo-export capture --spec finance.export.yaml --output public/export --replace",
     "check": "vp check",
     "dev": "vp dev --host 127.0.0.1",
     "notebook": "uv run --locked --package marimo-export-vite-vanilla-example marimo edit finance.py",
     "preview": "vp preview --host 127.0.0.1",
-    "export": "uv run --locked --package marimo-export-vite-vanilla-example marimo-export build finance.py --spec finance.export.yaml --output public/export --replace",
     "test": "node tests/dev-transform.mjs",
-    "verify:export": "uv run --locked --package marimo-export-vite-vanilla-example marimo-export verify public/export",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "record": "uv run --locked --package marimo-export-vite-vanilla-example marimo-export record finance.py --plan finance.plan.yaml --output public/recording --replace",
+    "verify:recording": "uv run --locked --package marimo-export-vite-vanilla-example marimo-export verify public/recording"
   },
   "dependencies": {
     "@marimo-team/marimo-export": "workspace:*",
     "@marimo-team/portable-json": "workspace:*",
-    "hyparquet": "catalog:",
+    "@uwdata/flechette": "catalog:",
     "vega-embed": "catalog:"
   },
   "devDependencies": {

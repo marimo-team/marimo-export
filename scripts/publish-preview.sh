@@ -115,13 +115,13 @@ Packages built from \`main\` after CI and GitHub Pages pass for the same commit.
 Install the notebook producer:
 
 \`\`\`console
-uv pip install marimo "marimo-export[producer] @ $wheel_url"
+uv pip install marimo "marimo-export @ $wheel_url"
 \`\`\`
 
 Install the CLI as a tool:
 
 \`\`\`console
-uv tool install --force --with marimo "marimo-export[producer] @ $wheel_url"
+uv tool install --force --with marimo "marimo-export @ $wheel_url"
 \`\`\`
 
 Install the matching browser package:
@@ -130,7 +130,7 @@ Install the matching browser package:
 pnpm add "$npm_url"
 \`\`\`
 
-For a notebook with inline script metadata, declare \`marimo-export[producer] @ $wheel_url\` alongside marimo. Downstream CI can pin these URLs to test this exact build.
+For a notebook with inline script metadata, declare \`marimo-export @ $wheel_url\` alongside marimo. Downstream CI can pin these URLs to test this exact build.
 
 This release keeps the newest $retained matching package builds. Install from PyPI and npm for released versions. The preview tag stays on its original commit; the versioned assets and provenance identify each build.
 
@@ -166,7 +166,7 @@ if ! grep -qxF "$version" <<<"$stale"; then
 marimo-export \`$version\` from this pull request is available as a [preview build]($release_url):
 
 \`\`\`console
-uv pip install marimo "marimo-export[producer] @ $wheel_url"
+uv pip install marimo "marimo-export @ $wheel_url"
 pnpm add "$npm_url"
 \`\`\`
 EOF

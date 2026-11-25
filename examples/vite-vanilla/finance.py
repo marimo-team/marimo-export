@@ -8,10 +8,7 @@
 #     "traitlets==5.14.3",
 #     "yfinance==1.3.0",
 # ]
-# requires-python = ">=3.10"
-#
-# [tool.marimo-export]
-# imports = ["market_summary"]
+# requires-python = ">=3.11"
 # ///
 
 import marimo
@@ -26,9 +23,10 @@ def _():
     import polars as pl
     import yfinance as yf
 
+    from market_summary import summarize
     from quote_detail import QuoteDetail
 
-    return QuoteDetail, alt, mo, pl, yf
+    return QuoteDetail, alt, mo, pl, summarize, yf
 
 
 @app.cell
@@ -183,6 +181,12 @@ def _(df, mo, pl, symbols_selector):
     return (selected_prices,)
 
 
+@app.cell
+def _(selected_prices, summarize):
+    market_summary = summarize(selected_prices)
+    return (market_summary,)
+
+
 @app.cell(hide_code=True)
 def _(mo, pl, selected_prices):
     _latest_prices = selected_prices.group_by("Symbol", maintain_order=True).tail(1).select(
@@ -257,8 +261,9 @@ def _(alt, chart_width, selected_prices):
         )
         .configure_view(stroke=None)
     )
+    performance_spec = performance.to_dict()
     performance
-    return (performance,)
+    return performance, performance_spec
 
 
 @app.cell(hide_code=True)
@@ -273,21 +278,18 @@ def _(mo, pl, quote_detail, selected_prices, symbols_selector):
         pl.col("Date").cast(pl.String)
     ).to_dicts()
     quote_detail.widget.symbol = symbols_selector.value[0]
-    market_explorer = quote_detail.widget
     mo.vstack([mo.md("## Inspect one quote"), quote_detail])
-    return (market_explorer,)
+    return
 
 
 @app.cell
 def _(mo):
     mo.md(r"""
-    ## Export contract
+    ## Record the dashboard
 
-    `finance.export.yaml` prepares five named states. Every state publishes
-    the same five outputs: `market_summary`, `price_history`,
-    `performance_chart`, `performance_snapshot`, and `market_explorer`.
-    Python, TypeScript, agents, and the dashboard can read the resulting
-    notebook export after this notebook process stops.
+    `finance.plan.yaml` names five watchlists. For each state the dashboard
+    reads the market summary, the price table as Arrow, and the performance
+    chart as a Vega-Lite specification and a PNG image.
     """)
     return
 

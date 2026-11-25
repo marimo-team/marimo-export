@@ -1,0 +1,75 @@
+.quote-detail {
+  color: var(--foreground, #0f172a);
+  display: grid;
+  gap: 18px;
+}
+.quote-detail header {
+  align-items: end;
+  display: flex;
+  justify-content: space-between;
+}
+.quote-detail header div {
+  display: grid;
+  gap: 2px;
+}
+.quote-detail header span,
+.quote-stats span {
+  color: var(--muted-foreground, #64748b);
+  font-size: 12px;
+}
+.quote-detail header strong {
+  font-family: Lora, serif;
+  font-size: 20px;
+}
+.quote-detail select {
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+  min-height: 34px;
+  padding: 4px 30px 4px 10px;
+}
+.quote-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+.quote-stats div {
+  border-left: 1px solid var(--border, #e2e8f0);
+  display: grid;
+  gap: 3px;
+  padding-left: 14px;
+}
+.quote-stats div:first-child {
+  border-left: 0;
+  padding-left: 0;
+}
+.quote-stats strong {
+  font-family: "Fira Mono", monospace;
+  font-size: 14px;
+}
+.quote-detail svg {
+  height: auto;
+  width: 100%;
+}
+.quote-line {
+  fill: none;
+  stroke: #0880ea;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 3;
+}
+.quote-guide {
+  stroke: var(--border, #e2e8f0);
+  stroke-dasharray: 4 5;
+}
+@media (max-width: 520px) {
+  .quote-stats {
+    gap: 12px;
+    grid-template-columns: 1fr;
+  }
+  .quote-stats div {
+    border-left: 0;
+    padding-left: 0;
+  }
+}

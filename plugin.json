@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "marimo-export",
-  "description": "Turn selected marimo notebook states into verified exports and static applications.",
+  "description": "Record selected marimo notebook states and build static applications that read them.",
   "author": {
     "name": "marimo team"
   },

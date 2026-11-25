@@ -1,0 +1,10 @@
+default_state: weekly
+states:
+  weekly: {}
+  monthly:
+    days: 30
+outputs: []
+widgets: false
+reads:
+  summary: { variable: summary, accept: [application/json] }
+  report: { variable: report }

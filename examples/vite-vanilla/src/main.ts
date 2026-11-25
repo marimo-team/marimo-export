@@ -1,13 +1,13 @@
-import { imageLoader, loadOutputs, openExport } from "@marimo-team/marimo-export";
-import type { MountedView, NotebookExport, ExportState } from "@marimo-team/marimo-export";
-import { anyWidgetLoader } from "@marimo-team/marimo-export/loader/anywidget";
-import { parquetRowsLoader } from "@marimo-team/marimo-export/loader/parquet";
-import type { ParquetRow, ParquetValue } from "@marimo-team/marimo-export/loader/parquet";
-import { vegaLiteLoader } from "@marimo-team/marimo-export/loader/vegalite";
-import { formatPreparedQuery, resolvePreparedQuery } from "@marimo-team/marimo-export/prepared";
-
-import { marketSummaryLoader } from "./market-summary";
-import type { MarketSummary } from "./market-summary";
+import {
+  openRecording,
+  type Recording,
+  type RecordedState,
+} from "@marimo-team/marimo-export/recording";
+import { tableFromIPC } from "@uwdata/flechette";
+import embed from "vega-embed";
+import { parseMarketSummary, type MarketSummary } from "./market-summary";
+import { showQuotes } from "./quote-detail.js";
+import "./quote-detail.css";
 import "./style.css";
 
 interface ViewCopy {
@@ -20,15 +20,10 @@ interface ViewCopy {
 interface PriceRow {
   readonly "Close Change": number;
   readonly Close: number;
-  readonly Date: ParquetValue | undefined;
+  readonly Date: Date;
   readonly High: number;
   readonly Low: number;
   readonly Symbol: string;
-}
-
-interface MountedSet {
-  readonly controller: AbortController;
-  readonly views: readonly MountedView[];
 }
 
 const views = new Map<string, ViewCopy>([
@@ -107,163 +102,122 @@ let chartHost = required<HTMLElement>("#performance-chart");
 let explorerHost = required<HTMLElement>("#market-explorer");
 let snapshotHost = required<HTMLElement>("#performance-snapshot");
 
-let notebookExport: NotebookExport | undefined;
-let mounted: MountedSet | undefined;
+let recording: Recording;
 let active: AbortController | undefined;
-let revision = 0;
-let transition = Promise.resolve();
+let release: (() => void) | undefined;
 
 void start();
 
 async function start(): Promise<void> {
   try {
-    const root = new URLSearchParams(location.search).get("export") ?? "./export/";
-    const opened = await openExport(root);
-    await opened.verify();
-    notebookExport = opened;
-    renderViewButtons(opened);
-    requestView(viewFromQuery(opened));
+    recording = await openRecording("./recording/");
+    const states = new Set(recording.manifest.states.flatMap((entry) => entry.names));
+    viewButtons.replaceChildren(
+      ...[...views.entries()]
+        .filter(([name]) => states.has(name))
+        .map(([name, copy]) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.dataset.view = name;
+          button.textContent = copy.button;
+          button.addEventListener("click", () => requestView(name));
+          return button;
+        }),
+    );
+    const name = new URL(location.href).searchParams.get("view") ?? recording.manifest.default;
+    requestView(states.has(name) && views.has(name) ? name : recording.manifest.default);
   } catch (error) {
     showError(error);
   }
 }
 
-function renderViewButtons(value: NotebookExport): void {
-  const buttons = [...views.entries()]
-    .filter(([name]) => hasState(value, name))
-    .map(([name, copy]) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.view = name;
-      button.textContent = copy.button;
-      button.addEventListener("click", () => requestView(name));
-      return button;
-    });
-  viewButtons.replaceChildren(...buttons);
-}
-
 function requestView(name: string): void {
-  const state = notebookExport?.state(name);
   const copy = views.get(name);
-  if (state === undefined || copy === undefined) return;
-
-  const nextRevision = ++revision;
+  if (copy === undefined) return;
   active?.abort();
   const controller = new AbortController();
   active = controller;
   setBusy(name, true);
-  transition = transition.then(
-    () => renderView(name, state, copy, nextRevision, controller),
-    () => renderView(name, state, copy, nextRevision, controller),
-  );
+  void renderView(name, copy, controller.signal).catch((error) => {
+    if (!controller.signal.aborted) showError(error);
+  });
 }
 
-async function renderView(
-  alias: string,
-  state: ExportState,
-  copy: ViewCopy,
-  nextRevision: number,
-  controller: AbortController,
-): Promise<void> {
-  const { signal } = controller;
-  try {
-    const {
-      price_history: rowsValue,
-      market_summary: summary,
-      performance_chart: chart,
-      performance_snapshot: image,
-      market_explorer: widget,
-    } = await loadOutputs(
-      state,
-      {
-        price_history: parquetRowsLoader(),
-        market_summary: marketSummaryLoader(),
-        performance_chart: vegaLiteLoader({ actions: false, renderer: "svg" }),
-        performance_snapshot: imageLoader(),
-        market_explorer: anyWidgetLoader(),
-      },
-      { signal },
-    );
-    signal.throwIfAborted();
-    if (nextRevision !== revision) return;
+function read(state: RecordedState, name: string, mimetype: string, signal: AbortSignal) {
+  const value = state.reads[name];
+  if (value?.media.mimetype !== mimetype) throw new Error(`Expected ${name} as ${mimetype}.`);
+  return recording.media(value.media, { signal });
+}
 
-    const rows = parseRows(rowsValue);
-    assertMarketRows(rows, summary);
-    const nextChartHost = stagingHost(chartHost);
-    const nextExplorerHost = stagingHost(explorerHost);
-    const nextSnapshotHost = stagingHost(snapshotHost);
-    const stagingArea = document.createElement("div");
-    stagingArea.setAttribute("aria-hidden", "true");
-    stagingArea.style.position = "fixed";
-    stagingArea.style.inset = "0 auto auto -100000px";
-    stagingArea.style.pointerEvents = "none";
-    stagingArea.style.visibility = "hidden";
-    nextChartHost.style.width = `${chartHost.getBoundingClientRect().width}px`;
-    nextExplorerHost.style.width = `${explorerHost.getBoundingClientRect().width}px`;
-    nextSnapshotHost.style.width = `${snapshotHost.getBoundingClientRect().width}px`;
-    stagingArea.append(nextChartHost, nextExplorerHost, nextSnapshotHost);
-    document.body.append(stagingArea);
-    const mountController = new AbortController();
-    const abortStagedMounts = () => mountController.abort(signal.reason);
-    signal.addEventListener("abort", abortStagedMounts, { once: true });
-    const nextViews: MountedView[] = [];
-    let committed = false;
-    try {
-      nextViews.push(await chart.mount(nextChartHost, { signal: mountController.signal }));
-      nextViews.push(await widget.mount(nextExplorerHost, { signal: mountController.signal }));
-      nextViews.push(await image.mount(nextSnapshotHost, { signal: mountController.signal }));
-      const snapshot = nextSnapshotHost.querySelector<HTMLImageElement>("img");
-      if (snapshot === null) throw new Error("The chart snapshot is missing.");
-      await imageReady(snapshot, signal);
-      signal.throwIfAborted();
-      if (nextRevision !== revision) {
-        signal.removeEventListener("abort", abortStagedMounts);
-        mountController.abort();
-        await disposeViews(nextViews);
-        stagingArea.remove();
-        return;
-      }
-
-      const url = new URL(location.href);
-      url.search = formatPreparedQuery(state, url.search);
-      signal.removeEventListener("abort", abortStagedMounts);
-      const previous = mounted;
-      const chartId = chartHost.id;
-      const explorerId = explorerHost.id;
-      const snapshotId = snapshotHost.id;
-      nextChartHost.style.removeProperty("width");
-      nextExplorerHost.style.removeProperty("width");
-      nextSnapshotHost.style.removeProperty("width");
-      chartHost.replaceWith(nextChartHost);
-      nextChartHost.id = chartId;
-      explorerHost.replaceWith(nextExplorerHost);
-      nextExplorerHost.id = explorerId;
-      snapshotHost.replaceWith(nextSnapshotHost);
-      nextSnapshotHost.id = snapshotId;
-      chartHost = nextChartHost;
-      explorerHost = nextExplorerHost;
-      snapshotHost = nextSnapshotHost;
-      stagingArea.remove();
-      mounted = { controller: mountController, views: nextViews };
-      committed = true;
-      history.replaceState(history.state, "", url);
-      renderMarketView(rows, summary, copy);
-      setBusy(alias, false);
-      errorPanel.hidden = true;
-      await disposeMounted(previous);
-    } catch (error) {
-      signal.removeEventListener("abort", abortStagedMounts);
-      if (!committed) {
-        mountController.abort();
-        await disposeViews(nextViews);
-        stagingArea.remove();
-      }
-      throw error;
+async function renderView(alias: string, copy: ViewCopy, signal: AbortSignal): Promise<void> {
+  const state = await recording.state(alias, { signal });
+  const [table, metrics, chart, snapshot] = await Promise.all([
+    read(state, "price_history", "application/vnd.apache.arrow.stream", signal),
+    read(state, "market_summary", "application/json", signal),
+    read(state, "performance_chart", "application/json", signal),
+    read(state, "performance_snapshot", "image/png", signal),
+  ]);
+  signal.throwIfAborted();
+  const rows = parseRows(table);
+  const summary = parseMarketSummary(metrics);
+  assertMarketRows(rows, summary);
+  const spec = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(chart));
+  const chartWidth = () => Math.max(180, Math.floor(chartHost.clientWidth) - 58);
+  spec.width = chartWidth();
+  spec.height = spec.width < 500 ? 215 : 340;
+  const nextChart = stagingHost(chartHost);
+  const nextExplorer = stagingHost(explorerHost);
+  const nextSnapshot = stagingHost(snapshotHost);
+  showQuotes(nextExplorer, rows);
+  const image = new Image();
+  image.alt = `Relative performance for ${copy.title}`;
+  const url = URL.createObjectURL(new Blob([new Uint8Array(snapshot)], { type: "image/png" }));
+  image.src = url;
+  nextSnapshot.append(image);
+  let drawn: Awaited<ReturnType<typeof embed>> | undefined;
+  let previousWidth = spec.width;
+  const observer = new ResizeObserver(() => {
+    const width = chartWidth();
+    if (drawn && width !== previousWidth) {
+      previousWidth = width;
+      drawn.view
+        .width(width)
+        .height(width < 500 ? 215 : 340)
+        .run();
     }
+  });
+  const dispose = () => {
+    observer.disconnect();
+    drawn?.finalize();
+    URL.revokeObjectURL(url);
+  };
+  try {
+    drawn = await embed(nextChart, spec, { actions: false, renderer: "svg" });
+    await image.decode();
+    signal.throwIfAborted();
+    for (const [previous, next] of [
+      [chartHost, nextChart],
+      [explorerHost, nextExplorer],
+      [snapshotHost, nextSnapshot],
+    ] as const) {
+      next.id = previous.id;
+      previous.replaceWith(next);
+    }
+    chartHost = nextChart;
+    explorerHost = nextExplorer;
+    snapshotHost = nextSnapshot;
+    release?.();
+    release = dispose;
+    observer.observe(nextChart);
+    const locationUrl = new URL(location.href);
+    locationUrl.searchParams.set("view", alias);
+    history.replaceState(history.state, "", locationUrl);
+    renderMarketView(rows, summary, copy);
+    setBusy(alias, false);
+    errorPanel.hidden = true;
   } catch (error) {
-    if (!signal.aborted && nextRevision === revision) showError(error);
-  } finally {
-    if (active === controller) active = undefined;
+    dispose();
+    throw error;
   }
 }
 
@@ -333,15 +287,24 @@ function marketRow(row: PriceRow, periodReturn: number, currency: string): HTMLT
   return result;
 }
 
-function parseRows(values: readonly ParquetRow[]): readonly PriceRow[] {
-  const rows = values.map((value) => ({
-    "Close Change": numberValue(value["Close Change"]),
-    Close: requiredNumber(value.Close, "Close"),
-    Date: value.Date,
-    High: requiredNumber(value.High, "High"),
-    Low: requiredNumber(value.Low, "Low"),
-    Symbol: requiredString(value.Symbol, "Symbol"),
-  }));
+function parseRows(bytes: Uint8Array): readonly PriceRow[] {
+  const values = tableFromIPC(bytes, { useDate: true }).toArray();
+  const rows = values.map((value) => {
+    if (!(value.Date instanceof Date) || !Number.isFinite(value.Date.valueOf())) {
+      throw new Error("The price table needs a trading date.");
+    }
+    return {
+      "Close Change":
+        value["Close Change"] == null
+          ? Number.NaN
+          : requiredNumber(value["Close Change"], "Close Change"),
+      Close: requiredNumber(value.Close, "Close"),
+      Date: value.Date,
+      High: requiredNumber(value.High, "High"),
+      Low: requiredNumber(value.Low, "Low"),
+      Symbol: String(value.Symbol),
+    };
+  });
   if (rows.length === 0) throw new Error("The selected market view has no prices.");
   return rows;
 }
@@ -354,7 +317,7 @@ function groupBySymbol(rows: readonly PriceRow[]): ReadonlyMap<string, readonly 
     grouped.set(row.Symbol, values);
   }
   for (const values of grouped.values()) {
-    values.sort((left, right) => epochMilliseconds(left.Date) - epochMilliseconds(right.Date));
+    values.sort((left, right) => left.Date.getTime() - right.Date.getTime());
   }
   if (grouped.size === 0) throw new Error("The selected market view has no companies.");
   return grouped;
@@ -380,26 +343,6 @@ function showError(cause: unknown): void {
   errorPanel.hidden = false;
   errorMessage.textContent = "Reload the page to try again.";
   status.textContent = "Market data could not be opened";
-}
-
-function viewFromQuery(value: NotebookExport): string {
-  let state: ExportState;
-  try {
-    state = resolvePreparedQuery(value.defaultState, location.search);
-  } catch (error) {
-    console.warn(error);
-    return "baseline";
-  }
-  return [...views.keys()].find((name) => state.aliases.includes(name)) ?? "baseline";
-}
-
-function hasState(value: NotebookExport, name: string): boolean {
-  try {
-    value.state(name);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function cell(value: string, className: string): HTMLTableCellElement {
@@ -434,64 +377,9 @@ function formatDate(value: number, length: "short" | "long"): string {
   }).format(value);
 }
 
-function epochMilliseconds(value: ParquetValue | undefined): number {
-  if (value instanceof Date) return value.valueOf();
-  if (isParquetString(value)) return Date.parse(value);
-  if (!isParquetNumber(value) && !isParquetBigInt(value)) return Number.NaN;
-  let result = Number(value);
-  const magnitude = Math.abs(result);
-  if (magnitude < 100_000) return result * 86_400_000;
-  if (magnitude < 100_000_000_000) return result * 1000;
-  while (Math.abs(result) > 8_640_000_000_000_000) result /= 1000;
-  return result;
-}
-
-function numberValue(value: ParquetValue | undefined): number {
-  return value === null || value === undefined ? Number.NaN : Number(value);
-}
-
-function requiredNumber(value: ParquetValue | undefined, name: string): number {
-  const result = numberValue(value);
-  if (!Number.isFinite(result)) throw new Error(`${name} must be numeric.`);
-  return result;
-}
-
-function requiredString(value: ParquetValue | undefined, name: string): string {
-  if (!isParquetString(value) || value.length === 0) throw new Error(`${name} must be a string.`);
-  return value;
-}
-
-function isParquetString(value: ParquetValue | undefined): value is string {
-  return Object.prototype.toString.call(value) === "[object String]";
-}
-
-function isParquetNumber(value: ParquetValue | undefined): value is number {
-  return Object.prototype.toString.call(value) === "[object Number]";
-}
-
-function isParquetBigInt(value: ParquetValue | undefined): value is bigint {
-  return Object.prototype.toString.call(value) === "[object BigInt]";
-}
-
-async function disposeMounted(value: MountedSet | undefined): Promise<void> {
-  if (value === undefined) return;
-  value.controller.abort();
-  await disposeViews(value.views);
-}
-
-async function disposeViews(values: readonly MountedView[]): Promise<void> {
-  const results = await Promise.allSettled(values.map((value) => Promise.resolve(value.dispose())));
-  const rejected = results.find(
-    (result): result is PromiseRejectedResult => result.status === "rejected",
-  );
-  if (rejected !== undefined) throw rejected.reason;
-}
-
-async function imageReady(image: HTMLImageElement, signal: AbortSignal): Promise<void> {
-  signal.throwIfAborted();
-  if (!image.complete) await image.decode();
-  signal.throwIfAborted();
-  if (image.naturalWidth === 0) throw new Error("The chart snapshot could not be decoded.");
+function requiredNumber(value: number, name: string): number {
+  if (!Number.isFinite(value)) throw new Error(`${name} must be numeric.`);
+  return Number(value);
 }
 
 function required<T extends Element>(selector: string): T {
@@ -501,9 +389,6 @@ function required<T extends Element>(selector: string): T {
 }
 
 window.addEventListener("pagehide", () => {
-  revision += 1;
   active?.abort();
-  const current = mounted;
-  mounted = undefined;
-  void disposeMounted(current);
+  release?.();
 });

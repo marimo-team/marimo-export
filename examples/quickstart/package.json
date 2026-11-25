@@ -7,12 +7,12 @@
     "build": "vp build",
     "check": "vp check",
     "dev": "vp dev --host 127.0.0.1",
-    "export": "uv run --locked --package marimo-export marimo-export build report.py --spec report.export.yaml --output public/export --replace",
-    "notebook": "uv run --locked --package marimo-export marimo edit report.py",
+    "notebook": "uv run --locked --group test --package marimo-export marimo edit report.py",
     "preview": "vp preview --host 127.0.0.1",
     "test": "node tests/dev-transform.mjs",
     "typecheck": "tsc --noEmit",
-    "verify:export": "uv run --locked --package marimo-export marimo-export verify public/export"
+    "record": "uv run --locked --group test --package marimo-export marimo-export record report.py --plan report.plan.yaml --output public/recording --replace",
+    "verify:recording": "uv run --locked --group test --package marimo-export marimo-export verify public/recording"
   },
   "dependencies": {
     "@marimo-team/marimo-export": "workspace:*"
