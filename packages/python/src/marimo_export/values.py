@@ -40,7 +40,6 @@ MAX_SIZE_POINTS = 3_600
 MAX_JSON_VALUES = 100_000
 
 _MAX_JSON_DEPTH = 256
-_MAX_SAFE_INTEGER = 2**53 - 1
 
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _INDEX = re.compile(r"(?:0|[1-9][0-9]*)")
@@ -303,7 +302,7 @@ def represent(
     value: object,
     accept: Iterable[str],
     *,
-    scale: float = 1.0,
+    scale: float = 2.0,
     size: Size | None = None,
 ) -> Representation:
     """Represent ``value`` in the first accepted media type it supports.
@@ -316,7 +315,8 @@ def represent(
     PyArrow tables, represents as ``application/json``.
 
     ``scale`` multiplies the pixel density of the PNG images this function
-    renders and keeps their display size. ``size`` draws a copy of a figure or
+    renders and keeps their display size. The default matches marimo's
+    double-density matplotlib rendering. ``size`` draws a copy of a figure or
     chart at that size and leaves ``value`` unchanged. Display methods ignore
     it.
 
@@ -399,23 +399,37 @@ def _displayed(media_type: str, data: object, metadata: object) -> Representatio
     if payload is None:
         return None
     size = metadata if isinstance(metadata, Mapping) else {}
-    return Representation(
-        media_type,
-        payload,
-        _dimension(size.get("width")),
-        _dimension(size.get("height")),
-    )
+    width, height = _dimension(size.get("width")), _dimension(size.get("height"))
+    pixels = _png_dimensions(media_type, payload)
+    if pixels is not None:
+        if width is not None and height is None:
+            height = max(1, round(width * pixels[1] / pixels[0]))
+        elif height is not None and width is None:
+            width = max(1, round(height * pixels[0] / pixels[1]))
+    return Representation(media_type, payload, width, height)
+
+
+def _png_dimensions(media_type: str, data: bytes) -> tuple[int, int] | None:
+    if (
+        media_type != "image/png"
+        or len(data) < 24
+        or data[:8] != _PNG_SIGNATURE
+        or data[12:16] != b"IHDR"
+    ):
+        return None
+    width = int.from_bytes(data[16:20], "big")
+    height = int.from_bytes(data[20:24], "big")
+    return (width, height) if width and height else None
 
 
 def _rendered(media_type: str, data: bytes, density: float) -> Representation:
     """Return rendered bytes with a PNG's display size, its pixels over ``density``."""
 
-    if media_type != "image/png" or data[:8] != _PNG_SIGNATURE or data[12:16] != b"IHDR":
+    pixels = _png_dimensions(media_type, data)
+    if pixels is None:
         return Representation(media_type, data)
-    width = int.from_bytes(data[16:20], "big")
-    height = int.from_bytes(data[20:24], "big")
     return Representation(
-        media_type, data, _dimension(width / density), _dimension(height / density)
+        media_type, data, _dimension(pixels[0] / density), _dimension(pixels[1] / density)
     )
 
 
@@ -735,9 +749,8 @@ def _data_source(value: object, calls: _Calls) -> _Source:
             return None
         try:
             data = _json_bytes(value)
-        except _JsonLimit as error:
-            reason = f"{str(error)[:1].upper()}{str(error)[1:]}."
-            raise RepresentationTooLarge(reason, (reason,)) from error
+        except RepresentationTooLarge:
+            raise
         except ValueError as error:
             reason = str(error)
             calls.note(reason[:1].upper() + reason[1:])
@@ -748,22 +761,17 @@ def _data_source(value: object, calls: _Calls) -> _Source:
 
 
 def _json_bytes(value: object) -> bytes:
+    try:
+        data = _json_data(value, "", 0, [0])
+    except _JsonLimit as error:
+        reason = f"{str(error)[:1].upper()}{str(error)[1:]}."
+        raise RepresentationTooLarge(reason, (reason,)) from error
     return json.dumps(
-        _json_form(value),
+        data,
         allow_nan=False,
         ensure_ascii=False,
         separators=(",", ":"),
     ).encode("utf-8")
-
-
-def _json_form(value: object) -> object:
-    """Return ``value`` as JSON data, or raise ``ValueError`` naming the part.
-
-    JSON outputs in exports and ``application/json`` representations share
-    this conversion.
-    """
-
-    return _json_data(value, "", 0, [0])
 
 
 def _part(path: str) -> str:
@@ -783,11 +791,7 @@ def _json_data(value: object, path: str, depth: int, count: list[int]) -> object
         raise ValueError(f"{_part(path)} nests deeper than {_MAX_JSON_DEPTH} levels")
     value = _plain(value, path, count)
     _count(count, 1)
-    if value is None or isinstance(value, (bool, str)):
-        return value
-    if isinstance(value, int):
-        if abs(value) > _MAX_SAFE_INTEGER:
-            raise ValueError(f"{_part(path)} is an integer beyond 2**53 - 1")
+    if value is None or isinstance(value, (bool, int, str)):
         return value
     if isinstance(value, (float, decimal.Decimal)):
         number = float(value)

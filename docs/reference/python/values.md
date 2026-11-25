@@ -60,7 +60,7 @@ represent(
     value: object,
     accept: Iterable[str],
     *,
-    scale: float = 1.0,
+    scale: float = 2.0,
     size: Size | None = None,
 ) -> Representation
 ```
@@ -147,7 +147,7 @@ when it is data:
 | ---------------------------------------------------- | ---------------------------------------------------- |
 | `None`, booleans, text, mappings with text keys      | The same value                                       |
 | Lists, tuples, and dataclass instances               | Arrays, and objects keyed by field name              |
-| Integers up to 2\*\*53 - 1, finite floats, `Decimal` | Numbers, for a `Decimal` within the range of a float |
+| Python integers, finite floats, `Decimal`            | Numbers, for a `Decimal` within the range of a float |
 | NaN, and pandas and NumPy `NaT`                      | `null`                                               |
 | `date`, `datetime`, `time`                           | ISO 8601 text, such as `2015-02-04T09:41:00+01:00`   |
 | `timedelta`                                          | Seconds                                              |
@@ -156,11 +156,17 @@ when it is data:
 | pandas, Polars, or PyArrow table with unique columns | A list of row objects keyed by column name           |
 | pandas or Polars series, PyArrow array               | A list of its items                                  |
 
+A JSON read writes integer IDs as decimal digits, including `9223372036854775809`.
+Use a lossless JSON parser when consuming large integer IDs in JavaScript.
+The [portable JSON rules](../portable-json) apply to input vectors and recording
+metadata.
+
 A datetime keeps its wall time and offset. Each value and each object key counts
 toward `MAX_JSON_VALUES` (100,000), as in portable JSON. A larger JSON form
 raises `RepresentationTooLarge`, a `RepresentationError`, and a table or array
 fails that way before its items are read, so filter or aggregate it in the
-notebook. Infinite numbers, larger integers, mappings with other keys, and other
+notebook. The host reports `too-large` for this limit. Infinite numbers,
+mappings with other keys, and other
 objects have no JSON form, and `RepresentationError` names the part that failed,
 such as `The item at ["total"] is infinite.`
 
@@ -175,14 +181,17 @@ such as `The item at ["total"] is infinite.`
 
 A matplotlib PNG displays at 100 CSS pixels per inch of figure size, as marimo
 shows figures whatever their DPI, and a chart PNG displays at the chart's size.
-`scale` multiplies the pixel density of the PNG images that `represent()`
-renders, and of rasterized artists inside a matplotlib PDF or SVG. A PNG
-rendered with `scale=2` has twice as many pixels in each direction as its
-display size, so it stays sharp on a high-density screen.
+`scale` multiplies the pixel density of rendered PNGs and rasterized artists
+inside a matplotlib PDF or SVG. At the default `scale=2`, matplotlib draws
+a PNG at twice the figure's DPI. Its display width and height come from the
+cropped PNG dimensions, rounded to the nearest CSS pixel. A Vega-Lite chart
+at the default scale has two image pixels per CSS pixel.
 
-Display methods can report a size through IPython metadata, such as
-`{"width": 300}` returned beside `_repr_png_()` data. Media without a reported
-size, including the PDF and SVG that `represent()` renders, leave both fields
+Display methods can report a size through IPython metadata. For a 40 by 20
+pixel PNG, `{"width": 300}` returned beside `_repr_png_()` data gives a
+display size of 300 by 150 CSS pixels. Supplying both dimensions sets each
+explicitly. Media without a reported size, including the PDF and SVG that
+`represent()` renders, leave both fields
 `None`. A `Representation` raises `ValueError` for a malformed media type or a
 size that is not a positive integer, and `TypeError` when `data` is not bytes.
 
