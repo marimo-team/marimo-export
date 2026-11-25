@@ -106,7 +106,7 @@ With `on`, marimo signs new entries and recomputes entries it cannot verify
 against a trusted key. Set `verification = "strict"` to fail the operation
 on an unverifiable entry. Trust a signer only if you would run their Python
 code. Project files and notebook metadata cannot set this policy.
-[marimo cache signing and trust](https://github.com/marimo-team/marimo/blob/cfc323fa2/docs/api/caching.md#cache-signing-and-trust)
+[marimo cache signing and trust](https://github.com/marimo-team/marimo/blob/0.26.0/docs/api/caching.md#cache-signing-and-trust)
 
 A written notebook export carries content digests for its assets.
 `marimo-export verify` checks those digests independently of the producer's

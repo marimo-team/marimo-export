@@ -352,6 +352,8 @@ def _write_pyproject(
         if python_package is not None
         else _published_packages(package_version)[0]
     )
+    if not any(_requirement_name(item) == "marimo" for item in requirements):
+        requirements.append("marimo")
     requirements.append(requirement)
     rendered = [
         "[project]",

@@ -49,10 +49,11 @@ or [compare deployment options](docs/why.md).
 Install the producer with [uv](https://docs.astral.sh/uv/) in a Python 3.11–3.14 project:
 
 ```bash
-uv add "marimo-export[producer]"
+uv add marimo "marimo-export[producer]"
 ```
 
-For an application that reads or verifies an existing export, install the
+Use the [tested marimo release](docs/reference/compatibility.md#python-and-marimo)
+in the notebook environment. For an application that reads or verifies an existing export, install the
 reader with `uv add marimo-export`.
 
 The [quickstart](docs/guide/getting-started.md) creates `report.py` and

@@ -12,8 +12,10 @@ kernel runtime and controls its startup and shutdown.
 Most producers should use `build()`, `prepare()`, or `capture()`. Those calls own
 or borrow the required lifecycle. Use the APIs on this page when the application
 already owns the kernel object, runtime context, hooks, and cleanup order.
-Host integration requires the marimo revision selected by the `producer` extra. Run `uv run marimo-export doctor` in the host environment before
-constructing the integration.
+Install the [tested marimo release](../compatibility#python-and-marimo) and
+`marimo-export[producer]` in the host environment. Run
+`uv run marimo-export doctor` there before constructing the integration.
+For a client connecting over HTTP, use the [host client](host-client).
 
 ## Ownership map
 

@@ -9,20 +9,16 @@ else:
     import tomli as tomllib
 
 from marimo_export._marimo.compat.cache.probe import (
-    MARIMO_RELEASE_COMMIT,
+    MARIMO_VERSION,
     require_cache_capabilities,
 )
 
 
-def test_producer_dependency_matches_the_cache_adapter() -> None:
+def test_workspace_host_matches_the_cache_adapter() -> None:
     require_cache_capabilities()
 
     root = Path(__file__).parents[3]
-    with (root / "packages/python/pyproject.toml").open("rb") as stream:
+    with (root / "pyproject.toml").open("rb") as stream:
         package = tomllib.load(stream)
 
-    dependencies = package["project"]["optional-dependencies"]["producer"]
-    assert (
-        f"marimo @ git+https://github.com/marimo-team/marimo.git@{MARIMO_RELEASE_COMMIT}"
-        in dependencies
-    )
+    assert f"marimo=={MARIMO_VERSION}" in package["tool"]["uv"]["constraint-dependencies"]

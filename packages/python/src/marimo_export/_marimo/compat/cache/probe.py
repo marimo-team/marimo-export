@@ -30,7 +30,7 @@ def require_cache_capabilities() -> None:
         observed_version = version("marimo")
     except PackageNotFoundError as error:
         raise CompatibilityError(
-            "install marimo-export[producer] to execute notebooks",
+            "install marimo and marimo-export[producer] in the notebook environment",
             code="marimo_incompatible",
         ) from error
     if observed_version != MARIMO_VERSION:

@@ -174,11 +174,11 @@ def test_doctor_reports_effective_repository_and_exact_marimo_check(
         lambda: CheckResult(
             name="marimo",
             status="pass",
-            message="Marimo 0.25.2 matches the supported adapter.",
+            message="Marimo 0.26.0 matches the supported adapter.",
             details={
-                "adapter": "private-marimo-0.25.2",
+                "adapter": "private",
                 "release_commit": "8" * 40,
-                "version": "0.25.2",
+                "version": "0.26.0",
             },
         ),
     )
@@ -201,11 +201,11 @@ def test_doctor_reports_effective_repository_and_exact_marimo_check(
     assert result["repository"]["path"] == str(repository.resolve())
     assert result["marimo"] == {
         "details": {
-            "adapter": "private-marimo-0.25.2",
+            "adapter": "private",
             "release_commit": "8" * 40,
-            "version": "0.25.2",
+            "version": "0.26.0",
         },
-        "message": "Marimo 0.25.2 matches the supported adapter.",
+        "message": "Marimo 0.26.0 matches the supported adapter.",
         "name": "marimo",
         "status": "pass",
     }

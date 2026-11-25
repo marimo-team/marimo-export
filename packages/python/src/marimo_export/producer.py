@@ -82,7 +82,9 @@ class OwnedNotebook:
         self._entered = True
         try:
             if find_spec("marimo") is None:
-                raise CompatibilityError("install marimo-export[producer] to execute notebooks")
+                raise CompatibilityError(
+                    "install marimo and marimo-export[producer] in the notebook environment"
+                )
             from marimo_export._remote.managed import ManagedServer
 
             _, source_sha256, source_revision = _read_stable_source(self._source)

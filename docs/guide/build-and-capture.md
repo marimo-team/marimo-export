@@ -61,7 +61,7 @@ closes the owned server, session, and process tree. The authored notebook
 remains byte-for-byte unchanged.
 
 The producer starts the working copy through marimo's local
-[host protocol](https://github.com/marimo-team/marimo/blob/cfc323fa2/protocols/host/spec.md),
+[host protocol](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md),
 which lets it run the notebook and stop its runtime. The initial notebook
 run and the selected state runs use the current producer environment. They can read files, import packages, access credentials, and make
 network requests available to that process. Review notebook code with the same
@@ -246,7 +246,7 @@ include a base path, and marimo-export adds a trailing slash when needed. User
 information, query strings, and fragments are rejected.
 
 For a local marimo host, supply the bearer token from its
-[discovery record](https://github.com/marimo-team/marimo/blob/cfc323fa2/protocols/host/spec.md#local-discovery)
+[discovery record](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md#local-discovery)
 in `MARIMO_EXPORT_HOST_TOKEN`. Use the site's base URL. The IDs reported by
 `inspect SERVER` are host notebook IDs. Select a notebook with a running
 runtime and permission to execute scratch code. Use the edit server's access

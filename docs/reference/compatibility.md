@@ -10,15 +10,23 @@ and one or more consumers. Check the boundary that matches your workflow.
 
 ## Python and marimo
 
-| Operation                                            | Python    | Installation                       |
-| ---------------------------------------------------- | --------- | ---------------------------------- |
-| Open and verify an export                            | 3.10–3.14 | `uv add marimo-export`             |
-| Inspect a notebook, plan, prepare, build, or capture | 3.11–3.14 | `uv add "marimo-export[producer]"` |
+| Operation                                     | Python    | Installation                                                |
+| --------------------------------------------- | --------- | ----------------------------------------------------------- |
+| Open and verify an export                     | 3.10–3.14 | `uv add marimo-export`                                      |
+| Connect to a running host over HTTP           | 3.10–3.14 | `uv add "marimo-export[producer]"`                          |
+| Prepare an export by executing notebook cells | 3.11–3.14 | Install the producer and marimo in the notebook environment |
 
-The producer extra selects a Git revision of marimo. Install it in both the
-client and kernel environments for live capture. Both environments must use
-the same marimo-export version and implementation identity. See the
-[package metadata](https://github.com/marimo-team/marimo-export/blob/main/packages/python/pyproject.toml).
+The tested host release is [marimo 0.26.0](https://pypi.org/project/marimo/0.26.0/).
+To reproduce the notebook environment for the quickstart, run
+
+```bash
+uv add "marimo==0.26.0" "marimo-export[producer]"
+```
+
+The asynchronous [host client](python/host-client) connects to marimo over HTTP.
+For `build()`, `prepare()`, and session `capture()`, marimo-export also
+runs code in the kernel. Live capture requires matching marimo-export versions
+and implementation identities on the client and in that kernel.
 
 Run the compatibility diagnostic in the producer environment:
 
@@ -28,8 +36,9 @@ uv run marimo-export doctor
 
 `doctor` reports the Python executable, package version, effective repository,
 and marimo adapter status. A failed marimo check means the environment cannot
-construct the supported marimo adapter. Install the producer extra before an operation that needs notebook inspection or execution. Exact repository
-reuse and consumer readers can complete without constructing that adapter.
+construct the supported kernel adapter. Check the installed host release and
+producer dependencies before preparing a notebook. The asynchronous host
+client checks the host protocol operations advertised for the notebook.
 
 ## Browser package
 
@@ -94,7 +103,7 @@ you upgrade.
 
 | Changed contract                  | Required action                                                                                                                                                                                                                                                                                                                |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Python notebook producers         | Install `marimo-export[producer]` on Python 3.11–3.14 for notebook execution. Python consumers that open completed exports can use the base package.                                                                                                                                                                           |
+| Python notebook producers         | Install marimo and `marimo-export[producer]` on Python 3.11–3.14 for notebook execution. Python consumers that open completed exports can use the base package.                                                                                                                                                                |
 | `resolvePreparedQueryState()`     | Call `resolvePreparedQuery(current, query)` from `@marimo-team/marimo-export/prepared`. It reads the export from `current`                                                                                                                                                                                                     |
 | `resolvePreparedQuerySelection()` | Call `resolvePreparedQuery(current, query)`. A query that names no exported input returns `current` in place of `undefined`                                                                                                                                                                                                    |
 | Browser `ExportOutput`            | It is the union `AvailableExportOutput \| UnavailableExportOutput`. Narrow on `output.unavailable === null` before reading `codec`, `mediaType`, or `descriptor`. `load()` and `loadOutputs()` reject, and `resolveOutputLoader()` throws, with `output_unavailable` for an unavailable output                                 |
@@ -120,7 +129,7 @@ Its notes include matching Python wheel and browser tarball URLs. Use those
 exact URLs in a project or downstream CI:
 
 ```bash
-uv add "marimo-export[producer] @ WHEEL_URL"
+uv add marimo "marimo-export[producer] @ WHEEL_URL"
 pnpm add "TARBALL_URL"
 ```
 

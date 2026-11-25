@@ -49,7 +49,7 @@ exposes it. The public `marimo` namespace comes first, such as
 `marimo.ui.anywidget`. `marimo._internal` comes next, such as
 `marimo._internal.commands`, `marimo._internal.session`, and
 `marimo._internal.schemas`. marimo
-[snapshot-tests](https://github.com/marimo-team/marimo/blob/0.25.2/tests/_internal/test_internal_api.py)
+[snapshot-tests](https://github.com/marimo-team/marimo/blob/0.26.0/tests/_internal/test_internal_api.py)
 the names that `marimo._internal` exports, so removing or renaming one fails
 marimo's CI. The snapshot lists `marimo._internal.schemas.serialization` by
 module name only, so `require_capabilities()` probes the serialization records
@@ -74,7 +74,7 @@ schema fields, Polars stub loaders, and the other capabilities listed in
 The distribution version can identify both a release and development builds
 with different kernel behavior. The source checks apply to the private
 execution adapter. Managed notebook communication follows the
-[marimo host protocol](https://github.com/marimo-team/marimo/blob/cfc323fa2/protocols/host/spec.md),
+[marimo host protocol](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md),
 which defines its own operations, permissions, and wire records.
 
 ## Exporter preparation
@@ -93,8 +93,7 @@ through the `ExporterRuntime` port. `PrivateKernelRuntime` in
 | `code_sha256(code)`        | marimo's `hash_module` digest of a callable's code object                      |
 
 `release.json` pins the `hash_module` source, and the capability probe rejects
-an installed marimo whose `hash_module` source differs. The pinned marimo
-source revision identifies the helpers it calls.
+an installed marimo whose `hash_module` source differs. The release record identifies the upstream source for those helpers.
 [Implementation identity enters every output-cell source](#implementation-identity-enters-every-output-cell-source)
 describes how exporter provenance enters custom exporter leaves.
 
@@ -331,30 +330,30 @@ marimo writes virtual file URLs and notebook `public/` URLs into outputs.
 `_marimo/file_urls.py` parses them as marimo's output URL contract, with no
 private marimo import.
 
-| Form               | Example                                | marimo 0.25.2 source                                                                                                                              |
+| Form               | Example                                | marimo source                                                                                                                                     |
 | ------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Virtual file       | `./@file/29676-test.png`               | `VirtualFile.url` ([virtual_file.py:69](https://github.com/marimo-team/marimo/blob/0.25.2/marimo/_runtime/virtual_file/virtual_file.py#L69))      |
-| Empty virtual file | `@file/0-empty.txt`                    | `EMPTY_VIRTUAL_FILE` ([virtual_file.py:123](https://github.com/marimo-team/marimo/blob/0.25.2/marimo/_runtime/virtual_file/virtual_file.py#L123)) |
-| Public file        | `public/logo.png`, `./public/logo.png` | `_PUBLIC_FILE_PATTERN` ([dom_traversal.py:301](https://github.com/marimo-team/marimo/blob/0.25.2/marimo/_convert/common/dom_traversal.py#L301))   |
+| Virtual file       | `./@file/29676-test.png`               | `VirtualFile.url` ([virtual_file.py:69](https://github.com/marimo-team/marimo/blob/0.26.0/marimo/_runtime/virtual_file/virtual_file.py#L69))      |
+| Empty virtual file | `@file/0-empty.txt`                    | `EMPTY_VIRTUAL_FILE` ([virtual_file.py:123](https://github.com/marimo-team/marimo/blob/0.26.0/marimo/_runtime/virtual_file/virtual_file.py#L123)) |
+| Public file        | `public/logo.png`, `./public/logo.png` | `_PUBLIC_FILE_PATTERN` ([dom_traversal.py:301](https://github.com/marimo-team/marimo/blob/0.26.0/marimo/_convert/common/dom_traversal.py#L301))   |
 
 `VirtualFileUrl.parse(url, prefixes)` reads the `<byte length>-<filename>`
 path segment after one of the caller's `VirtualFilePrefix` values with
 marimo's `(\d+)-(.+)` pattern
-([dom_traversal.py:161](https://github.com/marimo-team/marimo/blob/0.25.2/marimo/_convert/common/dom_traversal.py#L161)),
+([dom_traversal.py:161](https://github.com/marimo-team/marimo/blob/0.26.0/marimo/_convert/common/dom_traversal.py#L161)),
 capped at 20 digits. The server route splits the same segment at its first
-hyphen ([assets.py:581](https://github.com/marimo-team/marimo/blob/0.25.2/marimo/_server/api/endpoints/assets.py#L581)).
+hyphen ([assets.py:596](https://github.com/marimo-team/marimo/blob/0.26.0/marimo/_server/api/endpoints/assets.py#L596)).
 Each caller accepts the prefixes marimo can write on its path:
 
 | Caller                | Prefixes                        | Reason                                                                                                                                                                                 |
 | --------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Snapshot file closure | `./@file/`, `@file/`            | Registered files and the empty file. A zero-length file closes to an empty data URL.                                                                                                   |
 | AnyWidget ESM capture | `./@file/`                      | marimo registers inline `_esm` source. An `_esm` URL carries the hash of its URL text and fails the content hash check.                                                                |
-| AnyWidget CSS capture | `./@file/`, `/@file/`, `@file/` | Author-written CSS. marimo's frontend trusts all three prefixes ([trusted-url.ts:31](https://github.com/marimo-team/marimo/blob/0.25.2/frontend/src/plugins/core/trusted-url.ts#L31)). |
+| AnyWidget CSS capture | `./@file/`, `/@file/`, `@file/` | Author-written CSS. marimo's frontend trusts all three prefixes ([trusted-url.ts:31](https://github.com/marimo-team/marimo/blob/0.26.0/frontend/src/plugins/core/trusted-url.ts#L31)). |
 | Transfer              | `./@file/`                      | marimo-export registers each transfer file and compares the exact URL.                                                                                                                 |
 
 `PublicFileUrl.resolve(notebook_directory)` applies the containment rule of
 `_resolve_public_file`
-([dom_traversal.py:304-329](https://github.com/marimo-team/marimo/blob/0.25.2/marimo/_convert/common/dom_traversal.py#L304-L329)).
+([dom_traversal.py:304-329](https://github.com/marimo-team/marimo/blob/0.26.0/marimo/_convert/common/dom_traversal.py#L304-L329)).
 The path must be relative, and the regular file it resolves to after following
 symlinks must stay inside `<notebook directory>/public`. A `..` segment that
 stays inside `public/` resolves. Absolute, drive, and UNC paths, paths that

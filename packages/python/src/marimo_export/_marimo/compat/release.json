@@ -1,6 +1,6 @@
 {
-  "version": "0.25.2",
-  "commit": "cfc323fa22f6db008939324d5dd6e92a46da9b7b",
+  "version": "0.26.0",
+  "commit": "36cee2261f84000f8a50617f93fc049d81af5cd8",
   "cache_source_sha256": {
     "BlobAsset.schema_source": "ade24b0b25f4816aa296c3eda6623960f4a77c514c9124b5b6394f0c1ef3818a",
     "CacheSignatureError": "ee0427f2e16982e20dad8ee34ea25b7ddb53ff545b2478ba36ab087c27e7280a",

@@ -158,7 +158,7 @@ Run the public probe:
 marimo-export doctor
 ```
 
-Adapter evidence must cover the pinned marimo revision, private source drift,
+Adapter evidence must cover the tested marimo release, private source drift,
 reversible overlapping leases, foreign patch conflicts, unrelated graph
 isolation, dependency-scoped cache blocks, native reuse across output
 plans, live complete-cell execution, restored and saved receipts, incomplete

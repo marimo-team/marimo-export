@@ -72,7 +72,8 @@ the computation cache.
 
 ## Exact supported adapter
 
-The Python `producer` extra selects a marimo source revision.
+The workspace tests notebook preparation against the released marimo wheel
+selected by its root dependency constraint.
 `_marimo/compat/release.json` records:
 
 - the marimo distribution version and source commit

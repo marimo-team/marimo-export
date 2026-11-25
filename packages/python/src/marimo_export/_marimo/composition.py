@@ -66,7 +66,7 @@ def saved_cells(notebook: Path, source: bytes) -> tuple[NotebookCell, ...]:
         from marimo_export.errors import CompatibilityError
 
         raise CompatibilityError(
-            "install marimo-export[producer] to execute notebooks",
+            "install marimo and marimo-export[producer] in the notebook environment",
             code="marimo_incompatible",
         ) from error
 

@@ -191,6 +191,7 @@ def test_installed_skill_scaffolds_with_matching_published_packages(
     project = tomllib.loads((output / "pyproject.toml").read_text(encoding="utf-8"))
     assert project["project"]["dependencies"] == [
         "polars==1.40.0",
+        "marimo",
         expected_python,
     ]
     assert "sources" not in project["tool"]["uv"]

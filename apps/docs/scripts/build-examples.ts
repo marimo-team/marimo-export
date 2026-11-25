@@ -139,15 +139,12 @@ const verifyNotebook = async (entrypoint: string, notebook: string): Promise<voi
   }
 };
 
-// The published marimo wheel supplies the frontend used by its HTML exporter.
-const renderNotebook = (source: string, destination: string, withScriptDependencies = false) =>
+const renderNotebook = (source: string, destination: string) =>
   run("uv", [
     "run",
-    "--no-project",
-    "--isolated",
-    "--with",
-    "marimo==0.25.2",
-    ...(withScriptDependencies ? ["--with-requirements", source] : []),
+    "--locked",
+    "--package",
+    "marimo-export-vite-vanilla-example",
     "marimo",
     "export",
     "html",
@@ -174,9 +171,7 @@ const buildQuickstart = async (): Promise<void> => {
       "run",
       "--locked",
       "--package",
-      "marimo-export",
-      "--extra",
-      "producer",
+      "marimo-export-vite-vanilla-example",
       "marimo-export",
       "build",
       quickstartNotebook,
@@ -231,7 +226,7 @@ const buildMarketDashboard = async (): Promise<void> => {
     await cp(join(marketRoot, "public", "fonts"), join(publicRoot, "fonts"), {
       recursive: true,
     });
-    await renderNotebook(marketNotebook, notebookEntrypoint, true);
+    await renderNotebook(marketNotebook, notebookEntrypoint);
     await verifyNotebook(notebookEntrypoint, marketNotebook);
     await run("uv", [
       "run",

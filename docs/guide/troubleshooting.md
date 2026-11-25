@@ -32,8 +32,7 @@ Run:
 uv run marimo-export doctor --json
 ```
 
-Install `marimo-export[producer]` in the Python environment that executes the
-notebook. The result reports the effective export repository, Python executable and
+Install `marimo-export[producer]` and the [tested marimo release](../reference/compatibility#python-and-marimo) in the notebook environment. The result reports the effective export repository, Python executable and
 version, marimo-export version, and pinned marimo compatibility. A failed
 compatibility check exits with code `4` and keeps diagnostic details in the
 result.

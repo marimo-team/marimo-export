@@ -4,7 +4,7 @@ A publisher wants an SVG of a notebook chart at slider values 2 and 5. The
 author has the notebook open at 3. The publisher needs the bytes for each
 requested state, and the author's next interaction should still start at 3.
 
-The [marimo host protocol](https://github.com/marimo-team/marimo/blob/cfc323fa2/protocols/host/spec.md)
+The [marimo host protocol](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md)
 already lets a client discover a notebook, start its runtime, run cells by ID
 and etag, execute scratch code, follow results, and cancel a particular run.
 The capabilities proposed here concern what an execution can produce and how
@@ -17,7 +17,7 @@ state space, repository, and delivery format.
 Publish a versioned schema for the native cache entry. Document how an inline
 return, a typed blob, its metadata, and an optional signature are represented.
 State which changes readers can accept and when marimo recomputes an entry.
-Marimo's current [cache records](https://github.com/marimo-team/marimo/blob/cfc323fa2/marimo/_save/stubs/lazy_stub.py)
+Marimo's current [cache records](https://github.com/marimo-team/marimo/blob/0.26.0/marimo/_save/stubs/lazy_stub.py)
 already distinguish these forms.
 
 Give a producer a way to ask for the return that a particular cell execution
@@ -50,7 +50,7 @@ atomically if a restart replaced the kernel between selection and submission.
 The effective input values must participate in native cache lookup. For
 example, a cell that reads an overridden threshold should reuse work for
 the same threshold across runs. The current
-[script runner](https://github.com/marimo-team/marimo/blob/cfc323fa2/marimo/_runtime/app/script_runner.py)
+[script runner](https://github.com/marimo-team/marimo/blob/0.26.0/marimo/_runtime/app/script_runner.py)
 disables automatic cell caching when definitions are overridden because a
 key derived from the defining cell's code could identify its original value.
 
@@ -58,7 +58,7 @@ Let callers declare a dependency fingerprint before lookup or request live
 execution for a selected cell. An SVG conversion could include renderer
 options and version in its fingerprint. Capturing a live widget model might
 require execution on every run. Marimo already incorporates
-[side-effect fingerprints](https://github.com/marimo-team/marimo/blob/cfc323fa2/marimo/_runtime/side_effect.py)
+[side-effect fingerprints](https://github.com/marimo-team/marimo/blob/0.26.0/marimo/_runtime/side_effect.py)
 for operations such as watched reads. A fingerprint describes an input to
 cache validity. The caller still needs a way to select the value to render.
 
@@ -69,7 +69,7 @@ Return the variable revision, media type, and either inline data or a handle
 with a defined lifetime. A read can invoke the object's renderer, so value
 access needs its own authorization. A host can advertise this capability
 independently of scratch execution through the
-[experimental feature mechanism](https://github.com/marimo-team/marimo/tree/cfc323fa2/protocols/host/experimental).
+[experimental feature mechanism](https://github.com/marimo-team/marimo/tree/0.26.0/protocols/host/experimental).
 
 For a group of reads, allow the caller to name a revision that every result
 must satisfy or request a snapshot that fixes their values. For example, a
@@ -104,7 +104,7 @@ model references and define when the caller may release each resource.
 
 Host output and console records can change after a run finishes. A client
 needs an explicit snapshot boundary to publish a durable result. Marimo's
-[session view](https://github.com/marimo-team/marimo/blob/cfc323fa2/marimo/_session/state/session_view.py)
+[session view](https://github.com/marimo-team/marimo/blob/0.26.0/marimo/_session/state/session_view.py)
 already materializes model-open notifications for static HTML. A rendering
 contract could build on that machinery and expose only the resources
 reachable from the selected output.
@@ -115,7 +115,7 @@ Expose ordered cell IDs, source, names, and configuration for a saved notebook
 through a supported parser. A producer can then check an exact prepared
 export before starting a kernel. An editor can compare that saved document
 with the live revision before recording observations. The host's
-[experimental analysis](https://github.com/marimo-team/marimo/blob/cfc323fa2/protocols/host/experimental/analysis/spec.md)
+[experimental analysis](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/experimental/analysis/spec.md)
 already describes definitions, references, and optional direct parents for a
 particular document etag. Keeping the same cell identities in both forms
 would let these consumers match source and results.

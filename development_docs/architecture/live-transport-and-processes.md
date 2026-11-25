@@ -1,12 +1,18 @@
 # Live transport and managed processes
 
-marimo-export reaches a running Marimo kernel through one strict bridge. A file
-producer starts a local marimo host and runs a notebook through its
-[host protocol](https://github.com/marimo-team/marimo/blob/cfc323fa2/protocols/host/spec.md).
-Live capture selects a running notebook on a local host or attaches to an
-application-owned edit session. These
-producers submit the same export operations in the kernel and download the
-verified assets described by the response.
+The asynchronous [host client](../../docs/reference/python/host-client.md)
+connects to a local host over marimo's
+[HTTP and event-stream protocol](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md).
+`marimo_export.host.open_host()` launches an external process on a private
+copy of the notebook folder. Its cell cache is shared with the source notebook.
+The client selects served operations or reads values and writes controls using
+scratch execution and an authenticated editor session.
+
+The prepared-export APIs use the kernel bridge. A file producer starts a
+local marimo host. Live capture selects a running notebook on a local host
+or attaches to an application-owned edit session. Both paths submit export
+operations in the kernel and download the verified assets described by the
+response.
 
 ```mermaid
 flowchart LR

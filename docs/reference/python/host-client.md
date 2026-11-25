@@ -1,0 +1,165 @@
+---
+title: Python host client
+description: Discover or start a local marimo host, run notebook cells, and read values and controls over HTTP.
+---
+
+# Python host client
+
+Use `marimo_export.host` to drive a local notebook over marimo's
+[host protocol](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md).
+Install `marimo-export[producer]` in the client environment and put the
+[marimo executable](../compatibility#python-and-marimo) on the client's
+`PATH` to start a host.
+
+This example opens the [quickstart notebook](../../guide/getting-started#create-the-notebook),
+runs its cells, and reads the `days` field of the Python variable `summary`.
+
+```python
+import asyncio
+import json
+
+from marimo_export.host import MediaHandle, open_host
+
+
+async def main():
+    async with open_host("report.py") as (host, notebook):
+        await host.start(notebook)
+        await host.run_cells(notebook)
+        snapshot = await host.snapshot(notebook, kinds=("variable",))
+        summary = next(
+            event.data["variable"]
+            for event in snapshot
+            if event.kind == "variable" and event.data["variable"]["name"] == "summary"
+        )
+        result = await host.read_value(
+            notebook, summary["id"], pointer="/days", accept=("application/json",)
+        )
+        media = result.content
+        data = await host.read_media(notebook, media) if isinstance(media, MediaHandle) else media.data
+        print(json.loads(data))
+
+
+asyncio.run(main())
+```
+
+The quickstart's slider starts at 7, so the program prints `7`.
+`open_host` copies the notebook folder to a private temporary directory,
+links its marimo computation cache to the source folder's `__marimo__/cache`,
+and starts an editor with cell caching enabled. Reads and edits address the
+copy. The context closes the client, reaps the processes it started, and
+removes the temporary directory on exit. Keep the notebook's relative file
+dependencies inside its folder. A symlink that points outside the copy
+raises `ValueError`. Pass the executable as
+`command=("/path/to/venv/bin/marimo",)` to select a particular notebook
+environment. Notebook code retains the host process's access to the
+filesystem and network.
+
+## Connect to an existing host
+
+`discover_hosts()` returns local `HostRecord` objects with a validated
+process identity, API URL, and bearer token. Pass the chosen record to
+`HostClient.from_record(record)` and enter the client with `async with`.
+`await host.resolve(path)` returns the notebook ID for a path in that
+host's catalog, or `None`. Closing this client releases its connections.
+The host and runtime belong to the application that started them.
+
+For configured connections, construct
+`HostClient(api_url, token, *, access_token=None, timeout=30.0)`.
+Pass the host API URL, including its base path, and its bearer token.
+The separate `access_token` grants access to the local marimo editor and
+enables widget operations on a plain marimo host. Keep both tokens out of
+logs and URLs.
+
+## Runs and events
+
+| Operation                                              | Result                                                                                                                                           |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `await host.start(notebook)`                           | Starts the runtime and waits for its ready record.                                                                                               |
+| `await host.run_cells(notebook)`                       | Runs the document's cells with their observed etags and waits for a successful run.                                                              |
+| `await host.run(notebook, cells)`                      | Submits selected cells by ID, optionally with their etags, and returns the accepted run.                                                         |
+| `await host.execute(notebook, code)`                   | Submits scratch Python against current notebook values and returns the accepted run. The code can mutate objects shared with the notebook.       |
+| `await host.follow_run(notebook, run_id)`              | Waits for the completed run record, including its outcome.                                                                                       |
+| `await host.cancel(notebook, run_id)`                  | Requests cancellation of the identified run.                                                                                                     |
+| `await host.edit(notebook, changes)`                   | Submits a host-protocol document edit.                                                                                                           |
+| `await host.stop(notebook)`                            | Requests runtime shutdown.                                                                                                                       |
+| `await host.emit(notebook, event_type, data, key=...)` | Publishes a namespaced custom event when the notebook grants `notebook.emit`. Custom events appear in the live stream and replay while retained. |
+
+`await host.snapshot(notebook, kinds=(...))` returns the initial records
+through `ready`. Use `async with host.events(notebook, kinds=(...)) as events`
+and `async for event in events` for a continuing stream. Omit the notebook
+ID for the host catalog. `HostEvent.kind` identifies the event, `.data`
+contains its protocol envelope, and `.id` is its opaque resume cursor.
+Pass it as `cursor=` to resume. A `reset` asks the client to rebuild its
+view from a fresh snapshot. Subscribe before submitting work when every
+intermediate event matters. Each notebook stream supplies a
+`Marimo-Attachment-Identity`. Set that header explicitly to identify a
+particular client, or supply a `key_factory` to `HostClient` to choose
+the default identities and mutation keys.
+
+## Forward a host request
+
+A gateway can stream the upstream status, headers, and response body with
+`async with host.forward(method, path, params=..., headers=..., body=...) as response`.
+The yielded [HTTPX response](https://www.python-httpx.org/async/#streaming-responses)
+also carries error statuses returned by the host. Pass a route relative to the
+host API and optional body bytes. Query parameters and headers accept a
+mapping or a sequence of pairs. For a marimo editor route, pass
+`editor=True` with editor access configured on the client. The client
+selects the credential for the target API.
+
+Use `response()` when a failed HTTP status should raise `HostError`.
+Use `request()` for a checked request that decodes a JSON object.
+
+## Values, media and controls
+
+`await host.capabilities(notebook)` distinguishes operations the host offers,
+operations it serves for this notebook, and operations the client can emulate.
+Use `await host.require(notebook, operations)` before work that depends on
+a particular set. By default `open_host()` requires `runtime.start` and
+`runtime.run` before yielding the client. Override that list with
+`required_operations=`. A client with editor credentials can discover
+widget support on a file-backed notebook before starting its runtime.
+Start the runtime before reading widget state or sending writes. If the host offers an operation but withholds it for
+this notebook, the client respects that permission. Emulated reads require
+permission to run scratch Python. Formatting a value can execute the value's own Python code.
+
+`read_value(notebook, variable_id, *, pointer="", accept=(), size=None)`
+returns a `ValueRead` with the variable's revision and its content.
+Find the current variable ID in the notebook stream. Pass a
+[JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) to select a field
+or index. List accepted media types in order of preference. An empty list
+requests the notebook's native rendering.
+
+Inline `ValueMedia` supplies `mimetype` and `data`. A `MediaHandle`
+supplies `mimetype`, `size`, and an opaque ID. Use
+`await host.read_media(notebook, handle)` to fetch the bytes while the
+variable revision is current. For example, requesting
+`application/vnd.apache.arrow.stream` for a table yields an
+[Arrow IPC stream](https://arrow.apache.org/docs/format/Columnar.html#ipc-streaming-format).
+Copy the bytes before changing state if the application needs to retain them.
+
+`await host.widgets.discover(notebook)` finds named variables with recognized
+control types. Pass `names=("days",)` to resolve a particular control. Each
+`Control` carries the name, runtime object ID, initial frontend value, and
+any domain the client recognizes. `await host.widgets.read(notebook)`
+returns the runtime ID, current frontend values, and open widget models.
+With the quickstart host still open, set its slider to 14.
+
+```python
+state = await host.widgets.set_values(notebook, {"days": 14}, key="report-days-14")
+```
+
+`set_values()` resolves the named controls, sends their frontend values,
+waits for notebook work, and checks the resulting control values. It
+requires widget reads and writes plus variable reads. On a plain marimo host
+the client queues scratch execution after the control update. On a host
+with scoped value-read permission, it checks the observed revisions and
+runtime state after the write. Choose an idempotency key for each distinct write and reuse it
+when retrying that write. A lower-level `widgets.send(notebook, request,
+key=...)` returns the runtime's acknowledgement. Applications can use it
+for control values, model messages, and widget function calls. To receive
+a function result on a plain marimo host, subscribe to notebook events of
+kind `marimo` before sending the request and match the function call ID to its key.
+
+A protocol or transport failure raises `HostError`, whose `code` identifies
+the problem and whose `status` carries the HTTP status when available.

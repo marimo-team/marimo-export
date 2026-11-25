@@ -7,7 +7,8 @@ description: Inspect saved notebooks, connect to live marimo sessions, plan agai
 
 Use `inspect_notebook()` for a saved notebook file. Use `connect()` when a
 running marimo edit session already owns the environment or completed
-computation.
+computation. For asynchronous host events, value reads, or control writes,
+use the [Python host client](host-client).
 
 | Source          | Entry point                                               | Ownership after the call             |
 | --------------- | --------------------------------------------------------- | ------------------------------------ |
@@ -48,7 +49,7 @@ fragment. Redirects are rejected.
 
 Pass the **site URL**, including its configured path prefix. With
 `host_token=`, the client uses marimo's loopback
-[host API](https://github.com/marimo-team/marimo/blob/cfc323fa2/protocols/host/spec.md#connecting-to-the-host-api).
+[host API](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md#connecting-to-the-host-api).
 Use the bearer token from the host discovery record. The selected ID is the
 notebook ID in the host catalog. The notebook needs an active runtime to
 execute export operations. An authenticated edit server may also require

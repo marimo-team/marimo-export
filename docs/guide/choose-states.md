@@ -190,7 +190,7 @@ keeps the same codec and media type across the states where it is available.
 
 ## Install exporter dependencies in the producer
 
-Install `marimo-export[producer]` and your notebook's dependencies in the
+Install marimo, `marimo-export[producer]`, and your notebook's dependencies in the
 environment that runs `build` or hosts the session used by `capture`. A spec
 can require a library beyond those the notebook imports. For example,
 `parquet.table` uses [PyArrow](https://arrow.apache.org/docs/python/parquet.html)

@@ -43,11 +43,11 @@ running Python or receiving the notebook source.
 To prepare exports on Python 3.11–3.14, install the producer with [uv](https://docs.astral.sh/uv/):
 
 ```bash
-uv add "marimo-export[producer]"
+uv add marimo "marimo-export[producer]"
 ```
 
-The producer installs the marimo runtime. Declare the libraries your notebook
-uses in its Python environment. For example, add `pyarrow` when an exporter
+Use the [tested marimo release](https://marimo-team.github.io/marimo-export/reference/compatibility#python-and-marimo)
+in the notebook environment. Declare the libraries your notebook uses there. For example, add `pyarrow` when an exporter
 writes a Parquet table, or `vl-convert-python` when it renders a Vega-Lite
 chart as an image.
 

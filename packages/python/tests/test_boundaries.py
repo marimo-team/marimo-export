@@ -302,18 +302,7 @@ for name in (
     )
 
 
-def test_public_documentation_defers_marimo_versions_to_package_metadata() -> None:
-    root = Path(__file__).parents[3]
-    violations = [
-        path.relative_to(root).as_posix()
-        for path in (root / "docs").rglob("*.md")
-        if _MARIMO_VERSION.search(path.read_text(encoding="utf-8"))
-    ]
-
-    assert violations == []
-
-
-def test_development_marimo_release_references_match_the_adapter() -> None:
+def test_documented_marimo_release_matches_the_adapter() -> None:
     root = Path(__file__).parents[3]
     release = json.loads(
         (root / "packages/python/src/marimo_export/_marimo/compat/release.json").read_text(
@@ -327,7 +316,8 @@ def test_development_marimo_release_references_match_the_adapter() -> None:
 
     version_drift: list[str] = []
     commit_drift: list[str] = []
-    for path in (root / "development_docs").rglob("*.md"):
+    documents = [*(root / "docs").rglob("*.md"), *(root / "development_docs").rglob("*.md")]
+    for path in documents:
         relative = path.relative_to(root).as_posix()
         for line_number, line in enumerate(
             path.read_text(encoding="utf-8").splitlines(),

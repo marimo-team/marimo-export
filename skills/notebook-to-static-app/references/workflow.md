@@ -25,7 +25,8 @@ and vendors the current Python wheel and browser package. Pass
 `--python-package` and `--browser-package` to vendor existing artifacts.
 
 The scaffold copies the notebook's [PEP 723](https://peps.python.org/pep-0723/)
-inline dependencies into the uv project and adds `marimo-export[producer]`.
+inline dependencies into the uv project and declares marimo and
+`marimo-export[producer]` as project dependencies.
 Declare any other library the export spec uses in that project. For example,
 a `parquet.table` exporter needs `pyarrow` and `altair.png` needs
 `vl-convert-python`.

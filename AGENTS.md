@@ -40,10 +40,10 @@ Run focused package commands while developing, then finish with `make check`.
    private `PreparationRepository`. The observation ledger uses the private
    `ObservationRepository`. Reader, public repository, inspection, and
    diagnostic operations use their focused owners.
-5. Private `marimo._*` imports stay under `_marimo/compat`. The package pins
-   its supported Marimo release in `packages/python/pyproject.toml` and
-   validates the marimo source digests recorded in
-   `_marimo/compat/release.json` before installing a reversible adapter lease.
+5. The host client uses the advertised protocol and notebook permissions.
+   Workspace tooling pins the tested marimo release in the root `pyproject.toml`.
+   Private `marimo._*` imports for the kernel producer stay under `_marimo/compat`,
+   which verifies its adapter contract before installing a reversible lease.
 6. `OwnedNotebook` owns a temporary notebook copy, loopback server, session,
    process groups, and cleanup. `prepare` uses one owned context when work is
    missing. `capture` borrows one active edit session.

@@ -41,8 +41,9 @@ Native frontend hosts own model registries, replay checkpoints, UI state, and
 remount decisions. The export browser API supplies snapshots, loaders,
 and requested-state transitions for those hosts to consume.
 
-The `producer` extra in `packages/python/pyproject.toml` selects the marimo
-revision for notebook execution. Python and browser readers open the exported
+The workspace locks a released marimo wheel for notebook execution.
+The asynchronous host client in `marimo_export.host` talks to a local host
+through HTTP and server-sent events. Python and browser readers open the exported
 files independently of a marimo installation. Private integration code stays under
 `marimo_export._marimo.compat` behind package-owned records and protocols.
 

@@ -14,8 +14,8 @@ marimo-export](../why) first.
 
 ## Install marimo-export
 
-Use Python 3.11–3.14 and [uv](https://docs.astral.sh/uv/). The
-`producer` extra installs the marimo revision used to execute notebooks.
+Use Python 3.11–3.14 and [uv](https://docs.astral.sh/uv/) to install
+marimo and the producer in the same notebook environment.
 
 Create an empty project:
 
@@ -23,11 +23,11 @@ Create an empty project:
 mkdir notebook-export-demo
 cd notebook-export-demo
 uv init --bare --no-workspace --python 3.13
-uv add "marimo-export[producer]"
+uv add marimo "marimo-export[producer]"
 ```
 
-The producer installation needs access to PyPI and the marimo Git repository
-when those dependencies are absent from the uv cache.
+Install the [tested marimo release](../reference/compatibility#python-and-marimo)
+when pinning this project. uv downloads the wheels from PyPI on a fresh install.
 
 To test unreleased changes, use a [preview build](../reference/compatibility#try-a-preview-build).
 

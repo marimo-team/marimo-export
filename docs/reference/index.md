@@ -26,6 +26,7 @@ marimo-export?](../overview) for the main concepts.
 | Plan, prepare, capture, build, and write                                | [Produce an export](python/produce)                               |
 | Open, select, decode, and verify                                        | [Python reader](python/reader)                                    |
 | Parse value selectors or render a value in an accepted media type       | [Select and represent values](python/values)                      |
+| Drive a local host, read values, and update controls                    | [Python host client](python/host-client)                          |
 | Connect to sessions and inspect notebooks                               | [Sessions and inspection](python/sessions-and-inspection)         |
 | Retain prepared work and observations                                   | [Repository and observations](python/repository-and-observations) |
 | Retain a Python prepared publication or commit an application directory | [Delivery and publications](python/delivery-and-publications)     |

@@ -181,9 +181,8 @@ identity, transaction, lease, fence, or cleanup path.
 
 ## Change the Marimo adapter
 
-The `producer` extra in `packages/python/pyproject.toml` selects the marimo
-source revision. The workspace can use an editable checkout at that revision
-while developing the host client. `_marimo/compat/release.json` records the
+The marimo constraint in the root `pyproject.toml` selects the released host
+for live tests, example builds, and CI. `_marimo/compat/release.json` records the
 distribution version, commit, and source digests for the private kernel
 operations. When changing the revision, check both the host wire contract and
 those kernel operations.

@@ -251,7 +251,7 @@ def _verify_installed_scaffold(skill: Path, package_version: str) -> None:
             raise RuntimeError("installed scaffold must pin the matching browser package")
         with (output / "pyproject.toml").open("rb") as stream:
             python = tomllib.load(stream)
-        if python["project"]["dependencies"] != [expected_python]:
+        if python["project"]["dependencies"] != ["marimo", expected_python]:
             raise RuntimeError("installed scaffold must pin the matching Python package")
         if SpecifierSet(python["project"]["requires-python"]) != SpecifierSet(">=3.11,<3.15"):
             raise RuntimeError("installed scaffold must target the producer Python range")
