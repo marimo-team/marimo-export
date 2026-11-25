@@ -86,13 +86,28 @@ def test_private_notebook_refuses_link_outside_source(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_owned_hosts_reuse_the_authored_cache_on_private_copies(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("authored", "override", "expected"),
+    [(True, None, "run"), (False, True, "run"), (True, False, "runrun")],
+)
+async def test_owned_hosts_apply_cell_cache_policy_to_private_copies(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    authored: bool,
+    override: bool | None,
+    expected: str,
+) -> None:
+    monkeypatch.delenv("PYTHONPYCACHEPREFIX", raising=False)
     parent = tmp_path / "author"
     parent.mkdir()
     counter = tmp_path / "work"
     counter.touch()
     notebook = parent / "analysis.py"
     notebook.write_text(
+        "# /// script\n"
+        "# [tool.marimo.runtime]\n"
+        f"# cache_cells = {str(authored).lower()}\n"
+        "# ///\n"
         "import marimo\n"
         "app = marimo.App()\n"
         "@app.cell\n"
@@ -108,7 +123,9 @@ async def test_owned_hosts_reuse_the_authored_cache_on_private_copies(tmp_path: 
         encoding="utf-8",
     )
     for _ in range(2):
-        async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (
+        async with open_host(
+            notebook, command=(sys.executable, "-m", "marimo"), cache_cells=override
+        ) as (
             host,
             notebook_id,
         ):
@@ -118,7 +135,59 @@ async def test_owned_hosts_reuse_the_authored_cache_on_private_copies(tmp_path: 
             assert run["state"]["outcome"]["kind"] == "succeeded"
         assert not (parent / "private.txt").exists()
         assert all(record.url != host.api_url for record in discover_hosts())
-    assert counter.read_text(encoding="utf-8") == "run"
+    assert counter.read_text(encoding="utf-8") == expected
+
+
+@pytest.mark.asyncio
+async def test_matplotlib_control_runs_again_after_a_cached_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("PYTHONPYCACHEPREFIX", raising=False)
+    source = tmp_path / "source"
+    source.mkdir()
+    counter = tmp_path / "figure-runs"
+    notebook = source / "figure.py"
+    notebook.write_text(
+        f"""# /// script
+# [tool.marimo.runtime]
+# cache_cells = false
+# ///
+import marimo
+app = marimo.App()
+
+@app.cell
+def _():
+    import marimo as mo
+    return (mo,)
+
+@app.cell
+def _():
+    from pathlib import Path as _Path
+    import matplotlib.pyplot as _plt
+    figure, _axes = _plt.subplots()
+    _axes.plot([1, 2, 3])
+    with _Path({str(counter)!r}).open("a") as _marker:
+        _marker.write("run")
+    figure
+    return (figure,)
+
+@app.cell
+def _(mo):
+    color = mo.ui.slider(1, 3, value=2)
+    color
+    return (color,)
+""",
+        encoding="utf-8",
+    )
+    for override in (True, None):
+        async with open_host(
+            notebook, command=(sys.executable, "-m", "marimo"), cache_cells=override
+        ) as (host, notebook_id):
+            await host.start(notebook_id)
+            await host.run_cells(notebook_id)
+            controls = await host.widgets.discover(notebook_id, names=("color",))
+            assert [(control.name, control.initial) for control in controls] == [("color", 2)]
+    assert counter.read_text(encoding="utf-8") == "runrun"
 
 
 @pytest.mark.asyncio

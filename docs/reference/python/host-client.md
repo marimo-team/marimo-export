@@ -44,8 +44,7 @@ asyncio.run(main())
 
 The quickstart's slider starts at 7, so the program prints `7`.
 `open_host` copies the notebook folder to a private temporary directory,
-links its marimo computation cache to the source folder's `__marimo__/cache`,
-and starts an editor with cell caching enabled. Reads and edits address the
+links `__marimo__/cache` to the source folder's cache, and starts a marimo editor. Reads and edits address the
 copy. The context closes the client, reaps the processes it started, and
 removes the temporary directory on exit. Keep the notebook's relative file
 dependencies inside its folder. A symlink that points outside the copy
@@ -53,6 +52,30 @@ raises `ValueError`. Pass the executable as
 `command=("/path/to/venv/bin/marimo",)` to select a particular notebook
 environment. Notebook code retains the host process's access to the
 filesystem and network.
+
+### Cell caching
+
+`open_host()` leaves automatic cell caching to the notebook and marimo
+configuration. marimo's default is off. To opt in for one owned host, use
+`open_host("report.py", cache_cells=True)`. To opt in for this notebook's
+hosts, add the following to its [inline script metadata](https://peps.python.org/pep-0723/):
+
+```python
+# /// script
+# [tool.marimo.runtime]
+# cache_cells = true
+# ///
+```
+
+With the standard cache location, later hosts reuse computations through the
+linked cache directory. When the host inherits `PYTHONPYCACHEPREFIX`, marimo
+mirrors each private notebook path under that prefix. Unset it in the
+launch environment to share entries across owned hosts.
+
+In marimo 0.26.0, restoring a cached matplotlib figure can leave later
+cells with a missing `marimo._output.mpl` error. A slider defined by one
+of those cells then appears missing during recording. Use
+`open_host("report.py", cache_cells=False)` for affected notebooks.
 
 ## Connect to an existing host
 

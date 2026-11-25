@@ -171,13 +171,15 @@ async def open_host(
     *,
     command: Sequence[str] = ("marimo",),
     timeout: float = 60.0,
+    cache_cells: bool | None = None,
     required_operations: Collection[str] = ("runtime.start", "runtime.run"),
 ) -> AsyncIterator[tuple[HostClient, str]]:
     """Start a host and yield its client and copied notebook ID.
 
-    The host executes in a private copy of the notebook folder. Its cell cache
-    writes through to the author's `__marimo__/cache`. Pass the argv of a
-    marimo executable in the notebook's environment as `command`.
+    The host executes in a private copy of the notebook folder. Its
+    `__marimo__/cache` links to the author's. marimo resolves its own cache
+    configuration unless `cache_cells` supplies an explicit override. Pass
+    the argv of a marimo executable in the notebook's environment as `command`.
     """
 
     from ._client import TESTED_HOST, HostClient, HostError
@@ -188,6 +190,8 @@ async def open_host(
         or not all(isinstance(arg, str) and arg for arg in command)
     ):
         raise ValueError("command must be a nonempty sequence of executable arguments.")
+    if cache_cells is not None and not isinstance(cache_cells, bool):
+        raise TypeError("cache_cells must be a boolean or None.")
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("timeout must be finite and positive.")
     source = Path(notebook).expanduser().absolute()
@@ -206,6 +210,11 @@ async def open_host(
             copy_notebook, source, directory / (source.parent.name or "notebook")
         )
         token = secrets.token_urlsafe(32)
+        cache_options = (
+            ()
+            if cache_cells is None
+            else ("--config", f"runtime.cache_cells={str(cache_cells).lower()}")
+        )
         argv = (
             executable,
             *command[1:],
@@ -213,8 +222,7 @@ async def open_host(
             str(copied),
             "--headless",
             "--skip-update-check",
-            "--config",
-            "runtime.cache_cells=true",
+            *cache_options,
             "--host",
             "127.0.0.1",
             "--token-password-file",
