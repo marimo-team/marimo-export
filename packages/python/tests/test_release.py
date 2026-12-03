@@ -441,9 +441,9 @@ def test_publish_workflow_scopes_oidc_to_attestation_and_registry_jobs() -> None
     assert jobs["publish-npm"]["environment"]["name"] == "npm"
     assert jobs["publish-npm"]["permissions"]["id-token"] == "write"
     npm_setup = _step(jobs["publish-npm"], "Set up Node.js")
-    assert npm_setup["with"]["node-version"] == "24"
+    assert npm_setup["with"]["node-version-file"] == "package.json"
     assert "registry-url" not in npm_setup["with"]
-    assert _step(jobs["publish-npm"], "Enable pnpm")["run"] == "corepack enable pnpm"
+    assert _step(jobs["publish-npm"], "Enable pnpm")["run"].strip().endswith("corepack enable pnpm")
     assert jobs["publish-pypi"]["environment"]["name"] == "pypi"
     assert jobs["publish-pypi"]["permissions"]["id-token"] == "write"
     assert "secrets." not in source
