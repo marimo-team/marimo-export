@@ -13,6 +13,8 @@ JsonValue: TypeAlias = JsonPrimitive | list["JsonValue"] | dict[str, "JsonValue"
 JsonObject: TypeAlias = dict[str, JsonValue]
 JsonInput: TypeAlias = str | bytes | bytearray | memoryview
 _ScanJsonString: TypeAlias = Callable[[str, int, bool], tuple[str, int]]
+# Parent links defer path formatting until a value fails validation.
+_Path: TypeAlias = "str | tuple[_Path, str]"
 
 _MAX_SAFE_INTEGER = 2**53 - 1
 _MAX_JSON_DEPTH = 256
@@ -23,6 +25,7 @@ _MAX_DIAGNOSTIC_VALUE = 256
 _TRUNCATED_PATH = "..."
 _LEADING_JSON_WHITESPACE = re.compile(rb"[ \t\r\n]*")
 _TRAILING_JSON_WHITESPACE = re.compile(rb"[ \t\r\n]*\Z")
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
 _JSON_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 _SCAN_JSON_STRING = cast(_ScanJsonString, vars(json.decoder)["scanstring"])
 
@@ -49,13 +52,13 @@ def json_value(
 
 def _json_value(
     value: object,
-    path: str,
+    path: _Path,
     depth: int,
     count: list[int],
     max_values: int,
 ) -> JsonValue:
     if depth > _MAX_JSON_DEPTH:
-        raise ValueError(f"{path} exceeds the maximum JSON nesting depth")
+        raise ValueError(f"{_render_path(path)} exceeds the maximum JSON nesting depth")
     _count_json_value(count, path, max_values)
 
     if value is None or isinstance(value, bool):
@@ -66,34 +69,22 @@ def _json_value(
         return value
     if isinstance(value, float):
         if not math.isfinite(value):
-            raise ValueError(f"{path} must not contain NaN or infinity")
+            raise ValueError(f"{_render_path(path)} must not contain NaN or infinity")
         return value
     if isinstance(value, Mapping):
         result: JsonObject = {}
         for key, item in value.items():
-            key_path = _bounded_path(path, "<object key>")
+            key_path = (path, "<object key>")
             _count_json_value(count, key_path, max_values)
             key = json_string(key, key_path)
-            result[key] = _json_value(
-                item,
-                _bounded_path(path, key),
-                depth + 1,
-                count,
-                max_values,
-            )
+            result[key] = _json_value(item, (path, key), depth + 1, count, max_values)
         return result
     if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
         return [
-            _json_value(
-                item,
-                _bounded_path(path, f"[{index}]"),
-                depth + 1,
-                count,
-                max_values,
-            )
+            _json_value(item, (path, f"[{index}]"), depth + 1, count, max_values)
             for index, item in enumerate(value)
         ]
-    raise TypeError(f"{path} must be JSON-compatible, got {type(value).__name__}")
+    raise TypeError(f"{_render_path(path)} must be JSON-compatible, got {type(value).__name__}")
 
 
 def json_value_count(value: JsonValue) -> int:
@@ -112,10 +103,10 @@ def json_value_count(value: JsonValue) -> int:
     return count
 
 
-def _count_json_value(count: list[int], path: str, max_values: int) -> None:
+def _count_json_value(count: list[int], path: _Path, max_values: int) -> None:
     count[0] += 1
     if count[0] > max_values:
-        raise ValueError(f"{path} exceeds the maximum JSON value count")
+        raise ValueError(f"{_render_path(path)} exceeds the maximum JSON value count")
 
 
 def _validate_max_values(value: object) -> int:
@@ -127,6 +118,16 @@ def _validate_max_values(value: object) -> int:
     ):
         raise TypeError("max_values must be a positive safe integer")
     return value
+
+
+def _render_path(path: _Path) -> str:
+    segments: list[str] = []
+    while isinstance(path, tuple):
+        path, segment = path
+        segments.append(segment)
+    for segment in reversed(segments):
+        path = _bounded_path(path, segment)  # pyrefly: ignore[bad-argument-type]
+    return path  # pyrefly: ignore[bad-return]
 
 
 def _bounded_path(path: str, segment: str) -> str:
@@ -182,11 +183,11 @@ def _escape_diagnostic_character(value: str) -> str:
     return f"\\U{codepoint:08x}"
 
 
-def json_string(value: object, path: str = "value") -> str:
+def json_string(value: object, path: _Path = "value") -> str:
     if not isinstance(value, str):
-        raise TypeError(f"{path} must be a string")
-    if any(0xD800 <= ord(character) <= 0xDFFF for character in value):
-        raise ValueError(f"{path} must contain Unicode scalar values")
+        raise TypeError(f"{_render_path(path)} must be a string")
+    if _SURROGATE.search(value) is not None:
+        raise ValueError(f"{_render_path(path)} must contain Unicode scalar values")
     return value
 
 
@@ -230,28 +231,27 @@ def _normalize_portable_zero(value: JsonValue) -> JsonValue:
 
 
 def _validate_portable_numbers(value: JsonValue, path: str) -> None:
-    pending: list[tuple[JsonValue, str]] = [(value, path)]
+    pending: list[tuple[JsonValue, _Path]] = [(value, path)]
     while pending:
         item, item_path = pending.pop()
         if isinstance(item, bool) or item is None or isinstance(item, str):
             continue
         if isinstance(item, int):
             if abs(item) > _MAX_SAFE_INTEGER:
-                raise ValueError(f"{item_path} integer must be within the JavaScript safe range")
+                raise ValueError(
+                    f"{_render_path(item_path)} integer must be within the JavaScript safe range"
+                )
             continue
         if isinstance(item, float):
             if item.is_integer() and abs(item) > _MAX_SAFE_INTEGER:
-                raise ValueError(f"{item_path} integer must be within the JavaScript safe range")
+                raise ValueError(
+                    f"{_render_path(item_path)} integer must be within the JavaScript safe range"
+                )
             continue
         if isinstance(item, list):
-            pending.extend(
-                (child, _bounded_path(item_path, f"[{index}]")) for index, child in enumerate(item)
-            )
+            pending.extend((child, (item_path, f"[{index}]")) for index, child in enumerate(item))
             continue
-        pending.extend(
-            (child, _bounded_path(item_path, key))
-            for key, child in cast(dict[str, JsonValue], item).items()
-        )
+        pending.extend((child, (item_path, key)) for key, child in item.items())
 
 
 def json_equal(left: JsonValue, right: JsonValue) -> bool:
@@ -697,7 +697,7 @@ def decode_json_object(
     decoded = decode_json(data, path, max_values=max_values)
     if not isinstance(decoded, dict):
         raise TypeError(f"{path} must be a JSON object")
-    return cast(JsonObject, decoded)
+    return decoded
 
 
 def sha256_bytes(value: bytes) -> str:

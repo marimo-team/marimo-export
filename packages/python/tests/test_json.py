@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import json
 import math
+from collections.abc import Callable
 from hashlib import sha256
 from typing import cast
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from marimo_export._json import (
     JsonValue,
     decode_json,
@@ -18,6 +22,42 @@ from marimo_export.wire import (
     parse_canonical_json,
     portable_json,
 )
+
+_SAFE = 2**53 - 1
+_scalars = (
+    st.none()
+    | st.booleans()
+    | st.integers(-_SAFE, _SAFE)
+    | st.floats(-_SAFE, _SAFE, allow_nan=False, allow_infinity=False)
+    | st.text(st.characters(exclude_categories=("Cs",)), max_size=8)
+)
+_portable = st.recursive(
+    _scalars,
+    lambda children: (
+        st.lists(children, max_size=4)
+        | st.dictionaries(
+            st.text(st.characters(exclude_categories=("Cs",)), max_size=4), children, max_size=4
+        )
+    ),
+    max_leaves=12,
+)
+
+
+def _equivalent(data: st.DataObject, value: JsonValue) -> JsonValue:
+    """Draw a spelling of `value` with the same JSON meaning."""
+
+    if isinstance(value, bool) or value is None or isinstance(value, str):
+        return value
+    if isinstance(value, (int, float)):
+        if value == 0:
+            return data.draw(st.sampled_from([0, 0.0, -0.0]))
+        if float(value).is_integer():
+            return data.draw(st.sampled_from([int(value), float(value)]))
+        return value
+    if isinstance(value, list):
+        return [_equivalent(data, item) for item in value]
+    keys = data.draw(st.permutations(list(value)))
+    return {key: _equivalent(data, value[key]) for key in keys}
 
 
 def test_json_equal_preserves_json_types_and_number_semantics() -> None:
@@ -111,6 +151,36 @@ def test_json_diagnostics_are_bounded_and_escape_controls() -> None:
     assert len(message) < 1024
 
 
+@pytest.mark.parametrize(
+    ("convert", "value", "error", "message"),
+    [
+        (
+            json_value,
+            {"rows": [{"total": math.inf}]},
+            ValueError,
+            "document.'rows'.'[0]'.'total' must not contain NaN or infinity",
+        ),
+        (json_value, {"a": {1: 2}}, TypeError, "document.'a'.'<object key>' must be a string"),
+        (
+            portable_json,
+            {"rows": [1, {"n": 2**53}]},
+            ValueError,
+            "document.'rows'.'[1]'.'n' integer must be within the JavaScript safe range",
+        ),
+    ],
+)
+def test_json_diagnostics_name_the_nested_value(
+    convert: Callable[[object, str], object],
+    value: object,
+    error: type[Exception],
+    message: str,
+) -> None:
+    with pytest.raises(error) as raised:
+        convert(value, "document")
+
+    assert str(raised.value) == message
+
+
 def test_public_portable_json_api_detaches_and_fingerprints_vectors() -> None:
     source = {"items": [1, -0.0], "label": "ready"}
     portable = portable_json(source, "inputs")
@@ -169,3 +239,58 @@ def test_parse_canonical_json_rejects_noncanonical_and_nonportable_values() -> N
     backing[::2] = b"[1,2]"
     with pytest.raises(TypeError, match="C-contiguous"):
         parse_canonical_json(memoryview(backing)[::2], "observation")
+
+
+@settings(max_examples=200)
+@given(st.data(), _portable, _portable)
+def test_json_equality_matches_canonical_byte_equality(
+    data: st.DataObject, left: JsonValue, other: JsonValue
+) -> None:
+    right = data.draw(st.sampled_from([_equivalent(data, left), other]))
+
+    assert json_equal(left, right) == (canonical_json_bytes(left) == canonical_json_bytes(right))
+
+
+@settings(max_examples=200)
+@given(st.data(), _portable)
+def test_canonical_bytes_ignore_key_order_and_number_spelling(
+    data: st.DataObject, value: JsonValue
+) -> None:
+    assert canonical_json_bytes(_equivalent(data, value)) == canonical_json_bytes(value)
+
+
+@settings(max_examples=200)
+@given(_portable)
+def test_parsing_canonical_bytes_returns_an_equal_value(value: JsonValue) -> None:
+    encoded = canonical_json_bytes(value)
+    parsed = parse_canonical_json(encoded)
+
+    assert json_equal(parsed, value)
+    assert canonical_json_bytes(parsed) == encoded
+
+
+@settings(max_examples=200)
+@given(
+    _portable,
+    st.booleans(),
+    st.booleans(),
+    st.sampled_from([(",", ":"), (", ", ": ")]),
+)
+def test_parse_canonical_json_accepts_exactly_the_canonical_spelling(
+    value: JsonValue, ascii_only: bool, sort_keys: bool, separators: tuple[str, str]
+) -> None:
+    text = json.dumps(value, ensure_ascii=ascii_only, sort_keys=sort_keys, separators=separators)
+
+    if text.encode() == canonical_json_bytes(value):
+        assert json_equal(parse_canonical_json(text), value)
+    else:
+        with pytest.raises(ValueError, match="canonical portable JSON"):
+            parse_canonical_json(text)
+
+
+@given(st.integers(-_SAFE, _SAFE))
+def test_integral_floats_encode_and_parse_as_integers(number: int) -> None:
+    encoded = canonical_json_bytes(float(number))
+
+    assert encoded == canonical_json_bytes(number) == str(number).encode()
+    assert type(parse_canonical_json(encoded)) is int
