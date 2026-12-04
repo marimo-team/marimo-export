@@ -3,7 +3,8 @@ import { pathToFileURL } from "node:url";
 
 /** Highlighted source, one HTML string per line. */
 export interface Snippets {
-  readonly cells: Readonly<Record<"Hbol" | "MJUe" | "vblA" | "bkHC", ReadonlyArray<string>>>;
+  /** The four cells of `report.py`, in document order. */
+  readonly cells: ReadonlyArray<ReadonlyArray<string>>;
   readonly plan: ReadonlyArray<string>;
   readonly reader: ReadonlyArray<string>;
 }
@@ -28,8 +29,7 @@ interface Shiki {
 
 interface Mark {
   readonly pattern: RegExp;
-  readonly e?: string;
-  readonly s?: string;
+  readonly e: string;
 }
 
 // Syntax colors from marimo's CodeMirror themes, so a cell reads as it does in
@@ -87,13 +87,13 @@ const dark = {
   }),
 };
 
-const cells = {
-  Hbol: "import marimo as mo",
-  MJUe: 'days = mo.ui.slider(1, 30, value=7, label="Days")\ndays',
-  vblA: 'summary = {"days": days.value, "label": f"Last {days.value} days"}\nsummary',
-  bkHC: String.raw`report = mo.md(f"## {summary['label']}\n\nSelected window: **{days.value} days**")
+const cells = [
+  "import marimo as mo",
+  'days = mo.ui.slider(1, 30, value=7, label="Days")\ndays',
+  'summary = {"days": days.value, "label": f"Last {days.value} days"}\nsummary',
+  String.raw`report = mo.md(f"## {summary['label']}\n\nSelected window: **{days.value} days**")
 report`,
-};
+];
 
 const plan = `default_state: weekly
 states:
@@ -115,29 +115,23 @@ summary.json()  // {"days":30,"label":"Last 30 days"}
 const report = await monthly.read("report")
 report.text()  // rendered HTML, 175 bytes`;
 
-// A name counts as a reference where the notebook reads or defines the
-// variable, and not where the same word sits inside a string.
+// A cell marks each variable where it is defined, and `days` where a cell
+// reads it. The same word inside a string stays plain.
 const cellMarks: ReadonlyArray<Mark> = [
-  { pattern: /\bdays(?= = |\.value|$)/g, e: "days" },
-  { pattern: /\bsummary(?= = |\[|$)/g, e: "summary" },
-  { pattern: /\breport(?= = |$)/g, e: "report" },
+  { pattern: /\bdays(?= = |\.value)/g, e: "days" },
+  { pattern: /\bsummary(?= = )/g, e: "summary" },
+  { pattern: /\breport(?= = )/g, e: "report" },
 ];
 
 const planMarks: ReadonlyArray<Mark> = [
-  { pattern: /\bweekly\b/g, s: "weekly" },
-  { pattern: /\bmonthly\b/g, s: "monthly" },
-  { pattern: /\bdays\b|\b30\b/g, e: "days", s: "monthly" },
-  { pattern: /\bsummary\b/g, e: "summary" },
-  { pattern: /\breport\b/g, e: "report" },
+  { pattern: /\bdays(?=:)/g, e: "days" },
+  { pattern: /\bsummary(?=: \{)/g, e: "summary" },
+  { pattern: /\breport(?=: \{)/g, e: "report" },
 ];
 
 const readerMarks: ReadonlyArray<Mark> = [
-  { pattern: /"monthly"|\bmonthly\b/g, s: "monthly" },
-  { pattern: /"summary"|\bsummary\b/g, e: "summary", s: "monthly" },
-  { pattern: /"report"|\breport\b/g, e: "report", s: "monthly" },
-  { pattern: /\{"days":30\}/g, e: "days", s: "monthly" },
-  { pattern: /\{"days":30,"label":"Last 30 days"\}/g, e: "summary", s: "monthly" },
-  { pattern: /rendered HTML, 175 bytes/g, e: "report", s: "monthly" },
+  { pattern: /"summary"/g, e: "summary" },
+  { pattern: /"report"/g, e: "report" },
 ];
 
 const characterReference = /^&(?:#x[0-9a-f]+|#\d+|[a-z]+);/i;
@@ -182,11 +176,9 @@ const markLine = (line: string, marks: ReadonlyArray<Mark>): string => {
 
   const opens = new Map<number, string>();
   const closes = new Set<number>();
-  for (const { pattern, e, s } of marks) {
+  for (const { pattern, e } of marks) {
     for (const match of plain.matchAll(pattern)) {
-      const entity = e === undefined ? "" : ` data-e="${e}"`;
-      const state = s === undefined ? "" : ` data-s="${s}"`;
-      opens.set(match.index, `<span class="hw-e"${entity}${state}>`);
+      opens.set(match.index, `<span class="hw-e" data-e="${e}">`);
       closes.add(match.index + match[0].length);
     }
   }
@@ -268,12 +260,7 @@ export const loadSnippets = async (): Promise<Snippets> => {
   };
 
   const result: Snippets = {
-    cells: {
-      Hbol: highlight("python", cells.Hbol, cellMarks),
-      MJUe: highlight("python", cells.MJUe, cellMarks),
-      vblA: highlight("python", cells.vblA, cellMarks),
-      bkHC: highlight("python", cells.bkHC, cellMarks),
-    },
+    cells: cells.map((cell) => highlight("python", cell, cellMarks)),
     plan: highlight("yaml", plan, planMarks),
     reader: highlight("javascript", reader, readerMarks),
   };

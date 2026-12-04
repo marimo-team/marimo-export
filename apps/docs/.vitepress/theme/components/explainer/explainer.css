@@ -1,21 +1,16 @@
-/* Tokens. Three entities have a hue. The brand color marks protocol activity. */
+/* Tokens. Three entities have a hue. */
 
 .vp-doc:has(.hw-scrolly) {
   --hw-days: #2456c8;
   --hw-summary: #9a4a00;
   --hw-report: #a8287a;
-  --hw-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --hw-rule: var(--vp-c-divider);
-  --hw-ink-3: var(--vp-c-text-3);
   /* marimo's own interface colors, used where a figure draws marimo. */
   --hw-mo-blue: #447bff;
   --hw-mo-track: #e2e7ef;
-  --hw-mo-thumb: #ffffff;
-  --hw-mo-shadow: #e6e8eb;
   --hw-mo-key: #0055aa;
   --hw-mo-number: #116644;
   --hw-mo-string: #aa1111;
-  counter-reset: hw-part;
 }
 
 .dark .vp-doc:has(.hw-scrolly) {
@@ -23,35 +18,19 @@
   --hw-summary: #f0a955;
   --hw-report: #f08fc4;
   --hw-mo-track: #3a3f4b;
-  --hw-mo-shadow: #101013;
   --hw-mo-key: #e5c07b;
   --hw-mo-number: #d19a66;
   --hw-mo-string: #98c379;
 }
 
-/* Page: numbered parts and a readable measure for prose outside the steps. */
+/* A readable measure for prose outside the steps. */
 
 .vp-doc:has(.hw-scrolly) > div > p {
   max-width: 720px;
 }
 
-.vp-doc h2:has(+ .hw-scrolly) {
-  counter-increment: hw-part;
-}
-
-.vp-doc h2:has(+ .hw-scrolly)::before {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--vp-c-text-2);
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0;
-  line-height: 1.5;
-  content: "Part " counter(hw-part);
-}
-
-/* Entity marks. `link.ts` writes the active entity and state to the root
-   element, and these rules match marks against it. */
+/* Entity marks. `link.ts` writes the active entity to the root element, and
+   these rules match marks against it. */
 
 [data-e="days"] {
   --e: var(--hw-days);
@@ -65,43 +44,21 @@
   --e: var(--hw-report);
 }
 
-[data-s]:not([data-e]) {
-  --e: var(--vp-c-text-2);
-}
-
-/* Each mark resets the levels, so a mark inside a highlighted block keeps its own. */
-[data-e],
-[data-s] {
+[data-e] {
   --hw-tint: 8%;
-  --hw-fill: 0%;
-  --hw-ring: 0px;
 }
 
-:root:is([data-hw-e], [data-hw-s]) :is([data-e], [data-s]) {
+:root[data-hw-e] [data-e] {
   --hw-tint: 0%;
 }
 
-:root[data-hw-e="days"]:not([data-hw-s]) [data-e="days"],
-:root[data-hw-e="summary"]:not([data-hw-s]) [data-e="summary"],
-:root[data-hw-e="report"]:not([data-hw-s]) [data-e="report"],
-:root[data-hw-s="weekly"]:not([data-hw-e]) [data-s="weekly"],
-:root[data-hw-s="monthly"]:not([data-hw-e]) [data-s="monthly"],
-:root[data-hw-e="days"][data-hw-s="weekly"] [data-e="days"]:is([data-s="weekly"], :not([data-s])),
-:root[data-hw-e="days"][data-hw-s="monthly"] [data-e="days"]:is([data-s="monthly"], :not([data-s])),
-:root[data-hw-e="summary"][data-hw-s="weekly"]
-  [data-e="summary"]:is([data-s="weekly"], :not([data-s])),
-:root[data-hw-e="summary"][data-hw-s="monthly"]
-  [data-e="summary"]:is([data-s="monthly"], :not([data-s])),
-:root[data-hw-e="report"][data-hw-s="weekly"]
-  [data-e="report"]:is([data-s="weekly"], :not([data-s])),
-:root[data-hw-e="report"][data-hw-s="monthly"]
-  [data-e="report"]:is([data-s="monthly"], :not([data-s])) {
+:root[data-hw-e="days"] [data-e="days"],
+:root[data-hw-e="summary"] [data-e="summary"],
+:root[data-hw-e="report"] [data-e="report"] {
   --hw-tint: 18%;
-  --hw-fill: 7%;
-  --hw-ring: 1px;
 }
 
-/* An inline mark: the entity's hue in the text and a faint wash behind it. */
+/* A mark: the entity's hue in the text and a faint wash behind it. */
 .hw-e {
   padding: 0 3px;
   border-radius: 4px;
@@ -112,38 +69,14 @@
   transition: background-color 0.18s ease;
 }
 
-.hw-e[data-s]:not([data-e]) {
-  color: inherit;
-  background: color-mix(in srgb, var(--e) calc(var(--hw-tint) * 0.6), transparent);
-}
-
 /* In monospace text a mark keeps its characters on the grid. */
-:is(.hw-code, .hw-rows, .hw-facts, .hw-hash, .hw-msg, .hw-table, .hw-filerow, .hw-rec__head) .hw-e {
+:is(.hw-code, .hw-table) .hw-e {
   margin: 0 -2px;
   padding: 0 2px;
 }
 
-/* A block mark: a cell, a record, a file. */
-.hw-eb {
-  outline: var(--hw-ring) solid color-mix(in srgb, var(--e) 45%, transparent);
-  outline-offset: -1px;
-  box-shadow: inset 2px 0 0 var(--e);
-  transition: outline-color 0.18s ease;
-}
-
-.hw-eb::after {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: color-mix(in srgb, var(--e) var(--hw-fill), transparent);
-  content: "";
-  pointer-events: none;
-  transition: background-color 0.18s ease;
-}
-
-/* A reference in the prose, and a legend chip. Both are buttons that pin. */
-.hw-ref,
-.hw-chip {
+/* A mark that is a button pins its entity. */
+.hw-ref {
   display: inline;
   font: inherit;
   cursor: pointer;
@@ -157,111 +90,72 @@
   font-size: 0.875em;
 }
 
-/* A button is an inline block, so it takes a line height of its own to keep
-   the paragraph's line spacing. */
-.hw-ref {
+/* A button is an inline block, so a reference in the prose takes a line
+   height of its own to keep the paragraph's line spacing. */
+.hw-step__prose .hw-ref,
+.vp-doc > div > p .hw-ref {
   margin: 0 1px;
   padding: 0 5px 1px;
   line-height: 1.4;
 }
 
-.hw-ref[aria-pressed="true"],
-.hw-chip[aria-pressed="true"] {
+.hw-ref[aria-pressed="true"] {
   background: color-mix(in srgb, var(--e) 18%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--e) 40%, transparent);
 }
 
-/* A record or a file row in the button role pins the same way. */
-[role="button"]:is([data-e], [data-s]) {
-  cursor: pointer;
-}
-
-.hw-eb[aria-pressed="true"] {
-  --hw-ring: 1px;
-}
-
-.hw-ref:focus-visible,
-.hw-chip:focus-visible,
-.hw-button:focus-visible,
-[role="button"]:is([data-e], [data-s]):focus-visible {
+.hw-ref:focus-visible {
   outline: 2px solid var(--vp-c-brand-1);
   outline-offset: 2px;
 }
 
-.hw-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  align-items: center;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.hw-legend__label,
-.hw-label {
-  color: var(--vp-c-text-2);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-}
-
-.hw-chip {
-  margin: 0;
-  padding: 1px 6px 2px;
-  font-family: var(--vp-font-family-mono);
-  font-size: 11.5px;
-}
-
-/* The flow map. The compact form is a rail at the top of each figure. */
+/* The flow map under the introduction. */
 
 .hw-map {
-  font-family: var(--vp-font-family-base);
-  font-size: 11px;
+  container: hw-map / inline-size;
+  margin: 28px 0 8px;
+  padding: 18px 0 16px;
+  border-top: 1px solid var(--hw-rule);
+  border-bottom: 1px solid var(--hw-rule);
+  font-size: 13px;
   line-height: 1.5;
 }
 
 .vp-doc .hw-map__nodes {
   display: flex;
-  gap: 0;
+  gap: 0 4px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .vp-doc .hw-map__node {
-  display: flex;
-  flex: 0 1 auto;
+  display: grid;
+  flex: 1 1 0;
+  gap: 4px;
+  align-content: start;
   min-width: 0;
   margin: 0;
-  color: var(--hw-ink-3);
-  transition: color 0.3s ease;
-}
-
-.hw-map__node:not(:last-child) {
-  flex: 1 1 auto;
 }
 
 .hw-map__top {
   display: flex;
-  flex: 1;
-  gap: 5px;
+  gap: 6px;
   align-items: center;
   min-width: 0;
 }
 
 .hw-map__dot {
   flex: none;
-  width: 6px;
-  height: 6px;
-  border: 1px solid currentcolor;
-  transition:
-    background-color 0.3s ease,
-    border-color 0.3s ease;
+  width: 7px;
+  height: 7px;
+  background: var(--vp-c-brand-1);
 }
 
 .hw-map__label {
   flex: none;
+  font-family: var(--docs-font-heading);
+  font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -271,66 +165,11 @@
   flex: 1;
   min-width: 8px;
   height: 1px;
-  margin: 0 6px 0 1px;
-  background: var(--hw-rule);
-  transition: background-color 0.3s ease;
-}
-
-.hw-map__node.is-at {
-  color: var(--vp-c-text-1);
-}
-
-.hw-map__node.is-at .hw-map__dot {
-  border-color: var(--vp-c-brand-1);
-  background: var(--vp-c-brand-1);
-}
-
-.hw-map__node.is-linked .hw-map__edge {
-  background: var(--vp-c-brand-1);
-}
-
-/* The full form, shown once under the introduction. */
-
-.hw-map--full {
-  container: hw-map / inline-size;
-  margin: 28px 0 8px;
-  padding: 18px 0 16px;
-  border-top: 1px solid var(--hw-rule);
-  border-bottom: 1px solid var(--hw-rule);
-  font-size: 13px;
-}
-
-.hw-map--full .hw-map__nodes {
-  gap: 0 4px;
-}
-
-.vp-doc .hw-map--full .hw-map__node {
-  display: grid;
-  flex: 1 1 0;
-  gap: 4px;
-  align-content: start;
-  color: var(--vp-c-text-1);
-}
-
-.hw-map--full .hw-map__dot {
-  width: 7px;
-  height: 7px;
-  border-color: var(--vp-c-brand-1);
-  background: var(--vp-c-brand-1);
-}
-
-.hw-map--full .hw-map__label {
-  font-family: var(--docs-font-heading);
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.hw-map--full .hw-map__edge {
   margin: 0 8px 0 4px;
   background: var(--vp-c-text-3);
 }
 
-.hw-map--full .hw-map__edge::after {
+.hw-map__edge::after {
   position: absolute;
   top: -3px;
   right: 0;
@@ -342,63 +181,56 @@
   transform: rotate(45deg);
 }
 
-/* The verb starts where the edge starts. A verb longer than its edge keeps
-   its end at the arrowhead and runs back under the node's label. */
-.hw-map__verb {
-  position: absolute;
-  top: 11px;
-  right: 0;
-  width: max-content;
-  min-width: 100%;
-  color: var(--vp-c-text-2);
-  font-size: 11px;
-  line-height: 1.3;
-  white-space: nowrap;
+.hw-map__node:last-child .hw-map__edge {
+  display: none;
 }
 
 .vp-doc .hw-map__name {
   justify-self: start;
-  margin-top: 18px;
   padding: 0;
   background: transparent;
   color: var(--vp-c-text-2);
-  font-size: 11.5px;
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 
 .hw-map__role {
   padding-right: 14px;
   color: var(--vp-c-text-2);
-  line-height: 1.5;
   text-wrap: pretty;
 }
 
-.hw-map--full .hw-legend {
-  margin-top: 16px;
-}
-
+/* A narrow map is a list, and the edge is the trunk that joins a node to the
+   next one. */
 @container hw-map (max-width: 680px) {
-  .vp-doc .hw-map--full .hw-map__nodes {
+  .vp-doc .hw-map__nodes {
     display: grid;
     gap: 0;
   }
 
-  .vp-doc .hw-map--full .hw-map__node {
+  .vp-doc .hw-map__node {
     grid-template-columns: 7px minmax(0, 1fr);
-    gap: 2px 10px;
-    padding-bottom: 12px;
+    gap: 2px 12px;
+    padding-bottom: 14px;
   }
 
-  .hw-map--full .hw-map__top {
+  .vp-doc .hw-map__node:last-child {
+    padding-bottom: 0;
+  }
+
+  .hw-map__top {
     display: contents;
   }
 
-  .hw-map--full .hw-map__dot {
+  .hw-map__dot {
     margin-top: 7px;
   }
 
-  /* The edge turns into the trunk that joins a node to the next one. */
-  .hw-map--full .hw-map__edge {
+  .hw-map__label {
+    font-size: 15px;
+  }
+
+  .hw-map__edge {
     position: static;
     grid-row: 2 / span 3;
     grid-column: 1;
@@ -408,19 +240,18 @@
     margin: 0 3px;
   }
 
-  .hw-map--full .hw-map__edge::after {
-    display: none;
-  }
-
-  .hw-map__verb {
+  .hw-map__edge::after {
     display: none;
   }
 
   .vp-doc .hw-map__name,
   .hw-map__role {
     grid-column: 2;
-    margin-top: 0;
     padding-right: 0;
+  }
+
+  .hw-map__role {
+    font-size: 14px;
   }
 }
 
@@ -428,11 +259,11 @@
 
 .hw-scrolly {
   position: relative;
-  margin: 28px 0 0;
+  margin: 24px 0 0;
 }
 
 .hw-step {
-  margin: 0 0 56px;
+  margin: 0 0 48px;
 }
 
 .hw-step__prose > :first-child {
@@ -447,24 +278,88 @@
 }
 
 .hw-step__stage {
-  max-width: 620px;
-  margin-top: 24px;
+  max-width: 640px;
+  margin-top: 20px;
+}
+
+.vp-doc .hw-figure {
+  container: hw-figure / inline-size;
+  margin: 0;
+  border: 1px solid var(--hw-rule);
+  border-radius: var(--docs-radius);
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+  font-family: var(--vp-font-family-base);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.hw-figure__body {
+  --hw-mono: 12px;
+  padding: 16px;
+}
+
+@container hw-figure (min-width: 560px) {
+  .hw-figure__body {
+    --hw-mono: 13px;
+  }
+}
+
+.vp-doc .hw-figure__caption {
+  padding: 10px 16px;
+  border-top: 1px solid var(--hw-rule);
+  color: var(--vp-c-text-2);
+  font-size: 13px;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.hw-figure__number {
+  margin-right: 6px;
+  color: var(--vp-c-text-1);
+  font-weight: 500;
+}
+
+.vp-doc .hw-figure__caption code {
+  font-size: 12px;
+}
+
+/* On a phone a figure runs edge to edge, as a code block does. */
+@media (max-width: 639px) {
+  .hw-step__stage {
+    margin-right: -24px;
+    margin-left: -24px;
+  }
+
+  .vp-doc .hw-figure {
+    border-right: 0;
+    border-left: 0;
+    border-radius: 0;
+  }
+
+  .hw-figure__body {
+    padding: 16px 24px;
+  }
+
+  .vp-doc .hw-figure__caption {
+    padding: 10px 24px;
+  }
 }
 
 /* The script-only sticky layout. `context.ts` repeats this query. */
 @media (min-width: 1200px) and (min-height: 780px) and (scripting: enabled) {
   .hw-step {
-    min-height: 82vh;
+    min-height: 76vh;
     margin: 0;
     padding-bottom: 48px;
   }
 
   .hw-step:last-child {
-    min-height: 92vh;
+    min-height: 88vh;
   }
 
   .hw-step__prose {
-    width: 37%;
+    width: 38%;
   }
 
   .hw-step__prose,
@@ -486,176 +381,71 @@
     background-color: var(--vp-c-default-soft);
   }
 
-  /* Every stage of a part spans the part, so the figures share one sticky place. */
+  /* Every stage of a part spans the part, so the figures share one sticky
+     place. The stage that leaves stays opaque under the one that fades in,
+     so whatever two steps share holds still. */
   .hw-step__stage {
     position: absolute;
     inset: 0 0 0 auto;
-    width: 60%;
+    width: 58%;
     max-width: none;
     margin: 0;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.2s ease;
+    transition: opacity 0s linear 0.25s;
   }
 
   .hw-step.is-active .hw-step__stage {
     z-index: 1;
     opacity: 1;
+    transition: opacity 0.25s ease;
   }
 
-  .hw-step.is-active .hw-frame {
+  .hw-step.is-active .hw-figure {
     pointer-events: auto;
   }
 
-  .hw-frame {
+  .vp-doc .hw-figure {
     position: sticky;
-    top: calc(var(--vp-nav-height) + 16px);
+    top: calc(var(--vp-nav-height) + 24px);
   }
 
   /* `Scrolly.vue` measures the tallest figure and caption of the part. */
   .hw-step .hw-figure__body {
-    min-height: var(--hw-body-height, 0);
+    display: grid;
+    align-content: center;
+    min-height: calc(var(--hw-body-height, 0px) + 32px);
   }
 
-  .hw-step .hw-figure__caption {
-    min-height: max(3.5em, calc(var(--hw-caption-height, 0px) + 12px));
+  .vp-doc .hw-step .hw-figure__caption {
+    min-height: calc(var(--hw-caption-height, 0px) + 20px);
+  }
+
+  /* The slider rests at the value it leaves and travels once its step is the
+     active one. */
+  .hw-step:not(.is-active) .hw-mo-slider {
+    --hw-at: var(--hw-from);
+  }
+
+  .hw-step.is-active .hw-mo-slider__fill {
+    transition: width 0.6s ease 0.3s;
+  }
+
+  .hw-step.is-active .hw-mo-slider__thumb {
+    transition: left 0.6s ease 0.3s;
   }
 }
 
-/* Figure frame. */
-
-.hw-frame {
-  container: hw-figure / inline-size;
-  background: var(--vp-c-bg);
-  color: var(--vp-c-text-1);
-  font-family: var(--vp-font-family-base);
-  font-size: 12px;
-  line-height: 1.45;
+/* A part that a later step adds. The sticky layout keeps its room, which
+   holds the rest of the figure still from step to step. A figure under its
+   own step leaves it out. */
+.hw-later {
+  visibility: hidden;
 }
 
-.hw-frame > .hw-map {
-  padding-bottom: 9px;
-  border-bottom: 1px solid var(--hw-rule);
-}
-
-.hw-figure {
-  margin: 0;
-}
-
-.hw-figure__head {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 9px 0 0;
-}
-
-.hw-figure__name {
-  flex: 1;
-  min-width: 0;
-  font-size: 15px;
-  line-height: 1.4;
-}
-
-.hw-figure__number {
-  margin-right: 8px;
-  color: var(--vp-c-text-2);
-  font-size: 13px;
-}
-
-.hw-figure__title {
-  font-family: var(--docs-font-heading);
-  font-weight: 500;
-}
-
-.hw-figure__steps {
-  display: flex;
-  flex: none;
-  gap: 4px;
-}
-
-.hw-figure__pip {
-  width: 6px;
-  height: 6px;
-  background: var(--vp-c-default-soft);
-}
-
-.hw-figure__pip.is-past {
-  background: var(--vp-c-text-3);
-}
-
-.hw-figure__pip.is-current {
-  background: var(--vp-c-brand-1);
-}
-
-.hw-figure__content {
-  padding: 14px 0 16px;
-}
-
-.hw-figure__caption {
-  min-height: 3.5em;
-  padding-top: 11px;
-  border-top: 1px solid var(--hw-rule);
-  font-size: 14px;
-  line-height: 1.55;
-  text-wrap: pretty;
-}
-
-.hw-frame__foot {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 10px;
-  padding-top: 9px;
-  border-top: 1px solid var(--hw-rule);
-}
-
-.hw-transport {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  margin-left: auto;
-}
-
-.hw-transport__beats {
-  display: flex;
-  gap: 2px;
-  margin-right: 6px;
-}
-
-.hw-transport__beat {
-  width: 9px;
-  height: 3px;
-  background: var(--vp-c-default-soft);
-  transition: background-color 0.2s ease;
-}
-
-.hw-transport__beat.is-done {
-  background: var(--vp-c-text-2);
-}
-
-.hw-button {
-  padding: 1px 9px;
-  border: 1px solid var(--hw-rule);
-  border-radius: 5px;
-  color: var(--vp-c-text-1);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.7;
-  touch-action: manipulation;
-  transition: border-color 0.15s ease;
-}
-
-.hw-button:hover {
-  border-color: var(--vp-c-text-2);
-}
-
-/* Without scripts every figure shows its final frame. Nothing replays or pins. */
-@media (scripting: none) {
-  .hw-transport,
-  .hw-legend {
-    display: none;
+@media not ((min-width: 1200px) and (min-height: 780px) and (scripting: enabled)) {
+  .hw-later {
+    display: none !important;
   }
 }
 
@@ -669,124 +459,32 @@
   white-space: nowrap;
 }
 
-.hw-line {
-  display: block;
-}
-
 .hw-stack {
   display: grid;
-  gap: 8px;
-}
-
-.hw-stack--loose {
-  gap: 14px;
-}
-
-.hw-pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  align-items: start;
-}
-
-/* An element that arrives on a beat. */
-.hw-in {
-  opacity: 0;
-  filter: blur(3px);
-  translate: 0 4px;
-}
-
-.hw-in.is-on {
-  opacity: 1;
-  filter: none;
-  translate: none;
-  transition:
-    opacity 0.32s var(--hw-ease),
-    filter 0.32s var(--hw-ease),
-    translate 0.4s var(--hw-ease);
-}
-
-/* A value that replaces another. Vue remounts the element, which restarts this. */
-.hw-tick,
-.hw-badge,
-.hw-rev,
-.hw-mo-value {
-  animation: hw-tick 0.36s var(--hw-ease) both;
-}
-
-@keyframes hw-tick {
-  from {
-    opacity: 0;
-    translate: 0 5px;
-  }
-}
-
-.hw-badge,
-.hw-rev {
-  display: inline-block;
-  padding: 0 5px;
-  border-radius: 3px;
-  background: var(--vp-c-default-soft);
-  font-family: var(--vp-font-family-mono);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.7;
-  white-space: nowrap;
-}
-
-.hw-badge--accent,
-.is-fresh > .hw-rec__head > .hw-badge {
-  background: var(--vp-c-brand-soft);
-  color: var(--vp-c-brand-1);
-}
-
-.hw-rev {
-  background: color-mix(in srgb, var(--e) 14%, transparent);
-  color: var(--e);
-}
-
-.hw-key {
-  padding: 0 4px;
-  border: 1px solid var(--hw-rule);
-  border-radius: 3px;
-  color: var(--vp-c-text-1);
+  gap: 12px;
 }
 
 .hw-check {
-  display: inline-flex;
-  gap: 4px;
-  align-items: baseline;
   color: var(--vp-c-brand-1);
-  font-weight: 700;
-  opacity: 0;
-  scale: 0.6;
+  font-weight: 500;
 }
 
-.hw-check.is-on {
-  opacity: 1;
-  scale: 1;
-  transition:
-    opacity 0.25s var(--hw-ease),
-    scale 0.3s var(--hw-ease);
-}
-
-.hw-check__name {
-  font-family: var(--vp-font-family-base);
-  font-size: 10.5px;
-  font-weight: 600;
+.hw-filename {
+  color: var(--vp-c-text-2);
+  font-family: var(--vp-font-family-mono);
+  font-size: var(--hw-mono);
 }
 
 /* Highlighted code from `snippets.ts`. */
 
 .vp-doc .hw-code {
   margin: 0;
-  padding: 6px 0;
+  padding: 8px 12px;
   overflow: visible;
   background: transparent;
   font-family: var(--vp-font-family-mono);
-  font-size: 11.5px;
-  line-height: 1.55;
-  counter-reset: hw-line;
+  font-size: var(--hw-mono);
+  line-height: 1.6;
   white-space: normal;
 }
 
@@ -800,10 +498,8 @@
 
 .hw-code__line {
   display: block;
-  padding: 0 10px;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-  transition: opacity 0.3s ease;
 }
 
 .hw-code__line span[style] {
@@ -814,187 +510,39 @@
   color: var(--shiki-dark);
 }
 
-.hw-code--numbered {
-  position: relative;
-}
-
-.hw-code--numbered::before {
-  position: absolute;
-  top: 6px;
-  bottom: 6px;
-  left: 28px;
-  border-left: 1px solid var(--hw-rule);
-  content: "";
-}
-
-.hw-code--numbered .hw-code__line {
-  position: relative;
-  padding-left: 38px;
-  counter-increment: hw-line;
-}
-
-.hw-code--numbered .hw-code__line::before {
-  position: absolute;
-  left: 0;
-  width: 22px;
-  color: var(--hw-ink-3);
-  text-align: right;
-  content: counter(hw-line);
-}
-
-.hw-code__line.is-dim {
-  opacity: 0.4;
-}
-
-.hw-code__line.is-off {
-  visibility: hidden;
-}
-
-/* A marimo notebook: a file bar, cells, and a rail that draws what feeds what. */
+/* A marimo notebook: each cell shows its output above its code. */
 
 .hw-nb {
-  padding: 0 12px 13px 4px;
-  border: 1px solid var(--hw-rule);
-  border-radius: 8px;
-  background: var(--vp-c-bg-soft);
-}
-
-.hw-nb__file {
-  margin: 0 -12px 0 -4px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--hw-rule);
-  color: var(--vp-c-text-2);
-  font-family: var(--vp-font-family-mono);
-  font-size: 11.5px;
-  text-align: center;
-}
-
-.hw-nb__row {
-  --gap: 14px;
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
-  padding-top: var(--gap);
-}
-
-.hw-nb__rail {
-  position: relative;
-  margin-top: calc(var(--gap) * -1);
-}
-
-.hw-dep {
-  --x: 5px;
-  --anchor: calc(var(--gap) + 15px);
-  position: absolute;
-  inset: 0 0 0 var(--x);
-  color: var(--e);
-}
-
-.hw-dep--second {
-  --x: 12px;
-  --anchor: calc(var(--gap) + 33px);
-}
-
-/* The trunk, drawn downward when its beat arrives. */
-.hw-dep::before {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 2px;
-  background: currentcolor;
-  content: "";
-  transform: scaleY(0);
-  transform-origin: top;
-  transition: transform 0.45s var(--hw-ease);
-}
-
-.hw-dep--start::before {
-  top: var(--anchor);
-}
-
-.hw-dep--end::before {
-  bottom: auto;
-  height: calc(var(--anchor) + 2px);
-}
-
-/* The branch into the cell. */
-.hw-dep::after {
-  position: absolute;
-  top: var(--anchor);
-  right: 0;
-  left: 0;
-  height: 2px;
-  background: currentcolor;
-  content: "";
-  opacity: 0;
-  transition: opacity 0.2s ease 0.25s;
-}
-
-.hw-dep.is-on::before {
-  transform: scaleY(1);
-}
-
-.hw-dep.is-on::after {
-  opacity: 1;
+  gap: 10px;
 }
 
 .hw-cell {
-  position: relative;
   min-width: 0;
   border: 1px solid var(--hw-rule);
-  border-radius: 8px;
+  border-radius: var(--docs-radius);
   background: var(--vp-c-bg);
-  box-shadow: 3px 3px 0 var(--hw-mo-shadow);
-  transition:
-    opacity 0.3s ease,
-    border-color 0.3s ease;
-}
-
-.hw-cell.hw-eb {
-  box-shadow:
-    inset 2px 0 0 var(--e),
-    3px 3px 0 var(--hw-mo-shadow);
-}
-
-.hw-cell.is-dim {
-  opacity: 0.45;
-}
-
-.hw-cell.is-running {
-  border-color: var(--vp-c-brand-1);
-}
-
-.hw-cell__id {
-  position: absolute;
-  top: -8px;
-  right: 10px;
-  z-index: 1;
-  padding: 0 6px;
-  border: 1px solid var(--hw-rule);
-  border-radius: 999px;
-  background: var(--vp-c-bg);
-  color: var(--vp-c-text-2);
-  font-family: var(--vp-font-family-mono);
-  font-size: 9.5px;
-  line-height: 14px;
 }
 
 .hw-cell__out {
-  position: relative;
-  padding: 9px 14px;
-  border-top: 1px solid var(--hw-rule);
+  padding: 10px 12px;
+}
+
+.hw-cell__out:not(:last-child) {
+  border-bottom: 1px solid var(--hw-rule);
 }
 
 .hw-mo-slider {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   align-items: center;
-  font-size: 12.5px;
+  height: 20px;
+  font-size: 13px;
 }
 
 .hw-mo-slider__track {
   position: relative;
-  flex: 0 1 150px;
+  flex: 0 1 180px;
   min-width: 60px;
   height: 6px;
   border-radius: 999px;
@@ -1004,45 +552,21 @@
 .hw-mo-slider__fill {
   position: absolute;
   inset: 0 auto 0 0;
+  width: var(--hw-at);
   border-radius: 999px;
   background: var(--hw-mo-blue);
-  transition: width 0.7s var(--hw-ease);
 }
 
 .hw-mo-slider__thumb {
   position: absolute;
   top: 50%;
+  left: var(--hw-at);
   width: 14px;
   height: 14px;
   border: 1px solid var(--hw-mo-blue);
   border-radius: 50%;
-  background: var(--hw-mo-thumb);
-  box-shadow: 0 1px 1px rgb(0 0 0 / 20%);
+  background: #ffffff;
   translate: -50% -50%;
-  transition: left 0.7s var(--hw-ease);
-}
-
-/* The slider's value and what is known about it, written beside the widget.
-   marimo draws this slider with no number of its own. */
-.hw-mo-value {
-  font-family: var(--vp-font-family-mono);
-  font-size: 11.5px;
-  font-weight: 600;
-}
-
-.hw-mo-note,
-.hw-cell__note {
-  color: var(--vp-c-text-2);
-  font-family: var(--vp-font-family-mono);
-  font-size: 10.5px;
-}
-
-.hw-cell__out:has(.hw-cell__note) {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  align-items: center;
-  justify-content: space-between;
 }
 
 .vp-doc .hw-mo-json {
@@ -1050,7 +574,7 @@
   padding: 0;
   background: transparent;
   font-family: var(--vp-font-family-mono);
-  font-size: 11.5px;
+  font-size: var(--hw-mono);
   line-height: 1.5;
   white-space: pre-wrap;
 }
@@ -1069,468 +593,201 @@
 
 .vp-doc .hw-mo-md p {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
 .vp-doc .hw-mo-md .hw-mo-md__heading {
-  margin-bottom: 3px;
+  margin-bottom: 2px;
   font-size: 16px;
   font-weight: 600;
-  letter-spacing: -0.01em;
   line-height: 1.3;
 }
 
-/* A file shown as source: the plan and the reader calls. */
-
-.hw-file {
-  border: 1px solid var(--hw-rule);
-  border-radius: 8px;
-  background: var(--vp-c-bg);
-}
-
-.hw-file__name {
-  padding: 5px 12px;
-  border-bottom: 1px solid var(--hw-rule);
-  font-family: var(--vp-font-family-mono);
-  font-size: 11.5px;
-}
-
-.hw-file__name .hw-dim {
-  font-family: var(--vp-font-family-base);
-}
-
-/* The state space: an axis for the input and a table of what each state keeps. */
-
-.hw-space {
-  display: grid;
-  gap: 8px;
-}
-
-.hw-space__title {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 10px;
-  align-items: baseline;
-  color: var(--vp-c-text-2);
-}
-
-.hw-axis {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 10px;
-  align-items: center;
-  padding: 26px 4px 4px;
-  color: var(--vp-c-text-2);
-  font-family: var(--vp-font-family-mono);
-  font-size: 11px;
-}
-
-.hw-axis__track {
-  position: relative;
-  height: 2px;
-  background: var(--hw-mo-track);
-}
-
-.hw-axis__pin {
-  position: absolute;
-  top: 50%;
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--e);
-  border-radius: 50%;
-  outline: var(--hw-ring) solid var(--e);
-  outline-offset: 2px;
-  background: var(--vp-c-bg);
-  opacity: 0;
-  translate: -50% -50%;
-  scale: 0.4;
-}
-
-.hw-axis__pin.is-on {
-  opacity: 1;
-  scale: 1;
-  transition:
-    opacity 0.3s var(--hw-ease),
-    scale 0.4s var(--hw-ease);
-}
-
-.hw-axis__flag {
-  position: absolute;
-  bottom: 12px;
-  left: -5px;
-  color: var(--vp-c-text-1);
-  white-space: nowrap;
-}
-
-.hw-axis__pin--last .hw-axis__flag {
-  right: -5px;
-  left: auto;
-}
+/* A table of what a step holds: variables, the reads of a state, an encoding. */
 
 .vp-doc .hw-table {
   display: table;
   width: 100%;
   margin: 0;
   border-collapse: collapse;
-  font-size: 11.5px;
-  line-height: 1.5;
 }
 
 .vp-doc .hw-table tr {
   border: 0;
-  border-top: 1px solid var(--hw-rule);
   background: transparent;
   transition: none;
 }
 
-.vp-doc .hw-table thead tr {
-  border-top: 0;
-}
-
-.vp-doc .hw-table th,
-.vp-doc .hw-table td {
-  padding: 5px 10px 5px 0;
+.vp-doc .hw-table :is(th, td) {
+  padding: 7px 14px 7px 0;
   border: 0;
+  border-top: 1px solid var(--hw-rule);
   background: transparent;
+  color: var(--vp-c-text-1);
   font-family: var(--vp-font-family-mono);
-  font-size: 11px;
+  font-size: var(--hw-mono);
   font-weight: 400;
+  line-height: 1.5;
   text-align: left;
   vertical-align: baseline;
+  overflow-wrap: break-word;
+}
+
+.vp-doc .hw-table :is(th, td):last-child {
+  padding-right: 0;
 }
 
 .vp-doc .hw-table thead th {
+  padding-top: 0;
+  border-top: 0;
   color: var(--vp-c-text-2);
   font-family: var(--vp-font-family-base);
-  font-size: 11.5px;
+  font-size: 12.5px;
 }
 
 .vp-doc .hw-table tbody th {
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 
-.hw-table .hw-badge {
-  margin-left: 4px;
-}
-
-/* Two lanes and the exchange between them. */
-
-.hw-lanes {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  align-items: start;
-}
-
-.hw-lane {
-  display: grid;
-  gap: 6px;
-  align-content: start;
-  min-width: 0;
-  padding: 8px 0;
-}
-
-.hw-lane--far {
-  padding: 8px;
-  border-radius: 8px;
-  background: var(--vp-c-bg-soft);
-}
-
-.vp-doc .hw-lane__title,
-.vp-doc .hw-band__title {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 7px;
-  align-items: baseline;
-  margin: 0 0 2px;
-  font-size: 12.5px;
-  font-weight: 400;
-  letter-spacing: 0;
-  line-height: 1.5;
-}
-
-.hw-lane__name {
-  font-weight: 600;
-}
-
-.hw-lane__note {
-  margin-left: auto;
+.vp-doc .hw-table td.hw-dim {
   color: var(--vp-c-text-2);
+}
+
+.hw-table b {
+  font-weight: 500;
+  color: var(--vp-c-brand-1);
+}
+
+.hw-table__subject {
+  color: var(--vp-c-text-1);
   font-family: var(--vp-font-family-mono);
-  font-size: 10.5px;
+  font-size: var(--hw-mono);
+  font-weight: 500;
 }
 
-/* A record the host serves, or the client's copy of it. */
-
-.hw-rec,
-.hw-sheet,
-.hw-filerow,
-.hw-box,
-.hw-app__pane {
-  position: relative;
-  min-width: 0;
-  border: 1px solid var(--vp-c-text-3);
-  border-radius: 6px;
-  background: var(--vp-c-bg);
+/* A row that holds its room keeps its rule out of sight too. */
+.vp-doc .hw-table .hw-later :is(th, td) {
+  border-color: transparent;
 }
 
-.hw-rec,
-.hw-sheet {
-  padding: 5px 8px 6px;
-  transition:
-    opacity 0.3s ease,
-    border-color 0.3s ease;
-}
+/* A narrow capture table sets each request above its result, so neither
+   column has to break a path. */
+@container hw-figure (max-width: 520px) {
+  .vp-doc .hw-table--steps,
+  .hw-table--steps :is(thead, tbody) {
+    display: block;
+  }
 
-.hw-rec.is-fresh,
-.hw-sheet.is-fresh,
-.hw-box.is-fresh,
-.hw-filerow.is-fresh {
-  border-color: var(--vp-c-brand-1);
-}
+  .vp-doc .hw-table--steps tr {
+    display: grid;
+    grid-template-columns: 9ch minmax(0, 1fr);
+    border-top: 1px solid var(--hw-rule);
+  }
 
-.hw-rec.is-off {
-  opacity: 0;
-}
+  .vp-doc .hw-table--steps thead tr {
+    border-top: 0;
+  }
 
-.hw-rec.is-off.has-ghost,
-.hw-filerow.is-off.has-ghost {
-  border-style: dashed;
-  border-color: var(--hw-rule);
-  background: transparent;
-  box-shadow: none;
-  opacity: 1;
-}
+  .vp-doc .hw-table--steps :is(th, td) {
+    grid-column: 2;
+    padding: 0 0 6px;
+    border-top: 0;
+  }
 
-.hw-rec.is-off > :not(.hw-rec__ghost),
-.hw-filerow.is-off > :not(.hw-filerow__ghost) {
-  visibility: hidden;
-}
+  .vp-doc .hw-table--steps :is(th, td):first-child {
+    grid-row: 1 / span 2;
+    grid-column: 1;
+    padding-top: 6px;
+  }
 
-.hw-rec.is-off::after,
-.hw-filerow.is-off::after {
-  display: none;
-}
+  .vp-doc .hw-table--steps td:nth-child(2) {
+    padding: 6px 0 0;
+    color: var(--vp-c-text-2);
+  }
 
-.hw-rec:not(.is-off) {
-  animation: hw-land 0.4s var(--hw-ease) both;
-}
+  .vp-doc .hw-table--steps thead th:not(:first-child) {
+    display: none;
+  }
 
-@keyframes hw-land {
-  from {
-    opacity: 0;
-    translate: 0 4px;
+  .vp-doc .hw-table--steps thead th:first-child {
+    grid-column: 1 / -1;
+    padding-top: 0;
   }
 }
 
-.hw-rec.is-closed {
-  opacity: 0.45;
-}
-
-.hw-rec__ghost,
-.hw-filerow__ghost {
-  position: absolute;
-  inset: 0;
-  display: none;
-  place-items: center;
-  color: var(--vp-c-text-2);
-  font-size: 11.5px;
-}
-
-.is-off > .hw-rec__ghost,
-.is-off > .hw-filerow__ghost {
+/* The two reads of the encoding figure, side by side. */
+.hw-pair {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  align-items: start;
 }
 
-.hw-rec__head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 6px;
-  align-items: baseline;
+.vp-doc .hw-pair .hw-table thead th {
+  padding-bottom: 7px;
 }
 
-.hw-rec__kind {
-  color: var(--vp-c-text-2);
+@container hw-figure (max-width: 520px) {
+  .hw-pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
 }
 
-.hw-rec__name {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-family: var(--vp-font-family-mono);
-  font-size: 11.5px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.hw-rec__name.hw-e {
-  flex: 0 1 auto;
-  margin-right: auto;
-}
-
-.hw-rec__body {
-  margin-top: 3px;
-  overflow: hidden;
-  font-family: var(--vp-font-family-mono);
-  font-size: 11px;
-  line-height: 1.5;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.hw-rec__body:has(.hw-line) {
-  white-space: normal;
-}
-
-.hw-rec__body:has(.hw-mo-slider) {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 3px 0 1px;
-}
-
-.hw-rec .hw-mo-slider {
-  flex: 0 1 150px;
-  min-width: 60px;
-}
-
-.hw-mo-note {
-  margin-left: auto;
-}
-
-/* Key and value rows: a state being assembled, and facts under an exchange. */
-
-.vp-doc .hw-rows,
-.vp-doc .hw-facts,
-.vp-doc .hw-hash {
-  display: grid;
-  gap: 3px;
-  margin: 6px 0 0;
-  font-family: var(--vp-font-family-mono);
-  font-size: 11px;
-  line-height: 1.55;
-}
-
-.hw-rows > div,
-.hw-facts > div,
-.hw-hash > div {
-  display: grid;
-  grid-template-columns: 62px minmax(0, 1fr);
-  gap: 8px;
-  align-items: baseline;
-}
-
-.vp-doc :is(.hw-rows, .hw-facts, .hw-hash) dt {
-  margin: 0;
-  color: var(--vp-c-text-2);
-  font-family: var(--vp-font-family-base);
-  font-size: 11.5px;
-  font-weight: 400;
-}
-
-.vp-doc :is(.hw-rows, .hw-facts, .hw-hash) dd {
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.vp-doc .hw-rows--open {
-  margin: 4px 2px 0;
-}
-
-.hw-rows--open > div {
-  grid-template-columns: 72px minmax(0, 1fr);
-}
-
-.vp-doc .hw-facts {
-  margin: 4px 0 0;
-  padding: 0 10px;
-}
-
-.hw-facts > div {
-  grid-template-columns: auto minmax(0, 1fr);
-}
-
-.hw-facts--far {
-  justify-items: end;
-}
-
-/* The records of a notebook snapshot, one square each, grouped by kind. */
-
-.hw-snap {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 3px 4px;
-  margin-right: 6px;
-  vertical-align: -1px;
-}
-
-.hw-snap__group {
-  display: inline-flex;
-  gap: 2px;
-}
-
-.hw-snap__cell {
-  width: 6px;
-  height: 9px;
-  background: var(--e, var(--vp-c-text-3));
-  opacity: 0;
-}
-
-.hw-snap.is-on .hw-snap__cell {
-  opacity: 1;
-  transition: opacity 0.2s ease calc(var(--i) * 28ms);
-}
-
-.hw-snap.is-checked .hw-snap__cell:not([data-e]) {
-  background: var(--vp-c-brand-1);
-  transition: background-color 0.2s ease calc(var(--i) * 28ms);
-}
-
-/* One request or event, drawn from the lane it leaves to the lane it reaches. */
+/* An exchange: each request runs from the left end to the right, and each
+   event returns. */
 
 .hw-exchange {
   display: grid;
-  gap: 7px;
-  margin-top: 12px;
-  padding: 2px 0;
-  border-right: 1px solid var(--hw-rule);
-  border-left: 1px solid var(--hw-rule);
+  gap: 10px;
   font-family: var(--vp-font-family-mono);
-  font-size: 11px;
+  font-size: var(--hw-mono);
   line-height: 1.5;
+}
+
+/* One reader call and the request it issues. */
+.hw-call {
+  display: grid;
+  gap: 6px;
+}
+
+.hw-call + .hw-call {
+  margin-top: 4px;
 }
 
 .hw-ends {
   display: flex;
   gap: 12px;
   justify-content: space-between;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--hw-rule);
+  color: var(--vp-c-text-2);
+  font-family: var(--vp-font-family-base);
   font-size: 12.5px;
 }
 
-.hw-ends + .hw-exchange {
-  margin-top: 6px;
+.hw-ends b {
+  color: var(--vp-c-text-1);
+  font-weight: 600;
 }
 
 .hw-msg {
   display: grid;
-  grid-template-columns: auto minmax(34px, 1fr) auto;
+  grid-template-columns: auto minmax(28px, 1fr) auto;
   gap: 0 8px;
   align-items: center;
-  padding: 0 10px 0 8px;
 }
 
 .hw-msg--in {
-  grid-template-columns: minmax(34px, 1fr) auto;
-  padding: 0 8px 0 10px;
+  grid-template-columns: minmax(28px, 1fr) auto;
   color: var(--vp-c-brand-1);
 }
 
 .hw-msg__label {
   min-width: 0;
-  max-width: 100%;
-  font-weight: 600;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
@@ -1541,36 +798,19 @@
 
 .hw-msg__track {
   position: relative;
-  height: 9px;
-  border-top: 4px solid transparent;
-  border-bottom: 4px solid transparent;
-  background: currentcolor;
-  background-clip: padding-box;
+  border-top: 1px solid currentcolor;
 }
 
 .hw-msg--in .hw-msg__track {
   grid-row: 1;
   grid-column: 1;
-}
-
-.hw-msg--event .hw-msg__track {
-  height: 10px;
-  border-top-width: 4px;
-  border-bottom: 0;
-  background: transparent;
-}
-
-.hw-msg--event .hw-msg__track::before {
-  position: absolute;
-  inset: 0 0 auto;
-  border-top: 2px dotted currentcolor;
-  content: "";
+  border-top-style: dashed;
 }
 
 /* The arrowhead. */
 .hw-msg__track::after {
   position: absolute;
-  top: -3px;
+  top: -4px;
   right: 0;
   width: 7px;
   height: 7px;
@@ -1584,51 +824,6 @@
   right: auto;
   left: 0;
   transform: rotate(-135deg);
-}
-
-.hw-msg--event .hw-msg__track::after {
-  top: -2px;
-}
-
-.hw-msg__packet {
-  position: absolute;
-  top: -3px;
-  left: 0;
-  z-index: 1;
-  width: 7px;
-  height: 7px;
-  background: currentcolor;
-  opacity: 0;
-}
-
-.hw-msg--event .hw-msg__packet {
-  top: -2px;
-}
-
-.hw-msg.is-moving .hw-msg__packet {
-  animation: hw-travel 0.56s var(--hw-ease) both;
-}
-
-.hw-msg--in.is-moving .hw-msg__packet {
-  animation-direction: reverse;
-  animation-timing-function: cubic-bezier(0.64, 0, 0.78, 0);
-}
-
-@keyframes hw-travel {
-  0% {
-    left: 0;
-    opacity: 0;
-  }
-
-  15%,
-  85% {
-    opacity: 1;
-  }
-
-  100% {
-    left: calc(100% - 7px);
-    opacity: 0;
-  }
 }
 
 .hw-msg__status {
@@ -1646,130 +841,67 @@
   text-align: right;
 }
 
-/* Encoding: one column per read, one band per place the value passes through. */
+/* A narrow exchange gives the line's room to the label. An arrow before the
+   label keeps the direction. */
+@container hw-figure (max-width: 520px) {
+  .hw-msg,
+  .hw-msg--in {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
 
-.hw-pipe {
-  display: grid;
-  gap: 4px;
+  .hw-msg__track {
+    display: none;
+  }
+
+  .hw-msg__label {
+    padding-left: 2ch;
+    text-indent: -2ch;
+  }
+
+  .hw-msg__label::before {
+    content: "→ ";
+  }
+
+  .hw-msg--in .hw-msg__label {
+    grid-column: 1;
+    text-align: left;
+  }
+
+  .hw-msg--in .hw-msg__label::before {
+    content: "← ";
+  }
+
+  .hw-msg__note,
+  .hw-msg--in .hw-msg__note {
+    padding-left: 2ch;
+    text-align: left;
+  }
 }
 
-.hw-pipe__heads {
-  padding: 0 10px;
-  font-family: var(--vp-font-family-mono);
-  font-size: 12px;
-}
-
-.hw-pipe__heads .hw-dim {
-  font-family: var(--vp-font-family-base);
-}
-
-.hw-band {
-  display: grid;
-  gap: 6px;
-  padding: 5px 10px 8px;
-  border-radius: 8px;
-}
-
-.hw-band--soft {
-  background: var(--vp-c-bg-soft);
-}
-
-.hw-band .hw-pair {
-  align-items: stretch;
-}
-
-.hw-box,
-.hw-app__pane {
-  display: grid;
-  align-content: start;
-  padding: 5px 8px 5px 10px;
-  font-family: var(--vp-font-family-mono);
-  font-size: 11px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-/* A notch on the top edge: the value arrives from the box above. */
-.hw-box--next::before {
-  position: absolute;
-  top: -4px;
-  left: 16px;
-  width: 7px;
-  height: 7px;
-  border-right: 1px solid var(--e);
-  border-bottom: 1px solid var(--e);
-  background: var(--vp-c-bg);
-  content: "";
-  transform: rotate(45deg);
-}
-
-.hw-bytes {
-  display: flex;
-  flex-wrap: wrap;
-  margin: 2px 0;
-}
-
-.hw-bytes__cell {
-  width: 1ch;
-  box-shadow: inset 0 -1px 0 var(--hw-rule);
-  opacity: 0;
-  text-align: center;
-  white-space: pre;
-}
-
-.hw-bytes__cell:nth-child(even) {
-  background: color-mix(in srgb, var(--vp-c-text-1) 5%, transparent);
-}
-
-.hw-bytes.is-on .hw-bytes__cell {
-  opacity: 1;
-  transition: opacity 0.12s ease calc(var(--i) * 14ms);
-}
-
-/* The recording on disk: a path, the hashing of one file, and the reference tree. */
+/* The recording on disk: a path and the tree of files it references. */
 
 .hw-disk {
   display: grid;
-  gap: 12px;
+  gap: 10px;
+  font-family: var(--vp-font-family-mono);
+  font-size: var(--hw-mono);
+  line-height: 1.5;
 }
 
 .hw-disk__path {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 2px 12px;
   align-items: baseline;
-  font-family: var(--vp-font-family-mono);
-  font-size: 12px;
-  font-weight: 600;
+  justify-content: space-between;
+  font-weight: 500;
 }
 
-.vp-doc .hw-hash {
-  margin: 0;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--vp-c-bg-soft);
-}
-
-.hw-hash dd {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-}
-
-.hw-hash .hw-bytes {
-  margin-right: 8px;
-}
-
-/* The digest types in from the left. */
-.hw-digest {
-  display: block;
-  overflow-wrap: anywhere;
-  clip-path: inset(0 100% 0 0);
-}
-
-.hw-digest.is-on {
-  clip-path: inset(0);
-  transition: clip-path 0.55s steps(32);
+.hw-disk__path .hw-dim {
+  font-family: var(--vp-font-family-base);
+  font-size: 12.5px;
+  font-weight: 400;
 }
 
 .vp-doc .hw-tree,
@@ -1780,263 +912,56 @@
 }
 
 .vp-doc .hw-tree ul {
-  margin-left: 9px;
+  margin-left: 5px;
+  padding-left: 14px;
+  border-left: 1px solid var(--hw-rule);
 }
 
 .vp-doc .hw-tree li {
-  position: relative;
   margin: 0;
-  padding-top: 6px;
 }
 
-.vp-doc .hw-tree > li {
-  padding-top: 0;
-}
-
-.vp-doc .hw-tree ul > li {
-  padding-left: 14px;
-}
-
-/* The trunk and the branch that join a file to the one that references it. */
-.hw-tree ul > li::before {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  border-left: 1px solid var(--vp-c-text-3);
-  content: "";
-  transition: border-color 0.3s ease;
-}
-
-.hw-tree ul > li:last-child::before {
-  bottom: auto;
-  height: 21px;
-}
-
-.hw-tree ul > li::after {
-  position: absolute;
-  top: 20px;
-  left: 0;
-  width: 14px;
-  border-top: 1px solid var(--vp-c-text-3);
-  content: "";
-  transition: border-color 0.3s ease;
-}
-
-.hw-tree > li > ul > li::before,
-.hw-tree > li > ul > li::after {
-  border-color: var(--hw-rule);
-  border-style: dashed;
-}
-
-.hw-tree.is-linked > li > ul > li::before,
-.hw-tree.is-linked > li > ul > li::after {
-  border-color: var(--vp-c-brand-1);
-  border-style: solid;
-}
-
-.hw-filerow {
+.hw-file {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto 16px;
-  gap: 0 10px;
+  grid-template-columns: auto minmax(0, 1fr) auto 12px;
+  gap: 0 12px;
   align-items: baseline;
-  padding: 4px 8px 4px 10px;
-  font-family: var(--vp-font-family-mono);
-  font-size: 11px;
-  line-height: 1.6;
-  transition:
-    opacity 0.3s ease,
-    border-color 0.3s ease;
+  padding: 4px 0;
 }
 
-.hw-filerow:has(.hw-check__name) {
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-}
-
-.hw-filerow.is-off {
-  opacity: 0;
-}
-
-.hw-filerow__path {
-  font-weight: 600;
+.hw-file__path {
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
-.hw-filerow__role {
+.hw-file__role {
   min-width: 0;
   color: var(--vp-c-text-2);
   overflow-wrap: anywhere;
 }
 
-.hw-filerow__size {
+.hw-file__size {
   color: var(--vp-c-text-2);
   white-space: nowrap;
 }
 
-/* The reader's application view. */
-
-.hw-app {
-  display: grid;
-  gap: 6px;
-  padding: 7px 8px 8px;
-  border-radius: 8px;
-  background: var(--vp-c-bg-soft);
-}
-
-.hw-app__bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12.5px;
-}
-
-.hw-app__tabs {
-  display: inline-flex;
-  border: 1px solid var(--hw-rule);
-  border-radius: 5px;
-  font-size: 11px;
-}
-
-.hw-app__tabs span {
-  padding: 0 8px;
-  color: var(--vp-c-text-2);
-  line-height: 1.7;
-}
-
-.hw-app__tabs .is-selected {
-  border-radius: 4px;
-  background: var(--vp-c-text-1);
-  color: var(--vp-c-bg);
-}
-
-.hw-app .hw-pair {
-  align-items: stretch;
-}
-
-.hw-app__pane {
-  font-family: var(--vp-font-family-base);
-  font-size: 12.5px;
-}
-
-.hw-app__pane > .hw-dim {
-  font-family: var(--vp-font-family-mono);
-  font-size: 10.5px;
-}
-
-.hw-app__metric b {
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
-}
-
-/* The stacked layout gives each step its own figure, so a part that only a
-   later step adds takes no room. The sticky layout keeps its place, which
-   holds everything still from step to step. `hw-wide-only` is the reverse:
-   a part an earlier step explained stays only where the figure is shared. */
-@media not ((min-width: 1200px) and (min-height: 780px) and (scripting: enabled)) {
-  .hw-later,
-  .hw-wide-only,
-  .hw-code__line.is-off {
-    display: none !important;
-  }
-}
-
-/* Narrow figures stack the two lanes and let long rows wrap. */
-@container hw-figure (max-width: 440px) {
-  .hw-lanes,
-  .hw-pair--stack {
-    grid-template-columns: minmax(0, 1fr);
+@container hw-figure (max-width: 520px) {
+  .hw-file {
+    grid-template-columns: minmax(0, 1fr) auto 12px;
   }
 
-  .hw-lanes {
-    gap: 6px;
-  }
-
-  .hw-lane {
-    padding: 0;
-  }
-
-  .hw-lane--far {
-    padding: 8px;
-  }
-
-  .hw-nb {
-    padding: 0 9px 11px 2px;
-  }
-
-  .hw-nb__file {
-    margin: 0 -9px 0 -2px;
-  }
-
-  .hw-code {
-    font-size: 11px;
-  }
-
-  .hw-pipe__heads,
-  .hw-band {
-    padding-right: 4px;
-    padding-left: 4px;
-  }
-
-  .hw-pair {
-    gap: 6px;
-  }
-
-  .hw-box {
-    padding: 4px 5px 4px 7px;
-    font-size: 10.5px;
-  }
-
-  .hw-filerow,
-  .hw-filerow:has(.hw-check__name) {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-  }
-
-  .hw-filerow__role {
+  .hw-file__role {
     grid-row: 2;
     grid-column: 1 / -1;
-  }
-
-  .hw-tree ul {
-    margin-left: 5px;
-  }
-
-  .vp-doc .hw-tree ul > li {
-    padding-left: 10px;
-  }
-
-  .hw-tree ul > li::after {
-    width: 10px;
-  }
-
-  .vp-doc .hw-table th,
-  .vp-doc .hw-table td {
-    padding-right: 6px;
-    overflow-wrap: anywhere;
-  }
-
-  .hw-map__label {
-    font-size: 10.5px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hw-transport {
-    display: none;
-  }
-
   .hw-step__prose,
   .hw-step__prose *,
   .hw-step__stage,
-  .hw-frame *,
-  .hw-frame *::before,
-  .hw-frame *::after,
-  .hw-map *,
+  .hw-figure *,
   .hw-ref {
     transition: none !important;
-    animation: none !important;
   }
 }

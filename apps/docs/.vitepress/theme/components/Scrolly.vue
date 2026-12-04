@@ -7,11 +7,9 @@ import "./explainer/explainer.css";
 
 const root = ref<HTMLElement>();
 const active = ref(0);
-const activation = ref(0);
-const count = ref(0);
 const wide = ref(false);
 // The tallest figure and the tallest caption among the steps. The sticky
-// layout reserves both, so a part's caption and controls stay in one place.
+// layout reserves both, so a part's frame keeps one size from step to step.
 const reserved = ref({ body: 0, caption: 0 });
 let steps = 0;
 let observer: IntersectionObserver | undefined;
@@ -19,7 +17,7 @@ let edges: IntersectionObserver | undefined;
 let media: MediaQueryList | undefined;
 let sizes: ResizeObserver | undefined;
 
-provide(scrollyKey, { register: () => steps++, active, activation, count, wide });
+provide(scrollyKey, { register: () => steps++, active, wide });
 useLinking();
 
 const syncWidth = (): void => {
@@ -56,7 +54,6 @@ onMounted(() => {
   media.addEventListener("change", syncWidth);
 
   const elements = [...(root.value?.querySelectorAll<HTMLElement>(".hw-step") ?? [])];
-  count.value = elements.length;
   // The root margin leaves a zero-height reading line 40% down the viewport.
   // The step that crosses the line is the one the reader is on.
   observer = new IntersectionObserver(
@@ -66,7 +63,6 @@ onMounted(() => {
         return;
       }
       active.value = elements.indexOf(entered.target as HTMLElement);
-      activation.value += 1;
     },
     { rootMargin: "-40% 0px -60% 0px" },
   );
