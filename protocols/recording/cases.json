@@ -423,5 +423,171 @@
         }
       }
     }
+  ],
+  "negotiate": [
+    {
+      "name": "first-acceptable-entry-wins",
+      "accept": ["image/png", "application/json"],
+      "offers": ["application/json", "image/png"],
+      "chosen": 1
+    },
+    {
+      "name": "later-entry-matches",
+      "accept": ["image/svg+xml", "application/json"],
+      "offers": ["application/json"],
+      "chosen": 0
+    },
+    {
+      "name": "wildcard-selects-the-display-answer",
+      "accept": ["*/*"],
+      "offers": ["application/json", "*/*"],
+      "chosen": 1
+    },
+    {
+      "name": "wildcard-skips-data-answers",
+      "accept": ["*/*"],
+      "offers": ["application/json"],
+      "chosen": null
+    },
+    {
+      "name": "concrete-type-skips-the-display-answer",
+      "accept": ["text/plain"],
+      "offers": ["*/*"],
+      "chosen": null
+    },
+    {
+      "name": "empty-accept-asks-for-display",
+      "accept": [],
+      "offers": ["application/json", "*/*"],
+      "chosen": 1
+    },
+    {
+      "name": "empty-accept-skips-data-answers",
+      "accept": [],
+      "offers": ["application/json"],
+      "chosen": null
+    },
+    {
+      "name": "earlier-wildcard-wins",
+      "accept": ["*/*", "application/json"],
+      "offers": ["application/json", "*/*"],
+      "chosen": 1
+    },
+    {
+      "name": "no-acceptable-offer",
+      "accept": ["image/png"],
+      "offers": ["application/json"],
+      "chosen": null
+    },
+    {
+      "name": "no-offers",
+      "accept": ["application/json"],
+      "offers": [],
+      "chosen": null
+    },
+    {
+      "name": "media-types-ignore-case",
+      "accept": ["Application/JSON"],
+      "offers": ["application/json"],
+      "chosen": 0
+    },
+    {
+      "name": "offers-ignore-case",
+      "accept": ["application/json"],
+      "offers": ["Application/JSON"],
+      "chosen": 0
+    },
+    {
+      "name": "type-range-matches-nothing",
+      "accept": ["image/*"],
+      "offers": ["image/png"],
+      "chosen": null
+    },
+    {
+      "name": "parameters-match-nothing",
+      "accept": ["application/json; charset=utf-8"],
+      "offers": ["application/json"],
+      "chosen": null
+    },
+    {
+      "name": "repeated-offer-chooses-the-first",
+      "accept": ["application/json"],
+      "offers": ["*/*", "application/json", "application/json"],
+      "chosen": 1
+    }
+  ],
+  "text": [
+    {
+      "media_type": "text/plain",
+      "text": true
+    },
+    {
+      "media_type": "text/html",
+      "text": true
+    },
+    {
+      "media_type": "TEXT/CSV",
+      "text": true
+    },
+    {
+      "media_type": "application/json",
+      "text": true
+    },
+    {
+      "media_type": "application/vnd.vegalite.v5+json",
+      "text": true
+    },
+    {
+      "media_type": "application/problem+json",
+      "text": true
+    },
+    {
+      "media_type": "image/svg+xml",
+      "text": true
+    },
+    {
+      "media_type": "application/xml",
+      "text": true
+    },
+    {
+      "media_type": "application/javascript",
+      "text": true
+    },
+    {
+      "media_type": "application/vnd.marimo+error",
+      "text": true
+    },
+    {
+      "media_type": "application/vnd.marimo+mimebundle",
+      "text": true
+    },
+    {
+      "media_type": "application/vnd.marimo+traceback",
+      "text": true
+    },
+    {
+      "media_type": "image/png",
+      "text": false
+    },
+    {
+      "media_type": "application/pdf",
+      "text": false
+    },
+    {
+      "media_type": "application/vnd.apache.arrow.stream",
+      "text": false
+    },
+    {
+      "media_type": "application/octet-stream",
+      "text": false
+    },
+    {
+      "media_type": "application/x-npy",
+      "text": false
+    },
+    {
+      "media_type": "application/vnd.marimo+widget",
+      "text": false
+    }
   ]
 }

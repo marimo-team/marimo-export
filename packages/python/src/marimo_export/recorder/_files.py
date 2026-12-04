@@ -11,7 +11,7 @@ from html.parser import HTMLParser
 from urllib.parse import unquote, urlsplit
 
 from marimo_export.host import HostError
-from marimo_export.values import _is_text as text_media
+from marimo_export.values import is_text as text_media
 
 _LOCAL = re.compile(r"""(?:^|(?<=[\s('",=]))((?:\./|/)?(?:@file|public)/[^\s"'<>)\\,]+)""")
 _CSS = re.compile(

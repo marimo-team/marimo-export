@@ -23,7 +23,7 @@ from marimo_export.values import (
     MAX_SELECTOR_BYTES,
     MAX_SELECTOR_STEPS,
     Size,
-    _is_text,
+    is_text,
     normalize_accept,
 )
 
@@ -144,7 +144,7 @@ def _media(
     if not isinstance(data, str):
         raise HostError("invalid-response", "The host returned invalid media data.")
     mime = _mime(row)
-    if _is_text(mime):
+    if is_text(mime):
         size = len(data.encode())
     else:
         prefix = f"data:{mime};base64,"
@@ -456,7 +456,7 @@ class ValueReader:
             self._held_bytes += len(data)
         else:
             media_type = first.mimetype
-            if _is_text(media_type):
+            if is_text(media_type):
                 try:
                     text = data.decode("utf-8")
                 except UnicodeDecodeError:

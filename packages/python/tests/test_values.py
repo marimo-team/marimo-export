@@ -11,8 +11,12 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from marimo_export import values
 from marimo_export.values import (
+    MAX_SELECTOR_BYTES,
+    MAX_SELECTOR_STEPS,
     Representation,
     RepresentationDependencyError,
     RepresentationError,
@@ -70,6 +74,62 @@ def test_selectors_name_ascii_identifiers(source: str) -> None:
         ValueSelector(source)
 
 
+_roots = st.from_regex(r"[A-Za-z_][A-Za-z0-9_]{0,6}", fullmatch=True)
+_steps = st.one_of(
+    st.builds(
+        SelectorStep,
+        st.just("attribute"),
+        st.from_regex(r"[A-Za-z][A-Za-z0-9_]{0,6}", fullmatch=True),
+    ),
+    st.builds(SelectorStep, st.just("item"), st.integers(0, 2**53 - 1)),
+    st.builds(
+        SelectorStep,
+        st.just("item"),
+        st.text(st.characters(exclude_categories=("Cs",)), max_size=6),
+    ),
+)
+
+
+def _source(root: str, path: list[SelectorStep], ascii_keys: bool) -> str:
+    rendered = [root]
+    for kind, key in path:
+        if kind == "attribute":
+            rendered.append(f".{key}")
+        elif isinstance(key, int):
+            rendered.append(f"[{key}]")
+        else:
+            rendered.append(f"[{json.dumps(key, ensure_ascii=ascii_keys)}]")
+    return "".join(rendered)
+
+
+@settings(max_examples=200)
+@given(_roots, st.lists(_steps, max_size=8), st.booleans())
+def test_selector_source_parses_to_its_steps(
+    root: str, path: list[SelectorStep], ascii_keys: bool
+) -> None:
+    selector = ValueSelector(_source(root, path, ascii_keys))
+
+    assert (selector.root, selector.path) == (root, tuple(path))
+    assert ValueSelector(selector.source) == selector
+
+
+@settings(max_examples=200)
+@given(
+    st.lists(_steps, min_size=MAX_SELECTOR_STEPS - 2, max_size=MAX_SELECTOR_STEPS + 2),
+    st.integers(MAX_SELECTOR_BYTES - 4, MAX_SELECTOR_BYTES + 4),
+)
+def test_selector_limits_are_inclusive(path: list[SelectorStep], size: int) -> None:
+    steps = _source("", path, ascii_keys=False)
+    root = "r" * max(1, size - len(steps.encode()))
+    source = root + steps
+
+    if len(source.encode()) <= MAX_SELECTOR_BYTES and len(path) <= MAX_SELECTOR_STEPS:
+        assert ValueSelector(source).path == tuple(path)
+    else:
+        with pytest.raises(SelectorError, match="invalid value selector"):
+            ValueSelector(source)
+
+
 def test_selector_resolves_mapping_keys_before_attributes() -> None:
     class Report:
         rows = ({"total": 3},)
@@ -101,12 +161,17 @@ def test_selector_resolution_reports_the_unavailable_step(source: str, message: 
 
 
 def test_accept_lists_are_lowercased_media_types_in_preference_order() -> None:
-    assert normalize_accept(["Image/SVG+xml", "image/png"]) == ("image/svg+xml", "image/png")
+    assert normalize_accept(["Image/SVG+xml", "image/png", "*/*"]) == (
+        "image/svg+xml",
+        "image/png",
+        "*/*",
+    )
+    assert normalize_accept([]) == ()
 
 
 @pytest.mark.parametrize(
     "accept",
-    [[], ["image/*"], ["image/png; q=1"], ["png"], ["image/png", "IMAGE/PNG"]],
+    [["image/*"], ["image/png; q=1"], ["png"], ["image/png", "IMAGE/PNG"], ["*/*", "*/*"]],
 )
 def test_accept_lists_reject_ambiguous_media_types(accept: list[str]) -> None:
     with pytest.raises(ValueError):
@@ -126,7 +191,7 @@ def test_accept_stops_reading_past_the_media_type_limit() -> None:
             read.append(f"image/x-{len(read)}")
             yield read[-1]
 
-    with pytest.raises(ValueError, match="1 to 32 media types"):
+    with pytest.raises(ValueError, match="at most 32 media types"):
         normalize_accept(endless())
     assert len(read) == 33
 
@@ -506,9 +571,9 @@ def test_json_representation_keeps_integer_digits_in_arrays_and_table_rows() -> 
 @pytest.mark.parametrize(
     ("value", "reason"),
     [
-        (object(), "The value is a builtins.object, which has no JSON form."),
+        (object(), "The value is a builtins:object with no data rule."),
         ({1: "one"}, "The value has a key that is not text: 1."),
-        ({"rows": [{"total": float("inf")}]}, 'The item at ["rows"][0]["total"] is infinite.'),
+        ({"rows": [{"total": float("inf")}]}, "The item at /rows/0/total is infinite."),
         (decimal.Decimal("1e400"), "The value is beyond the range of a float."),
     ],
 )
@@ -629,7 +694,7 @@ def test_json_display_data_can_be_a_scalar(data: object, encoded: bytes) -> None
         def _repr_json_(self) -> object:
             return data
 
-    assert represent(Scalar(), ["application/json"]) == Representation("application/json", encoded)
+    assert represent(Scalar(), ["*/*"]) == Representation("application/json", encoded)
 
 
 @pytest.mark.parametrize(
@@ -668,7 +733,7 @@ def test_a_failing_display_method_leaves_the_next_accepted_type() -> None:
 def test_a_value_without_an_accepted_representation_names_the_type() -> None:
     with pytest.raises(
         RepresentationError,
-        match=r"builtins\.dict has no representation as application/pdf, image/png",
+        match=r"builtins:dict has no representation as application/pdf, image/png",
     ):
         represent({"total": 3}, ["application/pdf", "image/png"])
 
