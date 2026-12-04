@@ -8,7 +8,7 @@ Use a narrower check while developing each recording boundary.
 
 The [shared report fixture](../protocols/recording/fixtures/report/) contains
 a portable recording. Both readers must return `42` for its weekly
-`total` read, select the fortnight state by its complete inputs, and check
+`total` read, select the fortnight state by its input vector, and check
 the media referenced by extensions. The
 [validity cases](../protocols/recording/cases.json) exercise the two
 implementations against the same wire mutations. The same file pins
@@ -27,14 +27,14 @@ reader tests and the portable JSON suite in `packages/js`.
 Exercise unknown aliases, mismatched control values, rejected output
 ownership, modified state bytes, missing media, conflicting sizes, and a
 caller-raised byte limit. Include `outputs=[]` when a named read should
-remain available independently of the displayed cell outputs.
+remain available independently of cell outputs.
 
 ## Property and state-machine tests
 
-[Hypothesis](https://hypothesis.readthedocs.io/) generates inputs for a
-contract stated over every input, and shrinks a failure to its smallest
-form. The Python tests use it where a contract spans many inputs or many
-orders of events:
+[Hypothesis](https://hypothesis.readthedocs.io/), a property-based testing
+library, generates inputs for a contract stated over every input and shrinks
+a failure to its smallest form. The Python tests use it where a contract
+spans many inputs or many orders of events:
 
 | Contract                                                                                                   | Test                                                                              |
 | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
@@ -67,8 +67,8 @@ follows marimo wherever restoration depends on it:
 - A revision's update count is 0 until a client sets the control.
 - A write through a view sets the parent element and reruns the view's cell.
 - A repeated request key answers with the reply to the request that landed.
-- A host can refuse value reads, as a host with scoped value-read grants
-  does for undeclared values.
+- A host can refuse reads, as a host with scoped read grants does for
+  undeclared values.
 - A dropdown and a radio can map option labels to other values.
 
 The notebook can start with controls that a rerun recreated after a client
@@ -91,9 +91,9 @@ or a live host first. Before changing the state driver, run the machine with
 ## Export operation model
 
 `tests/model-check/ExportOperation.tla` is a platform-agnostic
-[TLA+](https://lamport.azurewebsites.net/tla/tla.html) model of
+[TLA+](https://lamport.azurewebsites.net/tla/tla.html) formal specification of
 `ExportOperation.run(record(...))` on a borrowed host that checks its reads
-against the bound value reader, moves one control away from its baseline,
+against the bound `ValueReader`, moves one control away from its baseline,
 and restores it. [TLA-ts](https://tla-ts.com), a
 TypeScript port of the TLC model checker, visits every reachable state and
 reports the shortest trace to a state that breaks an invariant.
@@ -117,7 +117,7 @@ bound reader serves and one it does not (`reads = "unsupported"`):
 
 | Configuration                                | Modeled driver contract                                                                                 | States / Depth          | Result                                                                                                                                                |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CasMode = "atomic"`, `AllowToctou = TRUE`   | Server-side revision compare-and-set (`atomic_cas = True`); author edits may land between Read and Send | 233 distinct / depth 13 | All invariants hold everywhere, including `AuthorEditSurvives`                                                                                        |
+| `CasMode = "atomic"`, `AllowToctou = TRUE`   | Server-side revision compare-and-set (`atomic_cas = True`). Author edits may land between Read and Send | 233 distinct / depth 13 | All invariants hold everywhere, including `AuthorEditSurvives`                                                                                        |
 | `CasMode = "guarded"`, `AllowToctou = FALSE` | Client-guarded write (`atomic_cas = False`) with no interleaving between Read and Send                  | 197 distinct / depth 13 | All invariants hold under the single-step guarded contract                                                                                            |
 | `CasMode = "guarded"`, `AllowToctou = TRUE`  | Client-guarded write when an author edit lands between Read and Send                                    | Counterexample traces   | Violates `AuthorEditSurvives` during both move (`inputs = "moved"`) and restore (`inputs = "baseline"`), proving atomic CAS closes that TOCTOU window |
 | `Preflight = FALSE`                          | The export reaches an unsupported read at capture                                                       | Counterexample trace    | Violates `NoInputWriteForUnsupportedReads` after `CheckReads`, `MoveRead`, `MoveSend`, proving the preflight keeps inputs unchanged                   |
@@ -143,7 +143,7 @@ bound reader serves and one it does not (`reads = "unsupported"`):
 | `PublicationReportsDestination`   | `publication` reports the destination for every outcome             |
 | `SucceededIsPublished`            | `succeeded` means the new recording is in place                     |
 | `CancelledWasRequested`           | `cancelled` follows a cancellation request                          |
-| `NoInputWriteForUnsupportedReads` | A plan the bound value reader cannot serve never changes an input   |
+| `NoInputWriteForUnsupportedReads` | A plan the bound `ValueReader` cannot serve never changes an input  |
 
 The model has one control, one state move, one cancellation request, one
 author edit, and host failures at confirmation, capture, and restoration.
@@ -178,7 +178,7 @@ uv run --group test pytest -q packages/python/tests/test_host_values.py packages
 uv run --group test pytest -q packages/python/tests/test_recording_states.py packages/python/tests/test_recording_files.py packages/python/tests/test_record_notebook.py
 ```
 
-- For discovery, adapter, and lifecycle changes, exercise an external host
+- For discovery, adapter, and lifecycle changes, exercise a separate host
   process and custom `HostAdapter` / `HostLauncher` implementations. Verify
   the copied notebook's relative files, the shared native cache path,
   `ClosedDriver` fallback barriers, the built-in adapter binding nothing on
@@ -186,20 +186,20 @@ uv run --group test pytest -q packages/python/tests/test_recording_states.py pac
   caller fails.
 - For transport changes, include denied grants, replay cursors, cancellation
   of an accepted run, and closing a stream while a response is pending.
-- For ordinary inputs and controls, record more than one distinct vector.
-  Check the value read at each state and the baseline after success,
+- For ordinary inputs and controls, record more than one distinct input
+  vector. Check the read at each state and the baseline after success,
   cancellation, or an extension failure. Cancel through an AnyIO scope and
   through asyncio's `Task.cancel()`, which passes AnyIO shields, while
   restoration runs. Race a control write with an author edit to exercise
   both atomic CAS and client-guarded restoration.
-- For output or media changes, read a revision-stamped value, record its
-  bytes, stop the host, and verify the complete recording. For transforms
+- For cell output or media changes, read a revision-stamped variable, record
+  its bytes, stop the host, and verify the complete recording. For transforms
   and rules, read live through `read()` and check the problem's path and fix,
   a nondeterministic transform or rule registration, a raising rule before a
   `*/*` fallback, and the refusal of unsupported or uncompilable source before
   any input changes. Include virtual
   files, dependent CSS assets, and a selected cell beside an omitted cell
-  with a large output.
+  with a large cell output.
 - For publication changes, preserve an existing destination when capture
   fails. Check publication warnings at the destination after a successful
   replacement.
