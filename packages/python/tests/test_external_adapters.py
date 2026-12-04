@@ -36,6 +36,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 from marimo_export import ReadSpec, RecordingError, StateSpace, open_recording
+from marimo_export import read as read_value
 from marimo_export.host import (
     AdapterContext,
     Control,
@@ -1346,6 +1347,17 @@ async def test_a_plan_needing_an_unsupported_read_is_refused_before_inputs_chang
     assert not any(request.startswith("POST") for request in host.requests)
     assert host.values["rate"] == 2
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.asyncio
+async def test_a_live_read_the_reader_refuses_never_reaches_the_value_route() -> None:
+    host = ExampleHost()
+    spec = ReadSpec("grid", transform=Transform("lambda grid: grid[:2]"))
+    async with host.client(adapters=(_DeclaredTransforms(),)) as client:
+        with pytest.raises(HostError) as refused:
+            await read_value(client, "n", spec)
+    assert refused.value.code == "unsupported-operation"
+    assert not any("value" in request for request in host.requests)
 
 
 @pytest.mark.asyncio

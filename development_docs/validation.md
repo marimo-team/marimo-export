@@ -89,7 +89,7 @@ or a live host first. Before changing the state driver, run the machine with
 
 ```sh
 uv run --group test pytest -q packages/python/tests/test_host_wire.py packages/python/tests/test_host_lifecycle.py packages/python/tests/test_external_adapters.py
-uv run --group test pytest -q packages/python/tests/test_host_values.py packages/python/tests/test_host_widgets.py
+uv run --group test pytest -q packages/python/tests/test_host_values.py packages/python/tests/test_host_widgets.py packages/python/tests/test_value_reads.py
 uv run --group test pytest -q packages/python/tests/test_recording_states.py packages/python/tests/test_recording_files.py packages/python/tests/test_record_notebook.py
 ```
 

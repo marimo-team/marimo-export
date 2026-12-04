@@ -1,6 +1,6 @@
 ---
 title: "Python API"
-description: "Record a file or running host, then open and verify a notebook recording in Python."
+description: "Record a file or running host, read a live value, then open and verify a notebook recording in Python."
 ---
 
 # Python API
@@ -66,6 +66,59 @@ For a per-state application callback or programmatic discovery, use
 [`record()` and `discover_states()`](recorder). For host discovery, streams,
 launchers, capability adapters, notebook edits, and value reads, see
 [Host client](python/host-client).
+
+## Read a live value
+
+```python
+from marimo_export import ReadSpec, Rules, Transform, read
+
+spec = ReadSpec("orders", transform=Transform("lambda orders: orders[-5:]"), accept=("application/json",))
+info, media = await read(host, notebook_id, spec, rules=[Rules.from_file("rules.py")])
+print(info.revision, media.json())
+```
+
+```python
+async def read(
+    host: HostClient,
+    notebook_id: str,
+    spec: ReadSpec,
+    *,
+    rules: Sequence[Rules] = (),
+    drivers: HostDrivers | None = None,
+    max_bytes: int = 64 * 1024 * 1024,
+) -> tuple[ReadInfo, MediaValue]: ...
+```
+
+Answers `spec` from the notebook's current value with the same `ReadInfo`
+and `MediaValue` types a recording returns for a named read. The read finds
+the variable by name, selects its pointer, applies the transform where the
+value lives, and represents the result with `rules` ahead of the default
+rules. `drivers` overrides the adapters' drivers, as in `record()`.
+
+`ReadSpec(variable, pointer="", transform=None, accept=(), size=None)`, from
+`marimo_export` or `marimo_export.values`, describes one read. A [`Transform`](python/values#transform) is Python source
+applied after the pointer. `accept` lists media types in preference order.
+A concrete type asks for data, and an empty `accept` or `*/*` asks for the
+display form.
+
+A missing variable raises `HostError("not-found")`. The bound value reader's
+[`check`](python/host-client#capability-adapters-and-drivers) refuses a read it cannot serve
+before the read runs, such as a transform in a language it does not run,
+with `HostError("unsupported-operation")`, or transform or rules source that
+does not compile, with `HostError("invalid-request")`. A value with no
+representation in the accepted types raises `HostError("not-acceptable")`
+with status 406, whose `problem` names the failing `path`, `value_type`,
+`accept`, `available` media types, and the `fix` to add, such as
+`rules.data("shop.models:Owner", lambda value: {"name": value.name})`. A
+transform or caller rule that raises raises `HostError("read-failed")` with
+status 500, and one that gives different bytes on a second run raises
+`HostError("nondeterministic")` with status 409.
+
+`info.accepted` names the `accept` entry that answered: a concrete type for
+data, or `*/*` for the display form. `info.transform` holds the transform's
+`SourceInfo(language, sha256)`, or `None`. `is_text(media_type)` returns
+whether media of a type is UTF-8 text, so a consumer can choose between
+`media.text()` and `media.bytes`.
 
 ## `open_recording()`
 

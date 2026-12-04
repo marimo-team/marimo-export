@@ -24,6 +24,7 @@ _PUBLIC = {
         "is_text",
         "negotiate",
         "open_recording",
+        "read",
         "record_notebook",
     ],
     "marimo_export.errors": [

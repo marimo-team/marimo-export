@@ -1,5 +1,6 @@
 """Record finite notebook states over HTTP and read their verified results."""
 
+from marimo_export._read import read
 from marimo_export.recording import (
     ExtensionHandle,
     MediaInfo,
@@ -34,5 +35,6 @@ __all__ = [
     "is_text",
     "negotiate",
     "open_recording",
+    "read",
     "record_notebook",
 ]
