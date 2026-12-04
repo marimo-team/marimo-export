@@ -1,14 +1,13 @@
 ---
 title: "Reads and representations"
-description: "When to capture cell outputs vs named reads, how data formats differ from display form, and what transforms, rules, and read problems do."
+description: "When to keep cell outputs or named reads, what accept changes about the stored bytes, and how transforms, rules, and read problems fit in."
 ---
 
 # Reads and representations
 
-Should a recording keep rendered cell outputs, extract typed variables, or both?
-Keep **cell output** when displaying the notebook itself, add **named reads**
-when an app wants typed data or rendered figures under stable names, or combine
-both.
+A recording can keep **cell output** (what a cell renders, plus its printed
+**console**), **named reads** (one variable each, in a format an app can parse),
+or both.
 
 ```yaml
 outputs: []
@@ -18,50 +17,54 @@ reads:
   report: { variable: report }
 ```
 
-## Cell output vs named reads
+## Should I keep cell output or add named reads?
 
-A **cell output** captures what a cell renders plus its **console** (printed
-text and media). A **named read** pulls one bound variable, steps into it with
-an optional [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901), runs an
-optional **transform**, and encodes the result in an accepted **media type**.
+| Goal                        | Plan setting              | What each state keeps                                    |
+| --------------------------- | ------------------------- | -------------------------------------------------------- |
+| Publish the whole notebook  | `outputs: all`            | Every cell's output and console in the notebook snapshot |
+| Publish selected cells      | `outputs: [cell_id, ...]` | Structure plus output and console for listed cells       |
+| Power a custom app or chart | `outputs: []` + `reads`   | Independent hash-named media files fetched on demand     |
 
-| Goal                          | Plan setting                          | What each state keeps                                    |
-| ----------------------------- | ------------------------------------- | -------------------------------------------------------- |
-| Publish the whole notebook    | `outputs: all`                        | Every cell's output and console in the notebook snapshot |
-| Publish selected cells        | `outputs: [cell_id, ...]`             | Structure plus output and console for listed cells       |
-| Power a custom app or chart   | `outputs: []` + `reads`               | Independent hash-named media files fetched on demand     |
+A named read takes one variable, follows an optional
+[JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) into it, runs an optional
+transform, and encodes the result in one accepted **media type**. Each read is
+its own file, so an app loads only the reads it uses.
 
-Each named read records the variable revision, media type, SHA-256 digest, and
-byte length so consumers can load one read without fetching the rest of the
-state.
+## What does `accept` change?
 
-## Data media types vs display form
+A media type in `accept` asks for data. No `accept` asks for **display form**,
+the rendering the notebook itself shows.
 
-Concrete media types in `accept` request data:
+<ReadFigure />
 
-- `application/json` encodes values through data **rules**, ignoring display
-  methods like `_repr_json_()`.
-- `application/vnd.apache.arrow.stream` encodes tables as an
+- `application/json` goes through data rules. Display methods such as
+  `_repr_json_()` stay unused.
+- `application/vnd.apache.arrow.stream` stores a table as an
   [Apache Arrow IPC stream](https://arrow.apache.org/docs/format/Columnar.html#ipc-streaming-format).
 - `image/svg+xml`, `image/png`, and `application/pdf` render charts and figures.
+- `[]` and `*/*` also ask for display form: the **representation** that marimo
+  or `represent()` picks (`_mime_()`, IPython `_repr_*_()`, a matplotlib PNG, or
+  `text/plain`).
 
-Omitting `accept`, passing `[]`, or requesting `*/*` asks for **display form**:
-the visual **representation** marimo or `represent()` picks (such as `_mime_()`,
-IPython `_repr_*_()`, matplotlib PNG, or `text/plain`).
+## What can reshape a value before it is stored?
 
-## Transforms, rules, and read problems
+A **transform** is deterministic Python that runs after the JSON Pointer. It
+returns a new value and leaves the notebook's object unchanged.
 
-A **transform** is deterministic Python source run after the JSON Pointer
-without mutating the live notebook object. **Rules** (`Rules` files or
-`RuleSet`) register deterministic type-to-data (`rules.data`) and type-to-media
-(`rules.media`) converters checked ahead of `DEFAULT_RULES`.
+**Rules** convert your own types. A `Rules` file or a `RuleSet` registers
+type-to-data converters (`rules.data`) and type-to-media converters
+(`rules.media`), checked ahead of `DEFAULT_RULES`.
 
-When no accepted format works, a read fails with `not-acceptable` (406) and
-prints the failing path, type, available types, and fix. With
-`record(..., record_read_problems=True)`, three value-specific host errors save
-as **read problems** beside successful reads: missing pointer target (404), no
-acceptable format (406), and size budget exceeded (413). Caller-code and host
-errors (including `nondeterministic` 409 and `read-failed` 500) always abort
-recording.
+## What happens when a read fails?
+
+When the value supports none of the accepted types, the read fails with
+`not-acceptable` (406) and names the failing path, its type, the available
+types, and a fix. The recording stops.
+
+With `record(..., record_read_problems=True)`, three failures that depend on the
+value are saved as **read problems** beside the successful reads: missing
+pointer target (404), no acceptable format (406), and size budget exceeded
+(413). Caller-code and host errors, including `nondeterministic` (409) and
+`read-failed` (500), always stop the recording.
 
 Next: [Recordings](./recordings).

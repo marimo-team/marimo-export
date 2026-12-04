@@ -1,55 +1,42 @@
 ---
 title: "States and inputs"
-description: "How baselines, aliases, complete input vectors, UI controls, and ordinary Python inputs define recorded states."
+description: "How plan rows, the baseline, and matrices resolve to recorded states, and how the recorder changes UI controls and ordinary Python inputs."
 ---
 
 # States and inputs
 
-How do named presets and matrices turn into recorded states? Every **state**
-stores the results for one complete **input vector** (a value for every recorded
-input), and rows resolving to the same vector share one state while keeping all
-their **aliases**.
+A **state** holds the notebook's results for one **input vector**: one value for
+every input the plan varies. A plan lists rows, and the recorder writes one
+state per distinct input vector.
 
-```yaml
-default_state: weekly
-states:
-  weekly: {}
-  monthly: { days: 30 }
-matrix:
-  days: [7, 14, 30]
-```
+<StatesFigure />
 
-With a `days` slider starting at `7`, this plan produces three states:
+## Which states does a plan record?
 
-| State | Aliases                    | Complete input vector |
-| ----- | -------------------------- | --------------------- |
-| 1     | `weekly`, `matrix-000000`  | `{"days": 7}`         |
-| 2     | `matrix-000001`            | `{"days": 14}`        |
-| 3     | `monthly`, `matrix-000002` | `{"days": 30}`        |
+Before it changes anything, the recorder reads the notebook's current input
+values. Those values are the **baseline**.
 
-## Baselines, state rows, and aliases
+- A **state row** such as `monthly: { days: 30 }` sets inputs by name. An input
+  the row leaves out keeps its baseline value, so `weekly: {}` records the
+  baseline.
+- A `matrix` adds one row for each combination of its lists. Those rows are
+  named `matrix-000000`, `matrix-000001`, and so on by position.
+- Rows that resolve to the same input vector share one state. Every row name
+  stays on that state as an **alias**.
 
-Before changing anything, the recorder observes the notebook's starting inputs
-(the **baseline**). Any input omitted from a sparse **state row** falls back to
-that baseline, even after an earlier state moved it. A `matrix` takes the
-Cartesian product of its lists and names rows `matrix-000000`, `matrix-000001`,
-and so on.
+## How does a reader select a state?
 
-Input vectors are [portable JSON](../reference/portable-json) objects. Readers
-select states by alias, by complete input vector, or by omitting selection to
-open the manifest's default alias. Requesting an unrecorded input vector raises
-a not-found error.
+Pass an alias, pass a complete input vector, or pass nothing to open the plan's
+`default_state`. An input vector that was never recorded raises a not-found
+error. Input vectors are [portable JSON](../reference/portable-json) objects.
 
-## Controls and ordinary inputs
+## How does the recorder change an input?
 
-| Input kind         | How the recorder changes it                                                    | Works on a borrowed host?           | Listed in `ordinary`? |
-| ------------------ | ------------------------------------------------------------------------------ | ----------------------------------- | --------------------- |
-| **control**        | Writes a marimo UI element's frontend value through an `InputDriver`           | Yes, when editor access is granted  | No                    |
-| **ordinary input** | Rewrites the Python variable's defining cell on an owned private notebook copy | No                                  | Yes                   |
-
-Controls (slider, checkbox, switch, number, radio, dropdown) take frontend
-values, such as an integer for a slider or a list of labels for a dropdown.
-Ordinary inputs override any top-level Python variable whose value fits in
-portable JSON and rerun dependent cells.
+|                | Control                                                                                                           | Ordinary input                                                |
+| -------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| What it is     | A marimo slider, checkbox, switch, number, radio, or dropdown                                                     | A top-level Python variable holding a portable JSON value     |
+| In the plan    | Set by name in a row                                                                                              | Listed under `ordinary`, then set by name in a row            |
+| The change     | The recorder writes the frontend value: an integer for a slider, a list of labels for a dropdown                  | The recorder rewrites the defining cell and reruns dependents |
+| Where it works | An owned host, or a [borrowed host](./hosts-and-adapters#owned-hosts-vs-borrowed-hosts) that grants editor access | An owned host on a private copy of the notebook               |
 
 Next: [Reads and representations](./outputs-and-representations).

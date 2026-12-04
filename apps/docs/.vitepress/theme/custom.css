@@ -390,6 +390,57 @@
   max-height: 24rem;
 }
 
+/* Figures: one small stage of controls and their result beside the prose. */
+
+.vp-doc .docs-figure {
+  margin: 24px 0;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: var(--docs-radius);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.docs-figure__section {
+  min-width: 0;
+  padding: 14px 16px;
+}
+
+.docs-figure__section + .docs-figure__section {
+  border-top: 1px solid var(--vp-c-divider);
+}
+
+.vp-doc .docs-figure__label {
+  margin: 0 0 8px;
+  padding: 0;
+  color: var(--vp-c-text-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.docs-figure__code {
+  margin: 0;
+  font-family: var(--vp-font-family-mono);
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.vp-doc .docs-figure figcaption {
+  border-top: 1px solid var(--vp-c-divider);
+  padding: 10px 16px;
+  color: var(--vp-c-text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.docs-figure :is(input, label):focus-visible,
+.docs-figure label:has(input:focus-visible) {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
+}
+
 @media (max-width: 639px) {
   .VPHome .VPHero {
     padding-top: 88px;

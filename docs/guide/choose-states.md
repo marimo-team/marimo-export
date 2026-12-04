@@ -20,8 +20,8 @@ reads:
   label: { variable: summary, pointer: /label, accept: [application/json] }
 ```
 
-This plan writes three states: `{"days": 7}` (aliases `weekly` and
-`matrix-000000`), `{"days": 14}`, and `{"days": 30}`.
+This plan writes three states: `{"days": 7}` (aliases `matrix-000000` and
+`weekly`), `{"days": 14}`, and `{"days": 30}`.
 
 ## Inspect a notebook before writing a plan
 

@@ -5,11 +5,11 @@ description: "How marimo-export runs owned or borrowed Host Protocol v1 servers,
 
 # Hosts, caching, and adapters
 
-How does marimo-export run a notebook without importing marimo internals? It
-talks over authenticated loopback HTTP and
-[server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html)
-(SSE, one-way HTTP streams) to a **host** speaking
+marimo-export runs a notebook through a **host**, a notebook server speaking
 [Host Protocol v1](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md).
+The client sends authenticated loopback HTTP requests and follows results on
+[server-sent event](https://html.spec.whatwg.org/multipage/server-sent-events.html)
+streams, so the installed package imports nothing from marimo.
 
 ```python
 from marimo_export.host import open_host
@@ -25,12 +25,12 @@ tree, and removes the temporary private copy.
 
 ## Owned hosts vs borrowed hosts
 
-| Aspect                  | Owned host                                                                        | Borrowed host                                                                                          |
-| ----------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Started by              | `open_host()`, `record_notebook()`, or `marimo-export record`                     | Another process, found via `discover_hosts()` and opened via `HostClient.from_record()` / `connect_host()` |
-| Private copy            | Copies the folder by default (`copy=True`) so authored files stay untouched       | Uses the live notebook directly                                                                        |
-| Ordinary inputs         | Allowed (`host.owns(notebook_id)` is `True`)                                      | Rejected (`HostError("forbidden")`)                                                                    |
-| Cleanup and restoration | Stops process and deletes copy on exit (`restore=False` in `record_notebook`)     | Leaves host running and restores changed controls (`restore=True`)                                     |
+|                 | Owned host                                                                    | Borrowed host                                                                                                 |
+| --------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Started by      | `open_host()`, `record_notebook()`, or `marimo-export record`                 | Another process, found with `discover_hosts()` and opened with `HostClient.from_record()` or `connect_host()` |
+| Notebook files  | A private copy of the folder (`copy=True`), so authored files stay untouched  | The live notebook                                                                                             |
+| Ordinary inputs | Allowed (`host.owns(notebook_id)` is `True`)                                  | Rejected with `HostError("forbidden")`                                                                        |
+| On exit         | Stops the process and deletes the copy (`restore=False` in `record_notebook`) | Keeps running and restores changed controls (`restore=True`)                                                  |
 
 ## Cell caching
 
@@ -54,10 +54,10 @@ per notebook in
 # ///
 ```
 
-Private copies link `__marimo__/cache` to the author folder's cache by default
-(and mirror `PYTHONPYCACHEPREFIX` when set), falling back to a temporary cache
-on read-only folders. Pass `--no-share-cache` or `share_cache=False` to isolate
-the cache on writable folders.
+A private copy links `__marimo__/cache` to the author folder's cache and mirrors
+`PYTHONPYCACHEPREFIX` when set. On a read-only folder it uses a temporary cache.
+Pass `--no-share-cache` or `share_cache=False` to isolate the cache on a
+writable folder.
 
 Two marimo 0.26.0 caveats:
 
@@ -68,25 +68,26 @@ Two marimo 0.26.0 caveats:
 
 ## Adapters and driver slots
 
-Capabilities beyond core Host Protocol v1 bind through **adapters**
-(`HostAdapter`) into four **driver** slots on `HostDrivers`:
+Changing inputs and reading values go beyond core Host Protocol v1. An
+**adapter** (`HostAdapter`) binds a **driver** to each of four slots on
+`HostDrivers`:
 
-| Slot        | Driver protocol        | Responsibility                                                           |
-| ----------- | ---------------------- | ------------------------------------------------------------------------ |
-| `inputs`    | `InputDriver`          | Discover controls, read current values, and write frontend values        |
-| `overrides` | `SourceOverrideDriver` | Rewrite defining cell source for ordinary inputs                         |
-| `values`    | `ValueReader`          | Validate read requests and read revision-stamped values and media        |
-| `resources` | `ResourceReader`       | Find and fetch local files referenced by cell outputs and reads          |
+| Slot        | Driver protocol        | Responsibility                                                    |
+| ----------- | ---------------------- | ----------------------------------------------------------------- |
+| `inputs`    | `InputDriver`          | Discover controls, read current values, and write frontend values |
+| `overrides` | `SourceOverrideDriver` | Rewrite defining cell source for ordinary inputs                  |
+| `values`    | `ValueReader`          | Validate read requests and read revision-stamped values and media |
+| `resources` | `ResourceReader`       | Find and fetch local files referenced by cell outputs and reads   |
 
-Each slot resolves independently: explicit `drivers` first, then registered
-adapters in descending `priority` order, then built-in `MarimoAdapter` (priority
-`0`, which binds only on marimo hosts).
+Each slot resolves on its own: explicit `drivers` first, then registered
+adapters from highest `priority` down, then the built-in `MarimoAdapter`
+(priority `0`), which binds only on marimo hosts.
 
-Binding a `ClosedDriver` keeps a slot closed so lower-priority adapters cannot
-fall back: `DeniedDriver(operation)` raises `forbidden` (403) when the notebook
-withholds an offered operation, and `UnsupportedDriver(operation)` raises
+A `ClosedDriver` keeps a slot closed, so no adapter of lower priority fills it.
+`DeniedDriver(operation)` raises `forbidden` (403) when the notebook withholds an
+operation the host offers. `UnsupportedDriver(operation)` raises
 `unsupported-operation` (501) when the host lacks the capability. See
 [Host client and adapters](../reference/python/host-client#capability-adapters-and-drivers)
-for custom adapter registration.
+to register an adapter.
 
 Next: [Verification and trust](./integrity-and-trust).

@@ -6,20 +6,19 @@ aside: false
 
 # How marimo-export works
 
-What actually happens between running `marimo-export record` and clicking a button
-in a static browser app? This page traces one real recording of the
-[quickstart](guide/getting-started) notebook end to end, from the notebook file
-and HTTP calls to the verified files on disk and the browser reader.
+What happens between running `marimo-export record` and clicking a button in a
+static browser app? This page follows one real recording of the
+[quickstart](guide/getting-started) notebook: the notebook file, the HTTP calls,
+the verified files on disk, and the browser reader.
 
-Both ends stay host-agnostic. Opening a recording needs no notebook server and
-no Python runtime in the browser: static web apps use the JavaScript reader, and
-Python scripts open the same files with `marimo-export`. On the recording side,
-marimo-export talks to the notebook server over
+Opening a recording needs no notebook server and no Python in the browser. Web
+apps use the JavaScript reader, and Python scripts open the same files with
+`marimo-export`. To record, marimo-export talks to the notebook server over
 [Host Protocol v1](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md),
-an HTTP protocol. Hosts written in other languages (such as R or JavaScript) can
-serve notebooks too, using a registered
-[adapter](concepts/hosts-and-adapters#adapters-and-driver-slots) for actions
-beyond the core protocol such as changing inputs and reading variables.
+an HTTP protocol. A host in another language, such as R or JavaScript, can serve
+notebooks too, with a registered
+[adapter](concepts/hosts-and-adapters#adapters-and-driver-slots) for changing
+inputs and reading variables.
 
 Every path, HTTP status, revision, byte count, and hash prefix below comes from
 one recording of `report.py` on [marimo](https://marimo.io/) 0.26.0 (except the
@@ -173,7 +172,7 @@ and verifies that nothing changed before saving the state.
 
 To fill in omitted inputs, the recorder inspects the notebook's starting values
 first. It spots <EntityRef e="days">`days`</EntityRef> among the variables,
-identifies it as a [control](concepts/states-and-inputs#controls-and-ordinary-inputs)
+identifies it as a [control](concepts/states-and-inputs#how-does-the-recorder-change-an-input)
 (a marimo UI element), and reads <EntityRef e="days" s="weekly">`days.value`</EntityRef>
 as JSON to get `7`.
 
@@ -188,7 +187,7 @@ the slider untouched.
 ### Why take a snapshot before reading values?
 
 Every read in a state must come from the same notebook state. The recorder takes
-a [notebook snapshot](concepts/recordings#what-is-in-the-manifest-and-state-documents)
+a [notebook snapshot](concepts/recordings#what-does-each-file-hold)
 from one stream of current records. The stream sends 21 events: four belong to
 the two scratch runs that checked the slider and are filtered out, leaving 17
 records (the notebook, four cells, the document, the runtime, the run, four
