@@ -41,6 +41,8 @@ files (`media/<sha256>`). Naming files by their
 deduplicates identical bytes across states and lets readers detect tampered or
 incomplete files. During capture, marimo-export connects to an owned or borrowed
 [host](concepts/hosts-and-adapters) through marimo's host protocol.
+[How marimo-export works](how-it-works) follows one recording of the quickstart
+through each request, record, and file.
 
 ## Packages
 

@@ -20,6 +20,7 @@ interface DocumentationSection {
 const introductionItems = [
   { text: "marimo-export", link: "/" },
   { text: "What is marimo-export?", link: "/overview" },
+  { text: "How it works", link: "/how-it-works" },
   { text: "When to use marimo-export", link: "/why" },
   { text: "Get started", link: "/guide/getting-started" },
 ] satisfies ReadonlyArray<NavigationItem>;

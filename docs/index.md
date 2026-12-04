@@ -65,3 +65,6 @@ with a static browser app reading five recorded states from verified files, with
 no Python or WebAssembly runtime in the browser.
 
 <StaticApp compact />
+
+[How marimo-export works](./how-it-works) follows one recording through the host
+protocol, the files on disk, and the browser reader.

@@ -1,0 +1,745 @@
+/* Page: numbered parts and a readable measure for prose outside the steps. */
+
+.vp-doc:has(.hw-scrolly) {
+  counter-reset: hw-part;
+}
+
+.vp-doc:has(.hw-scrolly) > div > p {
+  max-width: 720px;
+}
+
+.vp-doc h2:has(+ .hw-scrolly) {
+  counter-increment: hw-part;
+}
+
+.vp-doc h2:has(+ .hw-scrolly)::before {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--vp-c-text-2);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.5;
+  content: "Part " counter(hw-part);
+}
+
+/* Layout: steps and their figures. */
+
+.hw-scrolly {
+  position: relative;
+  margin: 28px 0 0;
+}
+
+.hw-step {
+  margin: 0 0 56px;
+}
+
+.hw-step__prose > :first-child {
+  margin-top: 0;
+}
+
+.vp-doc .hw-step__prose h3 {
+  margin-top: 0;
+  font-size: 20px;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
+.hw-step__stage {
+  max-width: 620px;
+  margin-top: 24px;
+}
+
+/* The script-only sticky layout. `context.ts` repeats this query. */
+@media (min-width: 1200px) and (min-height: 780px) and (scripting: enabled) {
+  .hw-step {
+    min-height: 78vh;
+    margin: 0;
+    padding-bottom: 48px;
+  }
+
+  .hw-step:last-child {
+    min-height: 88vh;
+  }
+
+  .hw-step__prose {
+    width: 38%;
+    transition: opacity 0.25s ease;
+  }
+
+  .hw-step:not(.is-active) .hw-step__prose {
+    opacity: 0.38;
+  }
+
+  /* Every stage of a part spans the part, so the figures share one sticky place. */
+  .hw-step__stage {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 58%;
+    max-width: none;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .hw-step.is-active .hw-step__stage {
+    z-index: 1;
+    opacity: 1;
+  }
+
+  .hw-step.is-active .hw-figure {
+    pointer-events: auto;
+  }
+
+  .hw-figure {
+    position: sticky;
+    top: calc(var(--vp-nav-height) + 24px);
+  }
+}
+
+/* Figure frame. */
+
+.hw-figure {
+  container: hw-figure / inline-size;
+  margin: 0;
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+  font-family: var(--vp-font-family-base);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.hw-figure__head {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--vp-c-divider);
+}
+
+.hw-figure__name {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.hw-figure__number {
+  margin-right: 8px;
+  color: var(--vp-c-text-2);
+  font-size: 13px;
+}
+
+.hw-figure__title {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.hw-figure__replay {
+  flex: none;
+  padding: 2px 10px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 6px;
+  color: var(--vp-c-text-1);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.6;
+  touch-action: manipulation;
+}
+
+.hw-figure__replay:hover {
+  border-color: var(--vp-c-text-2);
+}
+
+.hw-figure__replay:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
+}
+
+/* Without scripts every figure shows its final frame and has nothing to replay. */
+@media (scripting: none) {
+  .hw-figure__replay {
+    display: none;
+  }
+}
+
+.hw-figure__body {
+  padding: 22px 0;
+}
+
+.hw-figure__caption {
+  min-height: 3.6em;
+  padding-top: 14px;
+  border-top: 1px solid var(--vp-c-divider);
+  font-size: 15px;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+/* Shared marks. */
+
+.hw-mono {
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.hw-dim {
+  color: var(--vp-c-text-2);
+}
+
+.hw-accent {
+  color: var(--vp-c-brand-1);
+}
+
+.hw-in {
+  opacity: 0;
+}
+
+.hw-in.is-on {
+  opacity: 1;
+  transition: opacity 0.35s ease;
+}
+
+.hw-stack {
+  display: grid;
+  gap: 8px;
+}
+
+/* Record card. */
+
+.hw-card {
+  position: relative;
+  min-width: 0;
+  padding: 6px 7px 7px;
+  border: 1px solid var(--vp-c-text-2);
+  border-radius: 6px;
+  background: var(--vp-c-bg);
+  transition:
+    opacity 0.3s ease,
+    border-color 0.3s ease;
+}
+
+.hw-card.is-fresh {
+  border-color: var(--vp-c-brand-1);
+}
+
+.hw-card.is-off {
+  opacity: 0;
+  transition: none;
+}
+
+.hw-card.is-off.has-ghost {
+  border-style: dashed;
+  border-color: var(--vp-c-divider);
+  background: transparent;
+  opacity: 1;
+}
+
+.hw-card.is-off > :not(.hw-card__ghost) {
+  visibility: hidden;
+}
+
+.hw-card__ghost {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  visibility: hidden;
+  color: var(--vp-c-text-2);
+}
+
+.hw-card.is-off .hw-card__ghost {
+  visibility: visible;
+}
+
+.hw-card__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: start;
+}
+
+.hw-card__kind {
+  margin-right: 6px;
+  color: var(--vp-c-text-2);
+}
+
+/* An id moves to its own line whole, and breaks only when it outgrows the card. */
+.hw-card__id {
+  display: inline-block;
+  max-width: 100%;
+  font-family: var(--vp-font-family-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
+.hw-card--stacked .hw-card__name {
+  display: contents;
+}
+
+.hw-card--stacked .hw-card__id {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+
+.hw-card__marks {
+  display: inline-flex;
+  gap: 5px;
+  align-items: baseline;
+}
+
+.hw-card__badge {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--vp-c-default-soft);
+  font-family: var(--vp-font-family-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.7;
+  white-space: nowrap;
+  transition:
+    background-color 0.3s ease,
+    color 0.3s ease;
+}
+
+.hw-card.is-fresh .hw-card__badge {
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
+}
+
+.hw-card__check {
+  color: var(--vp-c-brand-1);
+  font-weight: 700;
+}
+
+.hw-card__check--named {
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.hw-card__body {
+  margin-top: 6px;
+  padding: 5px 7px;
+  border-radius: 4px;
+  background: var(--vp-c-bg-soft);
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.hw-card__body--clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hw-side--panel .hw-card__body,
+.hw-panel .hw-card__body {
+  background: var(--vp-c-default-soft);
+}
+
+.hw-card__body b {
+  font-weight: 700;
+}
+
+/* Key and value rows inside a card. */
+
+.hw-rows {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 6px;
+}
+
+.hw-nowrap {
+  white-space: nowrap;
+}
+
+.hw-rows__key {
+  color: var(--vp-c-text-2);
+  font-family: var(--vp-font-family-base);
+}
+
+/* Client and host, joined by a command wire and an event wire. */
+
+.hw-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(104px, 20%) minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.hw-link--wide-left {
+  grid-template-columns: minmax(0, 1.42fr) minmax(104px, 20%) minmax(0, 1fr);
+}
+
+.hw-side {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  min-width: 0;
+  padding: 10px 0;
+}
+
+.hw-side--panel,
+.hw-panel {
+  padding: 10px 8px;
+  border-radius: 8px;
+  background: var(--vp-c-bg-soft);
+}
+
+.hw-side__label {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.hw-side__note {
+  margin-left: 4px;
+  color: var(--vp-c-text-2);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.hw-wires {
+  display: grid;
+  gap: 16px;
+  padding-top: 40px;
+}
+
+.hw-wire {
+  display: grid;
+  gap: 5px;
+  color: var(--vp-c-text-1);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  transition: opacity 0.3s ease;
+}
+
+.hw-wire--event {
+  color: var(--vp-c-brand-1);
+}
+
+.hw-wire.is-idle {
+  opacity: 0.4;
+}
+
+.hw-wire__label {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.3em;
+}
+
+.hw-wire__track {
+  position: relative;
+  display: block;
+  height: 9px;
+}
+
+.hw-wire__line {
+  position: absolute;
+  inset: 4px 0 auto;
+  border-top: 1px solid currentcolor;
+}
+
+.hw-wire--event .hw-wire__line {
+  top: 3px;
+  border-top: 2px dotted currentcolor;
+}
+
+.hw-wire__head {
+  position: absolute;
+  top: 1px;
+  width: 7px;
+  height: 7px;
+  border-top: 1px solid currentcolor;
+  border-right: 1px solid currentcolor;
+}
+
+.hw-wire--command .hw-wire__head {
+  right: 1px;
+  transform: rotate(45deg);
+}
+
+.hw-wire--event .hw-wire__head {
+  left: 1px;
+  transform: rotate(-135deg);
+}
+
+.hw-wire__pill {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--vp-c-text-1);
+  color: var(--vp-c-bg);
+  font-family: var(--vp-font-family-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.7;
+  white-space: nowrap;
+  opacity: 0;
+  translate: -50% -50%;
+}
+
+.hw-wire--event .hw-wire__pill {
+  background: var(--vp-c-brand-1);
+}
+
+.hw-wire__pill.is-moving {
+  animation: hw-travel 0.62s ease-in-out both;
+}
+
+.hw-wire--event .hw-wire__pill.is-moving {
+  animation-direction: reverse;
+}
+
+@keyframes hw-travel {
+  0% {
+    left: 8%;
+    opacity: 0;
+  }
+
+  18%,
+  82% {
+    opacity: 1;
+  }
+
+  100% {
+    left: 92%;
+    opacity: 0;
+  }
+}
+
+@keyframes hw-descend {
+  0% {
+    top: 8%;
+    opacity: 0;
+  }
+
+  18%,
+  82% {
+    opacity: 1;
+  }
+
+  100% {
+    top: 92%;
+    opacity: 0;
+  }
+}
+
+/* The requests and events of one step, in order. */
+
+.hw-log {
+  display: grid;
+  gap: 4px;
+  margin-top: 14px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.hw-log__row {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: baseline;
+}
+
+.hw-log__row--event {
+  color: var(--vp-c-brand-1);
+}
+
+.hw-log__row--note {
+  color: var(--vp-c-text-2);
+}
+
+.hw-log__text {
+  overflow-wrap: anywhere;
+}
+
+.hw-log__status {
+  color: var(--vp-c-text-2);
+  white-space: nowrap;
+}
+
+/* A slider control. */
+
+.hw-slider {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.hw-slider__track {
+  position: relative;
+  height: 12px;
+}
+
+.hw-slider__track::before {
+  position: absolute;
+  inset: 5px 0 auto;
+  border-top: 2px solid var(--vp-c-divider);
+  content: "";
+}
+
+.hw-slider__thumb {
+  position: absolute;
+  top: 1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--vp-c-text-1);
+  translate: -50% 0;
+  transition: left 0.5s ease;
+}
+
+.hw-slider__value {
+  font-weight: 700;
+}
+
+.hw-slider__note {
+  margin-left: 8px;
+  color: var(--vp-c-text-2);
+}
+
+/* A source file shown line by line. */
+
+.hw-file {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--vp-c-bg-soft);
+}
+
+.hw-file__name {
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.hw-file__line {
+  display: block;
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  transition: opacity 0.3s ease;
+}
+
+.hw-file__line.is-dim {
+  opacity: 0.4;
+}
+
+.hw-file__line--1 {
+  padding-left: 2ch;
+}
+
+.hw-file__line--2 {
+  padding-left: 4ch;
+}
+
+.hw-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+/* The stacked layout gives each step its own figure, so a record that only a
+   later step adds takes no room. The sticky layout keeps its place, which
+   holds the records still from step to step. */
+@media not ((min-width: 1200px) and (min-height: 780px) and (scripting: enabled)) {
+  .hw-later {
+    display: none !important;
+  }
+}
+
+/* Narrow figures stack the two sides and turn the wires upright. */
+@container hw-figure (max-width: 440px) {
+  .hw-lanes,
+  .hw-pair--stack {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hw-link,
+  .hw-link--wide-left {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .hw-side {
+    padding: 0;
+  }
+
+  .hw-side--panel {
+    padding: 10px 8px;
+  }
+
+  .hw-wires {
+    grid-auto-flow: column;
+    gap: 22px;
+    justify-content: start;
+    padding: 2px 10px;
+  }
+
+  .hw-wire {
+    grid-template-columns: 9px auto;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .hw-wire__track {
+    order: -1;
+    width: 9px;
+    height: 34px;
+  }
+
+  .hw-wire__line,
+  .hw-wire--event .hw-wire__line {
+    inset: 0 auto 0 4px;
+    border-top: 0;
+    border-left: 1px solid currentcolor;
+  }
+
+  .hw-wire--event .hw-wire__line {
+    left: 3px;
+    border-left: 2px dotted currentcolor;
+  }
+
+  .hw-wire--command .hw-wire__head {
+    top: auto;
+    right: auto;
+    bottom: 1px;
+    left: 1px;
+    transform: rotate(135deg);
+  }
+
+  .hw-wire--event .hw-wire__head {
+    transform: rotate(-45deg);
+  }
+
+  .hw-wire__pill.is-moving {
+    animation-name: hw-descend;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hw-figure__replay {
+    display: none;
+  }
+
+  .hw-step__prose,
+  .hw-figure *,
+  .hw-figure *::before,
+  .hw-figure *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
