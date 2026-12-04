@@ -104,19 +104,28 @@ or localhost so the browser can verify digests with the
 [Web Crypto API](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/digest).
 
 ```ts
-import { openRecording } from "@marimo-team/marimo-export/recording";
+import { openRecording } from "@marimo-team/marimo-export";
 
 const recording = await openRecording(new URL("/report/", location.href));
 const state = await recording.state({ days: 7 });
-const bytes = await recording.media(state.reads.total.media);
-console.log(JSON.parse(new TextDecoder().decode(bytes))); // 42
+const total = await state.read("total");
+console.log(total.json()); // 42
 await recording.verify();
 ```
 
-Pass the directory URL to `openRecording()`. It fetches `recording.json`.
-Calling `state()` reads the default state, and `state(selection)` takes an
-alias or complete vector. An unknown selection rejects with `RangeError`.
-Use `{ signal }` on an individual read to cancel its fetch.
+Pass a directory URL string, `URL`, or custom `RecordingLoader` to
+`openRecording()`. Calling `state()` reads the default state, and
+`state(selection)` takes an alias or complete input vector. Pass `{ signal }`
+on `openRecording()`, `state()`, `read()`, `file()`, `extension.media()`, or
+`verify()` to cancel a read. Pass `{ accept }` on `state.read()` to replay by
+media preference, as `accept=` does in Python. `negotiate` and
+`isTextMediaType` match Python's `negotiate` and `is_text`.
+
+Reader failures reject with `RecordingError` carrying a typed `.code`:
+`"not-found"`, `"integrity"`, `"limit-exceeded"`, `"invalid-format"`,
+`"read-problem"` (with `.problem` and an empty `.available`),
+`"not-acceptable"` (with `.available` and a 406 `.problem`), `"aborted"`, or
+`"unsupported"`.
 
 The reader checks referenced state and media bytes against their recorded
 size and SHA-256 digest. `verify()` traverses all states, including media in

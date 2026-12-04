@@ -10,8 +10,14 @@ make bootstrap
 
 Use the Python in `.python-version`. The root `package.json` declares the
 pnpm and Node.js versions. [Vite+](https://viteplus.dev/guide) runs the
-workspace formatter, TypeScript checks, tests, and builds. Dependency
+workspace formatter, linter, TypeScript checks, tests, and builds. Dependency
 resolution is recorded in `uv.lock` and `pnpm-lock.yaml`.
+
+`make lint` runs [Oxlint](https://oxc.rs/docs/guide/usage/linter) through
+Vite+ with the [`@cloudflare/oxlint-config`](https://github.com/cloudflare/oxlint-config)
+rule set, including its type-aware rules. Project rules and exceptions live in
+the root `vite.config.ts`. Scope an exception to the files or line that need
+it and record the reason beside it.
 
 ## Work on a package
 
@@ -19,8 +25,7 @@ resolution is recorded in `uv.lock` and `pnpm-lock.yaml`.
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | Check Python types                                                      | `uv run --group test ty check packages/python`                                 |
 | Run recording reader tests                                              | `uv run --group test pytest -q packages/python/tests/test_recording_reader.py` |
-| Run browser reader tests                                                | `pnpm --filter @marimo-team/marimo-export test`                                |
-| Run portable JSON tests                                                 | `pnpm --filter @marimo-team/portable-json test`                                |
+| Run JavaScript reader and portable JSON tests                           | `pnpm --filter @marimo-team/marimo-export test`                                |
 | Check workspace dependencies and exports with [Knip](https://knip.dev/) | `make knip`                                                                    |
 | Format authored files                                                   | `make format`                                                                  |
 | Run the complete local gate                                             | `make check`                                                                   |
@@ -34,7 +39,10 @@ streams, and error behavior through a live connection.
 ## Review dependency updates
 
 Renovate and pnpm enforce a release cooldown. Review the versions resolved
-in the lockfiles and any workspace overrides. Keep dependencies in the
+in the lockfiles and any workspace overrides. Exact versions under
+`minimumReleaseAgeExclude` and `trustPolicyExclude` in `pnpm-workspace.yaml`
+skip the cooldown or the trust check. Drop an entry when that version matures
+or its package moves to a newer release. Keep dependencies in the
 workspace member that imports them. After accepting JavaScript manifest
 changes, verify a frozen install before running the complete gate.
 

@@ -15,10 +15,7 @@ export const verifyDevelopmentTransform = async () => {
 
   try {
     const importer = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-    const reader = await server.pluginContainer.resolveId(
-      "@marimo-team/marimo-export/recording",
-      importer,
-    );
+    const reader = await server.pluginContainer.resolveId("@marimo-team/marimo-export", importer);
     assert.ok(reader);
     assert.ok(await server.transformRequest(`/@fs/${reader.id}`));
     assert.ok(await server.transformRequest("/src/main.ts"));
@@ -27,7 +24,7 @@ export const verifyDevelopmentTransform = async () => {
   }
 };
 
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+if (process.argv[1] !== undefined && import.meta.filename === resolve(process.argv[1])) {
   await verifyDevelopmentTransform();
   process.exit(0);
 }

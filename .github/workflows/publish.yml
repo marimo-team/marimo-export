@@ -129,7 +129,7 @@ jobs:
           PREVIEW_VERSION: ${{ needs.resolve.outputs.version }}
         run: |
           uv version --package marimo-export --no-sync "$PREVIEW_VERSION"
-          pnpm --dir packages/browser pkg set "version=${PREVIEW_VERSION/.dev/-dev.}"
+          pnpm --dir packages/js pkg set "version=${PREVIEW_VERSION/.dev/-dev.}"
 
       - name: Install Python workspace
         run: uv sync --all-packages --locked

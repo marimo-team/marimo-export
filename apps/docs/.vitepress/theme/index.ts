@@ -2,7 +2,8 @@
 
 import { h, nextTick, watch } from "vue";
 import DefaultTheme from "vitepress/theme";
-import { inBrowser, type Theme, useData } from "vitepress";
+import { inBrowser, useData } from "vitepress";
+import type { Theme } from "vitepress";
 import { createMermaidRenderer } from "vitepress-mermaid-renderer";
 
 import { installAccessibilityEnhancements } from "./accessibility";
@@ -55,6 +56,8 @@ export default {
   },
   enhanceApp({ app }) {
     app.component("StaticApp", StaticApp);
-    if (inBrowser) installAccessibilityEnhancements();
+    if (inBrowser) {
+      installAccessibilityEnhancements();
+    }
   },
 } satisfies Theme;

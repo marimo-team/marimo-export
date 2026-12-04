@@ -4,7 +4,7 @@ Run `make check` for the local gate. It includes Python and TypeScript
 checks, example and documentation builds, and isolated package consumers.
 Use a narrower check while developing each recording boundary.
 
-## Python and browser readers
+## Python and JavaScript readers
 
 The [shared report fixture](../protocols/recording/fixtures/report/) contains
 a portable recording. Both readers must return `42` for its weekly
@@ -19,8 +19,10 @@ transformed, display, and problem reads that replay tests negotiate against.
 ```sh
 uv run --group test pytest -q packages/python/tests/test_recording_reader.py
 pnpm --filter @marimo-team/marimo-export test
-pnpm --filter @marimo-team/portable-json test
 ```
+
+`pnpm --filter @marimo-team/marimo-export test` runs both the recording
+reader tests and the portable JSON suite in `packages/js`.
 
 Exercise unknown aliases, mismatched control values, rejected output
 ownership, modified state bytes, missing media, conflicting sizes, and a
@@ -43,6 +45,7 @@ orders of events:
 | Server-sent events parse the same in every chunking                                                        | `test_remote_sse.py`                                                              |
 | Canonical JSON, state spaces, and selectors round-trip                                                     | `test_json.py`, `test_state_space.py`, `test_values.py`                           |
 | The nearest class and the later rules source win, JSON data round-trips, and equal sets give equal bytes   | `test_value_rules.py`                                                             |
+| The Python and JS readers accept the same recordings                                                       | `test_recording_readers_agree.py`, `packages/js/tests/recording-verdicts.test.ts` |
 | `negotiate` picks the first offer for the earliest matching entry, and `*/*` matches only a display answer | `test_media_types.py`                                                             |
 | The public API that applications import                                                                    | `test_public_api.py`                                                              |
 
@@ -130,6 +133,6 @@ state changes, and failed asset requests in a browser.
 
 `make package` installs built artifacts in isolated consumers. Confirm the
 installed Python CLI and SDK can open a recording and the packed npm
-consumer can resolve a state and read its bytes. Changes to host
+consumer can select a state and read its verified media. Changes to host
 integration should also run with the client and the marimo executable in
 separate environments.

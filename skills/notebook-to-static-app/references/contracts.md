@@ -1,32 +1,33 @@
 # Read a notebook recording
 
-`openRecording(directory)` opens the manifest. `state(alias)` reads a state
-document, and `media(ref)` fetches bytes and verifies their recorded length
-and SHA-256 digest. Use the [recording format](https://github.com/marimo-team/marimo-export/blob/main/protocols/recording/README.md)
-to inspect cell output, console and control records.
+`openRecording(directory)` opens the recording manifest. `state(alias)` reads a
+state handle, and `state.read(name)` or `state.file(path)` fetches bytes and
+verifies their recorded length and SHA-256 digest. Use `state.snapshot()` and
+the [recording format](https://github.com/marimo-team/marimo-export/blob/main/protocols/recording/README.md)
+to inspect cell output, console, control, and widget records.
 
 For the `days` read in the [report plan](workflow.md), the monthly state
 yields the JSON number `30`:
 
 ```ts
-import { openRecording } from "@marimo-team/marimo-export/recording";
+import { openRecording } from "@marimo-team/marimo-export";
 
 const base = new URL("./recording/", document.baseURI);
 const recording = await openRecording(base);
 const monthly = await recording.state("monthly");
-const days = monthly.reads.days;
-if (!days || days.media.mimetype !== "application/json") {
+const days = await monthly.read("days");
+if (days.mimetype !== "application/json") {
   throw new Error("The monthly report needs its JSON days value.");
 }
-const bytes = await recording.media(days.media);
-console.log(JSON.parse(new TextDecoder().decode(bytes)));
+console.log(days.json());
 ```
 
 Pass a complete input vector such as `{ days: 7 }` to `state()` to select
-by inputs. `recording.manifest.states` supplies the input vectors and
-their aliases. Compute all the media for a newly selected state before
-replacing related values on screen. Pass an `AbortSignal` to state and
-media reads when a later choice supersedes an in-flight request.
+by inputs. `recording.states` supplies the input vectors and their aliases, and
+`recording.defaultState` identifies the default alias. Compute all the media for
+a newly selected state before replacing related values on screen. Pass an
+`AbortSignal` to state and media reads when a later choice supersedes an
+in-flight request.
 
 A recorded chart requested as `image/png` can be shown with a browser
 `Blob` and an image element. An interactive plot can use an application

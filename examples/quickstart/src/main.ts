@@ -1,4 +1,5 @@
-import { openRecording, type Recording } from "@marimo-team/marimo-export/recording";
+import { openRecording } from "@marimo-team/marimo-export";
+import type { JsonValue, Recording } from "@marimo-team/marimo-export";
 
 import "./style.css";
 
@@ -23,7 +24,7 @@ let recording: Recording | undefined;
 let active: AbortController | undefined;
 let revision = 0;
 
-void start();
+await start();
 
 async function start(): Promise<void> {
   try {
@@ -40,7 +41,9 @@ async function start(): Promise<void> {
 }
 
 function selectState(name: StateName): void {
-  if (recording === undefined) return;
+  if (recording === undefined) {
+    return;
+  }
   const currentRevision = ++revision;
   active?.abort();
   const controller = new AbortController();
@@ -59,22 +62,19 @@ async function renderState(
   const { signal } = controller;
   try {
     const state = await source.state(name, { signal });
-    const { summary: summaryRead, report: reportRead } = state.reads;
-    if (
-      summaryRead?.media.mimetype !== "application/json" ||
-      reportRead?.media.mimetype !== "text/markdown"
-    ) {
+    const [summaryMedia, reportMedia] = await Promise.all([
+      state.read("summary", { signal }),
+      state.read("report", { signal }),
+    ]);
+    if (summaryMedia.mimetype !== "application/json" || reportMedia.mimetype !== "text/markdown") {
       throw new Error("The recording must contain a JSON summary and a rendered report.");
     }
-    const [summaryData, reportData] = await Promise.all([
-      source.media(summaryRead.media, { signal }),
-      source.media(reportRead.media, { signal }),
-    ]);
     signal.throwIfAborted();
-    if (currentRevision !== revision) return;
-    const decode = new TextDecoder("utf-8", { fatal: true });
-    const summary = parseSummary(summaryData);
-    const parsed = new DOMParser().parseFromString(decode.decode(reportData), "text/html");
+    if (currentRevision !== revision) {
+      return;
+    }
+    const summary = parseSummary(summaryMedia.json());
+    const parsed = new DOMParser().parseFromString(reportMedia.text(), "text/html");
     dayCount.textContent = String(summary.days);
     stateLabel.textContent = `${name === "weekly" ? "Weekly" : "Monthly"} state`;
     summaryLabel.textContent = summary.label;
@@ -88,7 +88,9 @@ async function renderState(
       showError();
     }
   } finally {
-    if (active === controller) active = undefined;
+    if (active === controller) {
+      active = undefined;
+    }
   }
 }
 
@@ -105,9 +107,8 @@ function stateName(value: string | undefined): StateName {
   return value === "monthly" ? "monthly" : "weekly";
 }
 
-function parseSummary(bytes: Uint8Array): Summary {
-  const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-  if (value === null || !(value instanceof Object) || !("days" in value) || !("label" in value)) {
+function parseSummary(value: JsonValue): Summary {
+  if (typeof value !== "object" || value === null || !("days" in value) || !("label" in value)) {
     throw new Error("The recording contains an invalid summary.");
   }
   const days = Number(value.days);
@@ -126,6 +127,8 @@ function showError(): void {
 
 function required<Element extends HTMLElement>(selector: string): Element {
   const element = document.querySelector<Element>(selector);
-  if (element === null) throw new Error(`Required element ${selector} is missing.`);
+  if (element === null) {
+    throw new Error(`Required element ${selector} is missing.`);
+  }
   return element;
 }

@@ -497,7 +497,7 @@ def test_checksum_manifest_addresses_flat_github_release_assets(
     npm_version = version.replace(".dev", "-dev.")
     manifests = {
         "packages/python/pyproject.toml": f'[project]\nversion = "{version}"\n',
-        "packages/browser/package.json": f'{{"version":"{npm_version}"}}\n',
+        "packages/js/package.json": f'{{"version":"{npm_version}"}}\n',
     }
     for relative, contents in manifests.items():
         path = tmp_path / relative

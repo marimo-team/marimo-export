@@ -58,7 +58,6 @@ frontend_inputs: &frontend_inputs
   - "examples/quickstart/vite.config.ts"
   - "tests/fixtures/**"
   - "protocols/recording/**"
-  - "tools/oxlint/**"
   - .github/workflows/publish.yml
   - scripts/recover-release.mjs
   - scripts/preview-version.sh
@@ -97,8 +96,7 @@ pages:
   - "pyproject.toml"
   - "uv.lock"
   - "packages/python/**"
-  - "packages/browser/**"
-  - "packages/portable-json/**"
+  - "packages/js/**"
   - "examples/vite-vanilla/**"
   - "examples/quickstart/**"
   - "!packages/python/tests/test_release.py"
@@ -136,20 +134,13 @@ distribution:
   - "Makefile"
   - "pyproject.toml"
   - "uv.lock"
-  - "packages/browser/LICENSE"
-  - "packages/browser/README.md"
-  - "packages/browser/package.json"
-  - "packages/browser/src/**"
-  - "packages/browser/tests/*.mjs"
-  - "packages/browser/tsconfig.json"
-  - "packages/browser/vite.config.ts"
-  - "packages/portable-json/LICENSE"
-  - "packages/portable-json/README.md"
-  - "packages/portable-json/package.json"
-  - "packages/portable-json/src/**"
-  - "packages/portable-json/tests/*.mjs"
-  - "packages/portable-json/tsconfig.json"
-  - "packages/portable-json/vite.config.ts"
+  - "packages/js/LICENSE"
+  - "packages/js/README.md"
+  - "packages/js/package.json"
+  - "packages/js/src/**"
+  - "packages/js/tests/*.mjs"
+  - "packages/js/tsconfig.json"
+  - "packages/js/vite.config.ts"
   - "packages/python/LICENSE"
   - "packages/python/README.md"
   - "packages/python/pyproject.toml"
@@ -166,6 +157,6 @@ release_contracts:
   - pyproject.toml
   - uv.lock
   - package.json
-  - packages/browser/package.json
+  - packages/js/package.json
   - packages/python/pyproject.toml
   - packages/python/tests/conftest.py

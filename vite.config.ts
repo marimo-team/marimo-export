@@ -1,6 +1,5 @@
+import cloudflare from "@cloudflare/oxlint-config/vite-plus";
 import { defineConfig } from "vite-plus";
-
-import { antiSlopIgnorePatterns, antiSlopRules } from "./tools/oxlint/anti-slop/preset.ts";
 
 const generated = [
   "**/dist/**",
@@ -9,55 +8,71 @@ const generated = [
   "protocols/recording/fixtures/**",
 ];
 
-const ignored = [...generated, ...antiSlopIgnorePatterns];
-
 export default defineConfig({
   staged: {
     "*": "vp check --fix",
   },
   fmt: {
-    ignorePatterns: ignored,
+    ignorePatterns: generated,
     printWidth: 100,
   },
   lint: {
-    categories: {
-      correctness: "error",
-      perf: "error",
-    },
-    ignorePatterns: ignored,
-    jsPlugins: [
-      { name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
-      { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
-    ],
+    extends: [cloudflare],
+    env: cloudflare.env,
+    ignorePatterns: [...cloudflare.ignorePatterns, ...generated],
+    jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
     options: {
       denyWarnings: true,
-      reportUnusedDisableDirectives: "error",
-      typeAware: true,
       typeCheck: true,
     },
-    plugins: ["typescript", "unicorn", "import"],
     rules: {
-      ...antiSlopRules,
       "typescript/consistent-type-imports": [
         "error",
         { fixStyle: "separate-type-imports", prefer: "type-imports" },
       ],
       "import/no-cycle": "error",
       "import/no-duplicates": "error",
-      "import/no-self-import": "error",
       "vite-plus/prefer-vite-plus-imports": "error",
     },
     overrides: [
       {
-        files: ["**/*.test.ts", "**/test/**"],
+        files: [
+          "packages/*/{src,tests}/**/*.{ts,tsx}",
+          "examples/*/src/**/*.{ts,tsx}",
+          "apps/docs/.vitepress/**/*.{ts,vue}",
+        ],
         rules: {
-          "typescript/no-misused-spread": "off",
-          "typescript/unbound-method": "off",
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  regex: String.raw`^\.{1,2}/.*\.[jt]sx?$`,
+                  message: "Use an extensionless relative import for bundled modules.",
+                },
+              ],
+            },
+          ],
         },
       },
       {
-        files: ["packages/browser/src/**/*.ts"],
-        rules: { "no-restricted-imports": ["error", { patterns: ["node:*"] }] },
+        files: ["packages/js/src/**/*.ts"],
+        rules: { "import/no-nodejs-modules": "error" },
+      },
+      {
+        // DOM nodes, events, and decoded Arrow dates narrow through instanceof.
+        files: ["apps/docs/.vitepress/theme/**/*.ts", "examples/*/src/**/*.ts"],
+        rules: { "@nkzw/no-instanceof": "off" },
+      },
+      {
+        // Build scripts report progress, and example applications log load failures.
+        files: ["apps/docs/scripts/**/*.ts", "examples/*/src/main.ts"],
+        rules: { "no-console": "off" },
+      },
+      {
+        // Vue compiles these macros out of <script setup>.
+        files: ["**/*.vue"],
+        globals: { defineProps: "readonly", withDefaults: "readonly" },
       },
     ],
   },

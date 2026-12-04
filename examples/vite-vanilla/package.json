@@ -16,7 +16,6 @@
   },
   "dependencies": {
     "@marimo-team/marimo-export": "workspace:*",
-    "@marimo-team/portable-json": "workspace:*",
     "@uwdata/flechette": "catalog:",
     "vega-embed": "catalog:"
   },

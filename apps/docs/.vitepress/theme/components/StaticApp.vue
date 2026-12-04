@@ -2,7 +2,8 @@
 import { withBase } from "vitepress";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-import { documentationExamples, type DocumentationExampleName } from "../../../example.ts";
+import { documentationExamples } from "../../../example";
+import type { DocumentationExampleName } from "../../../example";
 
 type TabKey = "application" | "notebook";
 
@@ -26,14 +27,18 @@ let mutationObserver: MutationObserver | undefined;
 const selected = computed(
   () =>
     documentationExample.value.tabs.find((candidate) => candidate.key === selectedKey.value) ??
-    documentationExample.value.tabs[0]!,
+    documentationExample.value.tabs[0],
 );
 const href = computed(() => withBase(selected.value.href));
 
 const expandNotebookDocument = (document: Document): HTMLElement | undefined => {
-  if (selected.value.key !== "notebook") return undefined;
+  if (selected.value.key !== "notebook") {
+    return undefined;
+  }
   const app = document.querySelector<HTMLElement>("#App");
-  if (app === null) return undefined;
+  if (app === null) {
+    return undefined;
+  }
   // Marimo's static HTML fixes its root to the iframe viewport. Expand its
   // same-origin wrappers so the documentation page owns vertical scrolling.
   let element: HTMLElement | null = app;
@@ -44,7 +49,9 @@ const expandNotebookDocument = (document: Document): HTMLElement | undefined => 
     element.style.setProperty("max-width", "100%", "important");
     element.style.setProperty("overflow-x", "hidden", "important");
     element.style.setProperty("overflow-y", "visible", "important");
-    if (element === document.body) break;
+    if (element === document.body) {
+      break;
+    }
     element = element.parentElement;
   }
   document.documentElement.style.setProperty("height", "auto", "important");
@@ -57,7 +64,9 @@ const expandNotebookDocument = (document: Document): HTMLElement | undefined => 
 
 const measure = (): void => {
   const document = frame.value?.contentDocument;
-  if (!document?.body) return;
+  if (!document?.body) {
+    return;
+  }
   const notebook = expandNotebookDocument(document);
   if (notebook !== undefined) {
     frameHeight.value = Math.ceil(notebook.getBoundingClientRect().top + notebook.scrollHeight);
@@ -76,7 +85,9 @@ const resetFrame = (key: TabKey): void => {
 };
 
 const select = (key: TabKey): void => {
-  if (selectedKey.value === key) return;
+  if (selectedKey.value === key) {
+    return;
+  }
   resetFrame(key);
 };
 
@@ -89,19 +100,27 @@ const markLoaded = (): void => {
   resizeObserver?.disconnect();
   mutationObserver?.disconnect();
   const document = frame.value?.contentDocument;
-  if (!document?.body) return;
+  if (!document?.body) {
+    return;
+  }
   const observe = (): boolean => {
     const notebook = expandNotebookDocument(document);
-    if (selected.value.key === "notebook" && notebook === undefined) return false;
+    if (selected.value.key === "notebook" && notebook === undefined) {
+      return false;
+    }
     measure();
     resizeObserver = new ResizeObserver(measure);
     resizeObserver.observe(notebook ?? document.body);
     loaded.value = true;
     return true;
   };
-  if (observe()) return;
+  if (observe()) {
+    return;
+  }
   mutationObserver = new MutationObserver(() => {
-    if (!observe()) return;
+    if (!observe()) {
+      return;
+    }
     mutationObserver?.disconnect();
   });
   mutationObserver.observe(document.body, { childList: true, subtree: true });
@@ -110,7 +129,9 @@ const markLoaded = (): void => {
 onMounted(() => {
   // A server-rendered iframe can finish loading before hydration attaches @load.
   const document = frame.value?.contentDocument;
-  if (document?.readyState === "complete" && document.URL !== "about:blank") markLoaded();
+  if (document?.readyState === "complete" && document.URL !== "about:blank") {
+    markLoaded();
+  }
 });
 
 onBeforeUnmount(() => {

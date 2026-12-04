@@ -3,7 +3,6 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
 .PHONY: help bootstrap format lint knip typecheck test test-application build docs-examples docs-build docs-serve check package
-.PHONY: _anti-slop-check
 
 FORMAT_PATHS := \
 	.github \
@@ -51,11 +50,7 @@ bootstrap: ## Install the locked Python and TypeScript workspaces.
 	uv sync --all-packages --all-groups --locked
 	pnpm install --frozen-lockfile
 
-_anti-slop-check:
-	node --test tools/oxlint/anti-slop/test/*.test.ts tools/oxlint/anti-slop/test/compatibility/*.test.ts
-	tsc -p tools/oxlint/anti-slop/tsconfig.json --noEmit
-
-lint: _anti-slop-check ## Check Python and TypeScript source.
+lint: ## Check Python and TypeScript source.
 	$(VP) lint --deny-warnings $(LINT_PATHS)
 	uv run ruff check $(PYTHON_PATHS)
 	@$(MAKE) --no-print-directory knip
@@ -90,11 +85,10 @@ build: ## Build Python, npm, docs, and example packages.
 package: ## Build and verify Python and npm release artifacts.
 	rm -rf "$(DIST_DIR)"
 	mkdir -p "$(PYTHON_DIST_DIR)/from-sdist" "$(NPM_DIST_DIR)"
-	pnpm --filter @marimo-team/portable-json test:package
 	pnpm --filter @marimo-team/marimo-export test:package
 	@set -eu; \
-		version=$$(node -p 'JSON.parse(require("fs").readFileSync("packages/browser/package.json", "utf8")).version'); \
-		(cd packages/browser && pnpm --config.ignore-scripts=true pack \
+		version=$$(node -p 'JSON.parse(require("fs").readFileSync("packages/js/package.json", "utf8")).version'); \
+		(cd packages/js && pnpm --config.ignore-scripts=true pack \
 			--out "$(NPM_DIST_DIR)/marimo-team-marimo-export-$$version.tgz")
 	uv build --package marimo-export --out-dir "$(PYTHON_DIST_DIR)" --no-sources
 	uvx twine check "$(PYTHON_DIST_DIR)"/*.whl "$(PYTHON_DIST_DIR)"/*.tar.gz

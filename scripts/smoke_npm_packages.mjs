@@ -85,18 +85,22 @@ export async function createConsumer(root, browserSpec) {
       `import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { openRecording } from "@marimo-team/marimo-export";
-import { openRecording as openSubpath } from "@marimo-team/marimo-export/recording";
+import { isTextMediaType, negotiate, openRecording } from "@marimo-team/marimo-export";
+import { parsePortableJson } from "@marimo-team/marimo-export/portable-json";
 
 const require = createRequire(import.meta.url);
 assert.equal(require("@marimo-team/marimo-export/package.json").version, process.argv[2]);
-assert.equal(openSubpath, openRecording);
 const recording = await openRecording("https://example.test/report/", {
   fetch: async url => new Response(await readFile(new URL("." + new URL(url).pathname, import.meta.url))),
 });
 await recording.verify();
 const state = await recording.state("weekly");
-assert.equal(new TextDecoder().decode(await recording.media(state.reads.total.media)), "42");
+const total = await state.read("total", { accept: ["application/json"] });
+assert.equal(total.text(), "42");
+assert.equal(state.readMeta("total").accepted, "application/json");
+assert.equal(negotiate(["*/*"], ["application/json", "*/*"]), 1);
+assert.equal(isTextMediaType(total.mimetype), true);
+assert.equal(parsePortableJson(total.text()), 42);
 `,
     ),
   ]);

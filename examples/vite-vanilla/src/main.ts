@@ -1,12 +1,11 @@
-import {
-  openRecording,
-  type Recording,
-  type RecordedState,
-} from "@marimo-team/marimo-export/recording";
+import { openRecording } from "@marimo-team/marimo-export";
+import type { Recording, State } from "@marimo-team/marimo-export";
 import { tableFromIPC } from "@uwdata/flechette";
 import embed from "vega-embed";
-import { parseMarketSummary, type MarketSummary } from "./market-summary";
-import { showQuotes } from "./quote-detail.js";
+import type { VisualizationSpec } from "vega-embed";
+import { parseMarketSummary } from "./market-summary";
+import type { MarketSummary } from "./market-summary";
+import { showQuotes } from "./quote-detail";
 import "./quote-detail.css";
 import "./style.css";
 
@@ -24,6 +23,15 @@ interface PriceRow {
   readonly High: number;
   readonly Low: number;
   readonly Symbol: string;
+}
+
+interface DecodedPriceRow {
+  readonly "Close Change"?: unknown;
+  readonly Close?: unknown;
+  readonly Date?: unknown;
+  readonly High?: unknown;
+  readonly Low?: unknown;
+  readonly Symbol?: unknown;
 }
 
 const views = new Map<string, ViewCopy>([
@@ -106,26 +114,27 @@ let recording: Recording;
 let active: AbortController | undefined;
 let release: (() => void) | undefined;
 
-void start();
+await start();
 
 async function start(): Promise<void> {
   try {
     recording = await openRecording("./recording/");
-    const states = new Set(recording.manifest.states.flatMap((entry) => entry.names));
+    const states = new Set(recording.states.flatMap((entry) => entry.names));
     viewButtons.replaceChildren(
-      ...[...views.entries()]
-        .filter(([name]) => states.has(name))
-        .map(([name, copy]) => {
-          const button = document.createElement("button");
-          button.type = "button";
-          button.dataset.view = name;
-          button.textContent = copy.button;
-          button.addEventListener("click", () => requestView(name));
-          return button;
-        }),
+      ...[...views.entries()].flatMap(([name, copy]) => {
+        if (!states.has(name)) {
+          return [];
+        }
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.view = name;
+        button.textContent = copy.button;
+        button.addEventListener("click", () => requestView(name));
+        return [button];
+      }),
     );
-    const name = new URL(location.href).searchParams.get("view") ?? recording.manifest.default;
-    requestView(states.has(name) && views.has(name) ? name : recording.manifest.default);
+    const name = new URL(location.href).searchParams.get("view") ?? recording.defaultState;
+    requestView(states.has(name) && views.has(name) ? name : recording.defaultState);
   } catch (error) {
     showError(error);
   }
@@ -133,20 +142,22 @@ async function start(): Promise<void> {
 
 function requestView(name: string): void {
   const copy = views.get(name);
-  if (copy === undefined) return;
+  if (copy === undefined) {
+    return;
+  }
   active?.abort();
   const controller = new AbortController();
   active = controller;
   setBusy(name, true);
-  void renderView(name, copy, controller.signal).catch((error) => {
-    if (!controller.signal.aborted) showError(error);
+  void renderView(name, copy, controller.signal).catch((error: unknown) => {
+    if (!controller.signal.aborted) {
+      showError(error);
+    }
   });
 }
 
-function read(state: RecordedState, name: string, mimetype: string, signal: AbortSignal) {
-  const value = state.reads[name];
-  if (value?.media.mimetype !== mimetype) throw new Error(`Expected ${name} as ${mimetype}.`);
-  return recording.media(value.media, { signal });
+function read(state: State, name: string, mimetype: string, signal: AbortSignal) {
+  return state.read(name, { accept: [mimetype], signal });
 }
 
 async function renderView(alias: string, copy: ViewCopy, signal: AbortSignal): Promise<void> {
@@ -158,24 +169,28 @@ async function renderView(alias: string, copy: ViewCopy, signal: AbortSignal): P
     read(state, "performance_snapshot", "image/png", signal),
   ]);
   signal.throwIfAborted();
-  const rows = parseRows(table);
-  const summary = parseMarketSummary(metrics);
+  const rows = parseRows(table.bytes);
+  const summary = parseMarketSummary(metrics.json());
   assertMarketRows(rows, summary);
-  const spec = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(chart));
   const chartWidth = () => Math.max(180, Math.floor(chartHost.clientWidth) - 58);
-  spec.width = chartWidth();
-  spec.height = spec.width < 500 ? 215 : 340;
+  let previousWidth = chartWidth();
+  const spec: VisualizationSpec = {
+    ...parseChartSpec(chart.json()),
+    height: previousWidth < 500 ? 215 : 340,
+    width: previousWidth,
+  };
   const nextChart = stagingHost(chartHost);
   const nextExplorer = stagingHost(explorerHost);
   const nextSnapshot = stagingHost(snapshotHost);
   showQuotes(nextExplorer, rows);
   const image = new Image();
   image.alt = `Relative performance for ${copy.title}`;
-  const url = URL.createObjectURL(new Blob([new Uint8Array(snapshot)], { type: "image/png" }));
+  const url = URL.createObjectURL(
+    new Blob([new Uint8Array(snapshot.bytes)], { type: "image/png" }),
+  );
   image.src = url;
   nextSnapshot.append(image);
   let drawn: Awaited<ReturnType<typeof embed>> | undefined;
-  let previousWidth = spec.width;
   const observer = new ResizeObserver(() => {
     const width = chartWidth();
     if (drawn && width !== previousWidth) {
@@ -223,12 +238,14 @@ async function renderView(alias: string, copy: ViewCopy, signal: AbortSignal): P
 
 function stagingHost(host: HTMLElement): HTMLElement {
   const staged = host.cloneNode(false);
-  if (!(staged instanceof HTMLElement)) throw new Error("The staging host must be an element.");
+  if (!(staged instanceof HTMLElement)) {
+    throw new Error("The staging host must be an element.");
+  }
   staged.removeAttribute("id");
   return staged;
 }
 
-function assertMarketRows(rows: readonly PriceRow[], summary: MarketSummary): void {
+function assertMarketRows(rows: ReadonlyArray<PriceRow>, summary: MarketSummary): void {
   const series = groupBySymbol(rows);
   for (const item of summary.periodReturns) {
     if (series.get(item.symbol)?.at(-1) === undefined) {
@@ -237,11 +254,17 @@ function assertMarketRows(rows: readonly PriceRow[], summary: MarketSummary): vo
   }
 }
 
-function renderMarketView(rows: readonly PriceRow[], summary: MarketSummary, copy: ViewCopy): void {
+function renderMarketView(
+  rows: ReadonlyArray<PriceRow>,
+  summary: MarketSummary,
+  copy: ViewCopy,
+): void {
   const series = groupBySymbol(rows);
   const returns = summary.periodReturns.map(({ return: periodReturn, symbol }) => {
     const latest = series.get(symbol)?.at(-1);
-    if (latest === undefined) throw new Error(`${symbol} has no exported prices.`);
+    if (latest === undefined) {
+      throw new Error(`${symbol} has no exported prices.`);
+    }
     return { latest, return: periodReturn, symbol };
   });
 
@@ -287,15 +310,15 @@ function marketRow(row: PriceRow, periodReturn: number, currency: string): HTMLT
   return result;
 }
 
-function parseRows(bytes: Uint8Array): readonly PriceRow[] {
-  const values = tableFromIPC(bytes, { useDate: true }).toArray();
+function parseRows(bytes: Uint8Array): ReadonlyArray<PriceRow> {
+  const values: ReadonlyArray<DecodedPriceRow> = tableFromIPC(bytes, { useDate: true }).toArray();
   const rows = values.map((value) => {
     if (!(value.Date instanceof Date) || !Number.isFinite(value.Date.valueOf())) {
       throw new Error("The price table needs a trading date.");
     }
     return {
       "Close Change":
-        value["Close Change"] == null
+        value["Close Change"] === null || value["Close Change"] === undefined
           ? Number.NaN
           : requiredNumber(value["Close Change"], "Close Change"),
       Close: requiredNumber(value.Close, "Close"),
@@ -305,12 +328,16 @@ function parseRows(bytes: Uint8Array): readonly PriceRow[] {
       Symbol: String(value.Symbol),
     };
   });
-  if (rows.length === 0) throw new Error("The selected market view has no prices.");
+  if (rows.length === 0) {
+    throw new Error("The selected market view has no prices.");
+  }
   return rows;
 }
 
-function groupBySymbol(rows: readonly PriceRow[]): ReadonlyMap<string, readonly PriceRow[]> {
-  const grouped = new Map<string, PriceRow[]>();
+function groupBySymbol(
+  rows: ReadonlyArray<PriceRow>,
+): ReadonlyMap<string, ReadonlyArray<PriceRow>> {
+  const grouped = new Map<string, Array<PriceRow>>();
   for (const row of rows) {
     const values = grouped.get(row.Symbol) ?? [];
     values.push(row);
@@ -319,13 +346,17 @@ function groupBySymbol(rows: readonly PriceRow[]): ReadonlyMap<string, readonly 
   for (const values of grouped.values()) {
     values.sort((left, right) => left.Date.getTime() - right.Date.getTime());
   }
-  if (grouped.size === 0) throw new Error("The selected market view has no companies.");
+  if (grouped.size === 0) {
+    throw new Error("The selected market view has no companies.");
+  }
   return grouped;
 }
 
 function setBusy(name: string, busy: boolean): void {
   const title = views.get(name)?.title;
-  if (title === undefined) throw new Error(`Unknown market view ${JSON.stringify(name)}.`);
+  if (title === undefined) {
+    throw new Error(`Unknown market view ${JSON.stringify(name)}.`);
+  }
   dashboard.setAttribute("aria-busy", String(busy));
   dashboard.dataset.loading = String(busy);
   for (const button of viewButtons.querySelectorAll<HTMLButtonElement>("button")) {
@@ -357,7 +388,9 @@ function percentClass(value: number): string {
 }
 
 function formatPercent(value: number): string {
-  if (!Number.isFinite(value)) return "n/a";
+  if (!Number.isFinite(value)) {
+    return "n/a";
+  }
   return `${value >= 0 ? "+" : ""}${(value * 100).toFixed(1)}%`;
 }
 
@@ -377,14 +410,25 @@ function formatDate(value: number, length: "short" | "long"): string {
   }).format(value);
 }
 
-function requiredNumber(value: number, name: string): number {
-  if (!Number.isFinite(value)) throw new Error(`${name} must be numeric.`);
-  return Number(value);
+function requiredNumber(value: unknown, name: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(`${name} must be numeric.`);
+  }
+  return value;
+}
+
+function parseChartSpec(spec: unknown): VisualizationSpec {
+  if (typeof spec !== "object" || spec === null || Array.isArray(spec)) {
+    throw new Error("The performance chart must be a Vega-Lite object.");
+  }
+  return spec;
 }
 
 function required<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector);
-  if (element === null) throw new Error(`${selector} is missing.`);
+  if (element === null) {
+    throw new Error(`${selector} is missing.`);
+  }
   return element;
 }
 

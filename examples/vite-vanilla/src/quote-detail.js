@@ -1,5 +1,23 @@
 const svgNS = "http://www.w3.org/2000/svg";
 
+function formatPrice(value) {
+  return new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 2,
+  }).format(Number(value));
+}
+
+function stat(label, value) {
+  const item = document.createElement("div");
+  const name = document.createElement("span");
+  const result = document.createElement("strong");
+  name.textContent = label;
+  result.textContent = value;
+  item.append(name, result);
+  return item;
+}
+
 function quoteView(el, onSelect) {
   const root = document.createElement("section");
   root.className = "quote-detail";
@@ -19,25 +37,11 @@ function quoteView(el, onSelect) {
   root.append(header, stats, svg);
   el.append(root);
 
-  const formatPrice = (value) =>
-    new Intl.NumberFormat(undefined, {
-      style: "currency",
-      currency: "USD",
-      maximumFractionDigits: 2,
-    }).format(Number(value));
-  const stat = (label, value) => {
-    const item = document.createElement("div");
-    const name = document.createElement("span");
-    const result = document.createElement("strong");
-    name.textContent = label;
-    result.textContent = value;
-    item.append(name, result);
-    return item;
-  };
-
   function draw(rows, symbol) {
     const symbols = [...new Set(rows.map((row) => row.Symbol))];
-    if (!symbols.includes(symbol)) symbol = symbols[0] || "";
+    if (!symbols.includes(symbol)) {
+      symbol = symbols[0] || "";
+    }
     select.replaceChildren(
       ...symbols.map((name) => {
         const option = document.createElement("option");
@@ -52,7 +56,9 @@ function quoteView(el, onSelect) {
       .filter((row) => row.Symbol === symbol)
       .sort((left, right) => new Date(left.Date) - new Date(right.Date));
     const latest = series.at(-1);
-    if (!latest) return;
+    if (!latest) {
+      return;
+    }
     const first = series[0];
     const periodMove = Number(latest.Close) / Number(first.Close) - 1;
     stats.replaceChildren(

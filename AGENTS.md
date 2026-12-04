@@ -39,10 +39,11 @@ Run focused checks while developing and finish with `make check`.
 - `recorder/` resolves named states and matrices against a baseline, applies
   inputs, captures settled results, restores inputs, and stages publication.
   Ordinary input edits require a notebook copy owned by the client.
-- `recording/` owns the Python records and reader. `packages/browser` owns
-  the browser reader. `packages/portable-json` implements the JavaScript
-  value contract shared with Python. The [recording specification](protocols/recording/README.md)
-  owns the wire shape and its shared fixtures.
+- `recording/` owns the Python records and reader. `packages/js`
+  (`@marimo-team/marimo-export`) owns the JavaScript/browser reader and the
+  `./portable-json` value contract shared with Python. The
+  [recording specification](protocols/recording/README.md) owns the wire shape
+  and its shared fixtures.
 - Applications own their displays, host grants, view configuration, and
   render services. Application data belongs in a dotted extension namespace
   on a manifest or state. Referenced extension media join the verified
