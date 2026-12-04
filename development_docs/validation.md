@@ -88,6 +88,88 @@ When you change a modelled host behavior, confirm it against marimo's source
 or a live host first. Before changing the state driver, run the machine with
 `max_examples=3000` and `stateful_step_count=10`.
 
+## Export operation model
+
+`tests/model-check/ExportOperation.tla` is a platform-agnostic
+[TLA+](https://lamport.azurewebsites.net/tla/tla.html) model of
+`ExportOperation.run(record(...))` on a borrowed host that checks its reads
+against the bound value reader, moves one control away from its baseline,
+and restores it. [TLA-ts](https://tla-ts.com), a
+TypeScript port of the TLC model checker, visits every reachable state and
+reports the shortest trace to a state that breaks an invariant.
+
+```sh
+pnpm --filter @marimo-team/model-check model
+pnpm --filter @marimo-team/model-check test
+```
+
+`model` runs the upstream `tla` command with `ExportOperation.tla` and its
+adjacent `ExportOperation.cfg`. It prints a trace and exits nonzero when an
+invariant fails. The workspace test checks every configuration, verifies
+that the search queue is empty, and checks witnesses and counterexamples.
+
+Each control write is modeled as two atomic steps: **Read** (observe the
+current binding value and revision) followed by **Send** (submit the commit
+carrying that revision). Two constants select the host's `InputDriver`
+concurrency contract, and `Preflight` selects whether the export checks its
+reads before moving inputs. Every configuration starts from both a plan the
+bound reader serves and one it does not (`reads = "unsupported"`):
+
+| Configuration                                | Modeled driver contract                                                                                 | States / Depth          | Result                                                                                                                                                |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CasMode = "atomic"`, `AllowToctou = TRUE`   | Server-side revision compare-and-set (`atomic_cas = True`); author edits may land between Read and Send | 233 distinct / depth 13 | All invariants hold everywhere, including `AuthorEditSurvives`                                                                                        |
+| `CasMode = "guarded"`, `AllowToctou = FALSE` | Client-guarded write (`atomic_cas = False`) with no interleaving between Read and Send                  | 197 distinct / depth 13 | All invariants hold under the single-step guarded contract                                                                                            |
+| `CasMode = "guarded"`, `AllowToctou = TRUE`  | Client-guarded write when an author edit lands between Read and Send                                    | Counterexample traces   | Violates `AuthorEditSurvives` during both move (`inputs = "moved"`) and restore (`inputs = "baseline"`), proving atomic CAS closes that TOCTOU window |
+| `Preflight = FALSE`                          | The export reaches an unsupported read at capture                                                       | Counterexample trace    | Violates `NoInputWriteForUnsupportedReads` after `CheckReads`, `MoveRead`, `MoveSend`, proving the preflight keeps inputs unchanged                   |
+
+| Action                            | Source in `packages/python/src/marimo_export/`                               |
+| --------------------------------- | ---------------------------------------------------------------------------- |
+| `Cancel("cooperative")`           | `ExportOperation.cancel()` or a caller's AnyIO scope                         |
+| `Cancel("native")`                | `Task.cancel()`, which `settled()` turns into an AnyIO scope cancel          |
+| `AuthorEdit`                      | Another client writes the moved control (advancing its host revision)        |
+| `CheckReads`                      | `ValueReader.check()` in `recorder/_record.py`, before `drive_states()`      |
+| `MoveRead`, `MoveSend`, `Confirm` | `StateDriver.move()` through `InputDriver.set_values()`, shielded after send |
+| `Capture`                         | `capture_state()` in `recorder/_capture.py`                                  |
+| `RestoreRead`, `RestoreSend`      | The shielded `drive_states()` exit (`StateDriver.restore()` and `_report()`) |
+| `Verify`, `Publish`               | `open_recording(...).verify` and `delivery.commit()`                         |
+| `Finish`                          | The `finally` block of `ExportOperation.run()` after `settled()`             |
+
+| Invariant                         | Contract                                                            |
+| --------------------------------- | ------------------------------------------------------------------- |
+| `AuthorEditSurvives`              | Writes and restoration never overwrite another client's value       |
+| `CancelRestoresInputs`            | A cancellation of either kind returns the borrowed control          |
+| `MovedInputsReported`             | A control left moved has `restoration` `conflict` or `failed`       |
+| `TerminalAfterCleanup`            | The terminal snapshot follows restoration and the export task's end |
+| `PublicationReportsDestination`   | `publication` reports the destination for every outcome             |
+| `SucceededIsPublished`            | `succeeded` means the new recording is in place                     |
+| `CancelledWasRequested`           | `cancelled` follows a cancellation request                          |
+| `NoInputWriteForUnsupportedReads` | A plan the bound value reader cannot serve never changes an input   |
+
+The model has one control, one state move, one cancellation request, one
+author edit, and host failures at confirmation, capture, and restoration.
+The tests verify:
+
+- **Shared terminal witnesses** in both `atomic` and `guarded` modes,
+  including native cancellation restoring borrowed inputs, author edit
+  conflicts preserving the edit, cancelled capture preserving the prior
+  destination, and native cancellation after commit reporting
+  `publication = "committed"`.
+- **Atomic CAS conflict rejection witnesses** for both phases: an author
+  edit landing between `MoveRead` and `MoveSend` (`casConflict = "move"`,
+  `restoration = "not_needed"`, `inputs = "author"`) and between
+  `RestoreRead` and `RestoreSend` (`casConflict = "restore"`,
+  `restoration = "conflict"`, `inputs = "author"`).
+- **Non-CAS TOCTOU counterexamples** under `CasMode = "guarded"` with
+  `AllowToctou = TRUE`, demonstrating `AuthorEditSurvives` violations when
+  an author edit interleaves between `MoveRead` and `MoveSend` or between
+  `RestoreRead` and `RestoreSend`.
+- **The read preflight**: a witness that an unsupported plan fails at
+  `CheckReads` with `inputs = "baseline"` and no `MoveSend`, and the
+  counterexample under `Preflight = FALSE`.
+
+When changing a transition, try the old behavior in the model and inspect
+the counterexample beside the Python regression test.
+
 ## Live hosts and recording
 
 ```sh

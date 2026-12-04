@@ -2,6 +2,7 @@ packages:
   - apps/*
   - packages/*
   - examples/*
+  - tests/model-check
 
 publicHoistPattern:
   - vue
@@ -31,6 +32,7 @@ catalog:
 minimumReleaseAge: 20160
 minimumReleaseAgeStrict: true
 minimumReleaseAgeExclude:
+  - tla@0.0.10
   # The Cloudflare Oxlint preset and the nkzw rules it extends.
   - "@cloudflare/oxlint-config@0.2.0"
   - "@nkzw/eslint-plugin@3.0.0"

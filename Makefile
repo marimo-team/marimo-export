@@ -14,6 +14,7 @@ FORMAT_PATHS := \
 	protocols \
 	scripts \
 	skills \
+	tests/model-check \
 	AGENTS.md \
 	CLAUDE.md \
 	CONTRIBUTING.md \
@@ -26,7 +27,7 @@ FORMAT_PATHS := \
 	pyproject.toml \
 	tsconfig.base.json \
 	vite.config.ts
-LINT_PATHS := apps examples packages vite.config.ts
+LINT_PATHS := apps examples packages tests/model-check vite.config.ts
 PYTHON_PATHS := packages/python scripts skills
 PYTEST_WORKERS ?= 4
 APPLICATION_UV_FLAGS ?=

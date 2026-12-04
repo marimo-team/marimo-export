@@ -75,6 +75,9 @@ jobs:
       - name: Type-check
         run: make typecheck
 
+      - name: Check the export lifecycle model
+        run: pnpm --filter ./tests/model-check --fail-if-no-match test
+
   test-python:
     name: Python ${{ matrix.python-version }} / ${{ matrix.os }}
     needs: changes
