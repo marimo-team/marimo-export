@@ -1,10 +1,15 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import os
-from typing import Any
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, TypeVar
 
 from marimo_export._diagnostics import carry_cleanup_failures, safe_diagnostic
+from marimo_export._read import read
 from marimo_export.host import (
     HostClient,
     HostError,
@@ -17,6 +22,8 @@ from marimo_export.host import (
 )
 from marimo_export.host.marimo import MarimoLauncher
 from marimo_export.recording import (
+    MediaValue,
+    ReadInfo,
     Recording,
     RecordingLimits,
     open_recording,
@@ -24,8 +31,12 @@ from marimo_export.recording import (
 from marimo_export.standalone import (
     RecordingPlan,
     _notebook_file,
+    _transform_reference,
     record_notebook,
 )
+from marimo_export.values import ReadSpec, Rules, Transform, is_text
+
+_Source = TypeVar("_Source", Rules, Transform)
 
 
 def _summary(recording: Recording) -> dict[str, object]:
@@ -72,6 +83,76 @@ async def _inspect(arguments: argparse.Namespace) -> dict[str, Any]:
                 for c in controls
             ],
         }
+
+
+def _answer(info: ReadInfo, media: MediaValue, output: str | None) -> dict[str, Any]:
+    if output is not None:
+        Path(output).write_bytes(media.bytes)
+    text = media.bytes.decode("utf-8", "replace") if is_text(media.mimetype) else None
+    return {
+        "variable": info.variable,
+        "variable_id": info.variable_id,
+        "pointer": info.pointer,
+        "transform": None
+        if info.transform is None
+        else {"language": info.transform.language, "sha256": info.transform.sha256},
+        "accept": list(info.accept),
+        "accepted": info.accepted,
+        "revision": {"execution_id": info.revision.execution_id, "update": info.revision.update},
+        "media": {
+            "mimetype": media.mimetype,
+            "size": media.size,
+            "sha256": hashlib.sha256(media.bytes).hexdigest(),
+            "width": media.width,
+            "height": media.height,
+        },
+        "output": output,
+        "text": text if output is None else None,
+        "base64": base64.b64encode(media.bytes).decode("ascii")
+        if output is None and text is None
+        else None,
+    }
+
+
+def _source_file(load: Callable[[], _Source]) -> _Source:
+    try:
+        return load()
+    except OSError as error:
+        raise ValueError(f"Cannot read {error.filename}: {error.strerror}.") from None
+
+
+async def _read(arguments: argparse.Namespace) -> dict[str, Any]:
+    if (arguments.host is None) != (arguments.notebook_id is None):
+        raise ValueError("--host and --notebook-id select a running notebook together.")
+    if (arguments.notebook is None) == (arguments.host is None):
+        raise ValueError("Read from a NOTEBOOK file or from --host and --notebook-id.")
+    transform = arguments.transform
+    spec = ReadSpec(
+        arguments.variable,
+        arguments.pointer,
+        None
+        if transform is None
+        else _source_file(lambda: _transform_reference(transform, Path.cwd())),
+        tuple(arguments.accept or ("application/json",)),
+    )
+    rules = tuple(_source_file(lambda path=path: Rules.from_file(path)) for path in arguments.rules)
+    if arguments.host is None:
+        notebook = _notebook_file(arguments.notebook)
+        async with open_host(notebook, **_launch(arguments)) as (host, (book,)):
+            await host.start(book)
+            await host.run_cells(book)
+            info, media = await read(host, book, spec, rules=rules)
+        return _answer(info, media, arguments.output)
+    host_record = _discovered(arguments.host)
+    site_token = os.environ.get("MARIMO_EXPORT_ACCESS_TOKEN")
+    async with HostClient.from_record(
+        host_record, access_token=site_token, timeout=arguments.timeout
+    ) as host:
+        try:
+            info, media = await read(host, arguments.notebook_id, spec, rules=rules)
+        except HostError as error:
+            raise _redacted(error, (host_record.token, site_token or "")) from error
+    return _answer(info, media, arguments.output)
 
 
 def _redacted(error: HostError, secrets: tuple[str, ...]) -> HostError:
@@ -127,6 +208,8 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         return await _hosts(args.timeout)
     if args.command == "inspect":
         return await _inspect(args)
+    if args.command == "read":
+        return await _read(args)
 
     plan = RecordingPlan.from_file(args.plan) if args.plan is not None else RecordingPlan()
     if args.command == "record":

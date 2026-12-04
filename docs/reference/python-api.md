@@ -113,12 +113,70 @@ with status 406, whose `problem` names the failing `path`, `value_type`,
 transform or caller rule that raises raises `HostError("read-failed")` with
 status 500, and one that gives different bytes on a second run raises
 `HostError("nondeterministic")` with status 409.
+`marimo-export read` wraps this function on the
+[command line](cli#read).
 
 `info.accepted` names the `accept` entry that answered: a concrete type for
 data, or `*/*` for the display form. `info.transform` holds the transform's
 `SourceInfo(language, sha256)`, or `None`. `is_text(media_type)` returns
 whether media of a type is UTF-8 text, so a consumer can choose between
 `media.text()` and `media.bytes`.
+
+## `ExportOperation`
+
+Use an `ExportOperation` from `marimo_export.operation` to follow a recording
+while it runs. This example uses the quickstart notebook and plan with a
+fresh destination.
+
+```python
+import asyncio
+
+from marimo_export import RecordingPlan, record_notebook
+from marimo_export.operation import ExportOperation
+
+
+async def main():
+    operation = ExportOperation()
+    plan = RecordingPlan.from_file("report.plan.yaml")
+    async with operation.subscribe() as updates:
+        task = asyncio.create_task(
+            operation.run(lambda: record_notebook("report.py", "dist/observed", plan=plan))
+        )
+        async for snapshot in updates:
+            if snapshot.total is not None:
+                print(snapshot.phase, snapshot.completed, "/", snapshot.total)
+        recording = await task
+    print(operation.snapshot.outcome, recording.default_state)
+
+
+asyncio.run(main())
+```
+
+The final line is `succeeded weekly`. Each `ExportSnapshot` describes the
+whole operation. The recorder counts a state once it has revalidated and
+staged it. Check `publication` to learn whether the destination was
+installed and `restoration` to learn what happened to the notebook inputs.
+A caller can receive a cancellation or exception after commit. If
+`publication` is `committed` or `committed_with_warnings`, the destination
+already contains the new recording.
+`state`, `host`, and `read_failures` name the state, host records, and
+named reads behind the latest change.
+Use `snapshot.wire()` for the versioned fields in the [CLI event stream](cli#progress-events).
+The [operation v1 schema](https://github.com/marimo-team/marimo-export/blob/main/protocols/operation/operation.v1.json)
+validates that object.
+
+`run(work)` awaits the supplied callable once and returns its result or
+raises its exception. Wrap one call to `record_notebook()`, `plan.record()`,
+or `record()` per operation. To request cancellation, call
+`operation.cancel()` on the event loop thread and await the running task.
+An operation stopped by this request raises `marimo_export.errors.ExportCancelled`
+after applicable restoration and cleanup.
+
+Leaving `subscribe()` releases that subscription. Subscribe again on the
+same operation to read its current snapshot. Each subscriber buffers up to
+`limit` snapshots (default 64). A gap in `sequence` means the reader fell
+behind and can resume with the latest snapshot. A subscription opened after
+completion yields the terminal snapshot and ends.
 
 ## `open_recording()`
 

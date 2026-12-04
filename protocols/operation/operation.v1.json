@@ -1,0 +1,254 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://marimo.io/schemas/marimo-export/operation.v1.json",
+  "title": "marimo-export operation snapshot v1",
+  "description": "One complete export state after a transition, as ExportSnapshot.wire() returns it. Validate a line of `marimo-export record --events` or `capture --events` with #/$defs/event. Version 1 grows by adding fields, and readers ignore fields they do not recognize. A new value for an existing enumerated field gets a new version.",
+  "$ref": "#/$defs/snapshot",
+  "$defs": {
+    "snapshot": {
+      "type": "object",
+      "required": [
+        "version",
+        "export_id",
+        "sequence",
+        "kind",
+        "phase",
+        "outcome",
+        "publication",
+        "restoration",
+        "completed",
+        "total",
+        "code",
+        "state",
+        "host",
+        "read_failures",
+        "read_failure_count",
+        "cancel_requested"
+      ],
+      "properties": {
+        "version": { "const": 1 },
+        "export_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Opaque identifier shared by every snapshot of one export."
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "0 for the created snapshot, then one more per transition. A reader that falls behind receives the newest snapshot, so a gap means skipped transitions and the snapshot still holds the full state."
+        },
+        "kind": {
+          "enum": [
+            "created",
+            "started",
+            "phase",
+            "state",
+            "host",
+            "read",
+            "progress",
+            "restoration",
+            "publication",
+            "cancel",
+            "finished"
+          ],
+          "description": "The transition that produced this snapshot."
+        },
+        "phase": {
+          "enum": [
+            "idle",
+            "start",
+            "launch",
+            "run",
+            "baseline",
+            "capture",
+            "restore",
+            "verify",
+            "publish",
+            "cleanup"
+          ],
+          "description": "Phases advance in this order and an export skips the ones it does not need."
+        },
+        "outcome": { "enum": ["pending", "running", "succeeded", "failed", "cancelled"] },
+        "publication": {
+          "enum": ["pending", "committed", "committed_with_warnings", "unchanged"],
+          "description": "Whether the destination was installed. `unchanged` means the destination keeps its prior contents."
+        },
+        "restoration": {
+          "enum": ["pending", "not_needed", "restored", "skipped", "conflict", "failed"],
+          "description": "What happened to the notebook inputs the export changed."
+        },
+        "completed": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "States revalidated and staged so far, at most `total`."
+        },
+        "total": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "States in the plan, or null before the recorder resolves them."
+        },
+        "code": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Failure code of a failed or cancelled export, otherwise null."
+        },
+        "state": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Alias of the state the recorder is applying and capturing. It returns to null once that state is staged."
+        },
+        "host": { "$ref": "#/$defs/host" },
+        "read_failures": {
+          "type": "array",
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/read_failure" },
+          "description": "The earliest named read failures in order."
+        },
+        "read_failure_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Every named read failure, including those past the 32 in `read_failures`."
+        },
+        "cancel_requested": {
+          "type": "boolean",
+          "description": "The export acknowledged a cancellation request from ExportOperation.cancel() or the first SIGINT or SIGTERM the CLI received. A cancelled outcome can arrive without a request when the caller's task was cancelled."
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "sequence": { "const": 0 } } },
+          "then": { "properties": { "kind": { "const": "created" } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "created" } } },
+          "then": {
+            "properties": { "sequence": { "const": 0 }, "outcome": { "const": "pending" } }
+          }
+        },
+        {
+          "if": { "properties": { "outcome": { "const": "pending" } } },
+          "then": {
+            "properties": {
+              "kind": { "enum": ["created", "cancel"] },
+              "phase": { "const": "idle" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "started" } } },
+          "then": {
+            "properties": { "outcome": { "const": "running" }, "phase": { "const": "start" } }
+          }
+        },
+        {
+          "if": { "properties": { "outcome": { "enum": ["succeeded", "failed", "cancelled"] } } },
+          "then": {
+            "properties": {
+              "kind": { "const": "finished" },
+              "publication": { "not": { "const": "pending" } },
+              "restoration": { "not": { "const": "pending" } }
+            }
+          },
+          "else": { "properties": { "kind": { "not": { "const": "finished" } } } }
+        },
+        {
+          "if": { "properties": { "outcome": { "enum": ["failed", "cancelled"] } } },
+          "then": { "properties": { "code": { "type": "string" } } },
+          "else": { "properties": { "code": { "type": "null" } } }
+        },
+        {
+          "if": { "properties": { "total": { "type": "null" } } },
+          "then": { "properties": { "completed": { "const": 0 } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "state" } } },
+          "then": {
+            "properties": { "phase": { "const": "capture" }, "state": { "type": "string" } }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "read" } } },
+          "then": {
+            "properties": { "read_failure_count": { "minimum": 1 } }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "restoration" } } },
+          "then": { "properties": { "restoration": { "not": { "const": "pending" } } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "publication" } } },
+          "then": {
+            "properties": { "publication": { "enum": ["committed", "committed_with_warnings"] } }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "cancel" } } },
+          "then": { "properties": { "cancel_requested": { "const": true } } }
+        }
+      ]
+    },
+    "host": {
+      "type": "object",
+      "required": ["notebook_id", "runtime_id", "run_id"],
+      "description": "Host records the export addressed, as the host named them. A different notebook clears the runtime and run. Restoration runs leave `run_id` at the last state's run.",
+      "properties": {
+        "notebook_id": { "type": ["string", "null"] },
+        "runtime_id": { "type": ["string", "null"] },
+        "run_id": { "type": ["string", "null"] }
+      }
+    },
+    "read_failure": {
+      "type": "object",
+      "required": ["state", "read", "code", "consequence"],
+      "description": "A named read that failed in one state. `code` is the redacted failure code and never host text.",
+      "properties": {
+        "state": { "type": ["string", "null"], "minLength": 1 },
+        "read": { "type": "string", "minLength": 1 },
+        "code": { "type": "string", "minLength": 1 },
+        "consequence": {
+          "enum": ["recorded", "omitted", "fatal"],
+          "description": "`recorded` keeps the host's problem in the state, `omitted` leaves a read of an unbound variable out, and `fatal` stopped the export."
+        }
+      }
+    },
+    "event": {
+      "description": "One line of `--events` output. Every line is a snapshot. The terminal line is written after restoration and cleanup, and adds `result` on success or `error` otherwise.",
+      "$ref": "#/$defs/snapshot",
+      "allOf": [
+        {
+          "if": { "properties": { "outcome": { "const": "succeeded" } } },
+          "then": { "required": ["result"], "not": { "required": ["error"] } }
+        },
+        {
+          "if": { "properties": { "outcome": { "enum": ["failed", "cancelled"] } } },
+          "then": { "required": ["error"], "not": { "required": ["result"] } }
+        },
+        {
+          "if": { "properties": { "outcome": { "enum": ["pending", "running"] } } },
+          "then": {
+            "not": { "anyOf": [{ "required": ["result"] }, { "required": ["error"] }] }
+          }
+        }
+      ],
+      "properties": {
+        "result": {
+          "type": "object",
+          "required": ["path", "states", "default"],
+          "description": "The result object that `--json` returns.",
+          "properties": {
+            "path": { "type": "string", "minLength": 1 },
+            "states": { "type": "integer", "minimum": 1 },
+            "default": { "type": "string", "minLength": 1 }
+          }
+        },
+        "error": {
+          "type": "object",
+          "required": ["code"],
+          "description": "The CLI failure code. Diagnostic messages can contain notebook or host text and stay out of the stream.",
+          "properties": { "code": { "type": "string", "minLength": 1 } }
+        }
+      }
+    }
+  }
+}
