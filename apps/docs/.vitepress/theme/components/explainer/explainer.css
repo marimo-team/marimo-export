@@ -146,7 +146,6 @@
 .hw-chip {
   display: inline;
   font: inherit;
-  color: inherit;
   cursor: pointer;
   touch-action: manipulation;
 }

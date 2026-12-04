@@ -220,6 +220,19 @@ onBeforeUnmount(() => {
   background: var(--vp-c-bg);
 }
 
+/* The example applications and marimo's static notebook paint a light page.
+   The frame keeps the light palette in dark mode so both read as one surface. */
+.dark .static-app {
+  --vp-c-bg: #ffffff;
+  --vp-c-divider: #e0e1e6;
+  --vp-c-text-1: #1c2024;
+  --vp-c-text-2: #60646c;
+  --vp-c-text-3: #6b6f77;
+  --vp-c-default-soft: #f0f0f3;
+  --vp-c-brand-1: #1c7361;
+  color-scheme: light;
+}
+
 .static-app__header {
   display: grid;
   grid-template-areas: "title tabs open";
@@ -314,7 +327,6 @@ onBeforeUnmount(() => {
   outline-offset: 2px;
 }
 
-/* The example applications paint a light page of their own. */
 .static-app__viewport {
   position: relative;
   border-top: 1px solid var(--vp-c-divider);

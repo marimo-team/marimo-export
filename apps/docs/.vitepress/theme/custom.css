@@ -208,7 +208,7 @@
 }
 
 .VPHome .VPHero .container {
-  max-width: 1110px;
+  max-width: 1152px;
 }
 
 .VPHome .VPHero .main,
@@ -243,13 +243,6 @@
 
 .VPHome .VPHero .image-bg {
   display: none;
-}
-
-/* The navigation bar already shows the lockup where the hero stacks. */
-@media (max-width: 959px) {
-  .VPHome .VPHero .image {
-    display: none;
-  }
 }
 
 .VPHome .VPHero .image-src {

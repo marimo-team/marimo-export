@@ -75,6 +75,9 @@ export default defineConfig({
   ],
   lang: "en-US",
   lastUpdated: true,
+  // A custom tag that opens a line is parsed as a block, which ends the
+  // paragraph and leaves its content as raw text. EntityRef sits in prose.
+  markdown: { component: { inlineTags: ["EntityRef"] } },
   sitemap: { hostname: siteUrl.href },
   srcDir: "../../docs",
   title: "marimo-export",
