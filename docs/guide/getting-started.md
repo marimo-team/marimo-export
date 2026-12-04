@@ -1,20 +1,19 @@
 ---
 title: "Get started"
-description: "Record two states of a local report and read the monthly summary in Python."
+description: "Record two states of a marimo notebook, verify the static files, and read the monthly summary in Python."
 ---
 
 # Get started
 
-Record a seven-day and a thirty-day report from a local [marimo](https://marimo.io/)
-notebook, verify the resulting files, and read the monthly summary in Python
-after the host exits.
+Record a seven-day and a thirty-day report from a local
+[marimo](https://marimo.io/) notebook, verify the files, and read the monthly
+summary in Python with no server running.
 
-## Install the recorder and notebook host
+## Install marimo-export and marimo
 
-Use [uv](https://docs.astral.sh/uv/), a Python package and environment manager,
-to create a project containing both `marimo-export` and `marimo`. `marimo-export`
-supports Python 3.10 to 3.14, and the tested `marimo` 0.26.0 host requires
-Python 3.11 to 3.14.
+Create a project with [uv](https://docs.astral.sh/uv/), a Python package and
+environment manager. `marimo-export` runs on Python 3.10 to 3.14, and the tested
+`marimo` 0.26.0 host requires Python 3.11 to 3.14.
 
 ```bash
 mkdir notebook-recording
@@ -23,15 +22,14 @@ uv init --bare --no-workspace --python 3.13
 uv add marimo-export marimo
 ```
 
-The recorder starts the `marimo` executable on the environment's `PATH`. See
-[Compatibility](../reference/compatibility#python-and-marimo) for tested
-versions. Notebook code runs with that process's file and network access, so
-review the notebook before recording it.
+The recorder launches `marimo` from `PATH`. Notebook code executes with that
+process's file and network permissions, so review notebooks before recording.
+See [Compatibility](../reference/compatibility#python-and-marimo).
 
-## Create the notebook
+## Save a sample notebook
 
-Save this notebook as `report.py`. The `days` slider chooses a reporting window,
-`summary` holds structured data, and `report` renders Markdown.
+Save this notebook as `report.py`. Changing `days` recomputes `summary` and
+`report`.
 
 <!-- quickstart-source: report.py -->
 
@@ -73,9 +71,9 @@ if __name__ == "__main__":
     app.run()
 ```
 
-## Choose what to record
+## Write a recording plan
 
-Save the following recording plan as `report.plan.yaml`.
+Save this plan as `report.plan.yaml`:
 
 <!-- quickstart-source: report.plan.yaml -->
 
@@ -92,13 +90,13 @@ reads:
   report: { variable: report }
 ```
 
-The empty `weekly` state row inherits the baseline slider value, `7`. The
-`monthly` state row sets `days` to `30`. Each state stores `summary` as
-`application/json` and `report` in marimo's display form. Setting `outputs: []`
-keeps the notebook snapshot structure and named reads while omitting cell
-outputs and console items.
+`weekly` inherits the slider's starting value (`7`), and `monthly` sets `days`
+to `30`. Each state stores `summary` as JSON data and `report` in display form,
+while `outputs: []` omits raw cell outputs.
 
-## Record the notebook
+## Record and verify
+
+Create `dist/`, then record and verify:
 
 ```bash
 mkdir -p dist
@@ -106,17 +104,13 @@ uv run marimo-export record report.py --plan report.plan.yaml --output dist/repo
 uv run marimo-export verify dist/report
 ```
 
-The CLI runs a private copy of the notebook folder on an owned host, captures
-both states, and verifies the complete recording before publishing it. Pass
-`--replace` on later runs to replace an existing destination.
-
 ```text
 Recorded 2 states at .../dist/report (default weekly).
 Verified 2 states at .../dist/report (default weekly).
 ```
 
-The published directory holds the manifest, content-addressed state documents,
-and media files:
+`record` runs marimo on a private folder copy so `report.py` stays untouched,
+verifies every file, and shuts marimo down. Add `--replace` on later runs.
 
 ```text
 dist/report/
@@ -125,9 +119,9 @@ dist/report/
   media/<sha256>
 ```
 
-## Read the monthly state
+## Read a state in Python
 
-Save this script as `read_report.py`.
+Save `read_report.py` and run `uv run python read_report.py`:
 
 ```python
 from marimo_export import open_recording
@@ -137,26 +131,13 @@ monthly = report.state("monthly")
 print(monthly.read("summary").json())
 ```
 
-Run `uv run python read_report.py` to print the monthly summary without
-starting marimo:
-
 ```text
 {'days': 30, 'label': 'Last 30 days'}
 ```
 
-The quickstart browser app reads the same recording. Switch between the states
-below to inspect the JSON summary and rendered report together.
+The browser app below opens the exact same files with no Python process:
 
 <StaticApp example="quickstart" />
 
-## Using AI assistants
-
-Point coding agents at the site's LLM-ready indexes at
-[llms.txt](https://marimo-team.github.io/marimo-export/llms.txt) and
-[llms-full.txt](https://marimo-team.github.io/marimo-export/llms-full.txt).
-To query a live notebook or scaffold a static app from an agent, see
-[Use a running notebook](live-notebooks).
-
-Next, [choose states and matrices](choose-states),
-[read values with transforms and rules](read-values), or
-[use a recording in a browser app](browser-applications).
+Next: trace what happened behind the scenes in
+[How marimo-export works](../how-it-works).

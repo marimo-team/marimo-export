@@ -1,37 +1,32 @@
 ---
 title: "Market dashboard"
-description: "Explore a five-state stock dashboard combining controls, ordinary inputs, JSON, Arrow, Vega-Lite, and PNG."
+description: "Explore a five-state stock dashboard combining UI controls, ordinary inputs, JSON, Arrow, Vega-Lite, and PNG."
 ---
 
 # Market dashboard
 
-This example records a [marimo](https://marimo.io/) financial notebook across
-five watchlists combining a `symbols_selector` control and an `interval`
-ordinary input, exposing four named reads in three media types. Compare the
-authored notebook with the static browser app below.
+What does a multi-format browser app look like in practice? This example records
+five watchlists from a [marimo](https://marimo.io/) financial notebook,
+combining a `symbols_selector` UI control and an `interval` ordinary input
+(overridden on a private copy for `weekly_view`). Switch tabs below to compare
+the notebook and the static app.
 
 <StaticApp />
 
-The recording plan captures the summary metrics, underlying price table,
-interactive chart specification, and static chart snapshot for each watchlist:
+Each watchlist exposes four named reads across three media types:
 
-| Named read             | Media type                            | Content                                                                                                                                                |
-| ---------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `market_summary`       | `application/json`                    | Structured return and leader metrics                                                                                                                   |
-| `price_history`        | `application/vnd.apache.arrow.stream` | Price table encoded as an [Apache Arrow IPC stream](https://arrow.apache.org/docs/format/Columnar.html#ipc-streaming-format), a binary columnar format |
-| `performance_chart`    | `application/json`                    | [Vega-Lite](https://vega.github.io/vega-lite/) declarative chart specification                                                                         |
-| `performance_snapshot` | `image/png`                           | Rendered chart PNG image                                                                                                                               |
+| Named read             | Media type                            | Content                                                                                                              |
+| ---------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `market_summary`       | `application/json`                    | Structured return and leader metrics                                                                                 |
+| `price_history`        | `application/vnd.apache.arrow.stream` | Price table as an [Apache Arrow IPC stream](https://arrow.apache.org/docs/format/Columnar.html#ipc-streaming-format) |
+| `performance_chart`    | `application/json`                    | [Vega-Lite](https://vega.github.io/vega-lite/) declarative chart spec                                                |
+| `performance_snapshot` | `image/png`                           | Rendered static PNG chart                                                                                            |
 
-Switching watchlists loads all four verified reads for that state. The
-`symbols_selector` control takes a list of ticker symbols, and `interval` is an
-ordinary input overridden on a private copy for the `weekly_view` state. All
-historical prices are fetched during recording.
+## Run the example locally
 
-## Run the project
-
-From a checkout of marimo-export, install the workspace, record and verify the
-notebook, and start the development server. Recording requires network access
-to retrieve historical prices from [Yahoo Finance](https://finance.yahoo.com/).
+From a repository checkout, install dependencies, record (fetches historical
+prices from [Yahoo Finance](https://finance.yahoo.com/)), verify, and start
+[Vite](https://vite.dev/):
 
 ```bash
 pnpm install
@@ -42,11 +37,12 @@ pnpm run verify:recording
 pnpm run dev
 ```
 
-Open the local URL printed by [Vite](https://vite.dev/) and choose **Weekly**.
-The watchlist updates to weekly closes and preserves the state alias in the URL
-as `?view=weekly_view`.
+Choose **Weekly** to load weekly closes and keep the alias in the URL
+(`?view=weekly_view`). Browse the sources on GitHub:
+[notebook](https://github.com/marimo-team/marimo-export/blob/main/examples/vite-vanilla/finance.py),
+[plan](https://github.com/marimo-team/marimo-export/blob/main/examples/vite-vanilla/finance.plan.yaml),
+and
+[app](https://github.com/marimo-team/marimo-export/blob/main/examples/vite-vanilla/src/main.ts).
 
-Read the [notebook](https://github.com/marimo-team/marimo-export/blob/main/examples/vite-vanilla/finance.py),
-[recording plan](https://github.com/marimo-team/marimo-export/blob/main/examples/vite-vanilla/finance.plan.yaml),
-and [browser app](https://github.com/marimo-team/marimo-export/blob/main/examples/vite-vanilla/src/main.ts)
-sources on GitHub.
+Next: automate recording and static hosting in
+[Record in CI and deploy](deploy).

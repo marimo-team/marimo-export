@@ -5,7 +5,9 @@ description: "Drive a connected host client through selected states, discover co
 
 # Recorder
 
-Drive an initialized [HostClient](python/host-client) through a state space, discover finite control domains, record read problems, and attach per-state extensions.
+Programmatic recording over a connected [`HostClient`](python/host-client),
+including finite control discovery, input restoration, read problems, and
+per-state extensions.
 
 ```python
 import asyncio
@@ -64,26 +66,47 @@ async def record(
 ) -> Recording: ...
 ```
 
-Captures every state in `states` into a staging directory, verifies the complete recording closure, restores notebook inputs when `restore=True`, and publishes `destination` atomically.
+Captures every state in `states` into a staging directory, verifies the full
+closure, restores inputs when `restore=True`, and publishes `destination`
+atomically.
 
-- `host`, `notebook_id`: Connected `HostClient` and initialized notebook ID. Overlapping `record()` calls on the same `(host, notebook_id)` raise `HostError("conflict")`.
-- `destination`: Target directory whose parent must exist. Cannot contain any file returned by `host.notebook_files()`.
-- `states` (default: `None`): `StateSpace` declaring named rows and matrices. `None` records the baseline once as `default`.
-- `reads` (default: `None`): Mapping of read names to [`ReadSpec`](python/values#readspec).
-- `rules` (default: `()`): Session [`Rules`](python/values#rules) applied ahead of `DEFAULT_RULES` to every read and recorded by digest in `recording.provenance.rules`.
-- `outputs` (default: `"all"`): `"all"` to capture all authored cells' output and console, a collection of cell IDs to capture only those cells, or `()` to keep structure and reads only.
-- `limits` (default: `None`): `RecordingLimits` bounding manifest, member, and total verification sizes. `None` uses [reader defaults](recording#read-larger-recordings).
-- `ordinary` (default: `()`): Variable names overridden by rewriting their defining cells on an owned private copy.
-- `widgets` (default: `None`): `None` captures a widget snapshot when an `InputDriver` binds and a runtime is active. `True` requires an `InputDriver`. `False` omits widget snapshots.
-- `include_code` (default: `False`): Retain visible cell source in recorded cell records.
-- `record_read_problems` (default: `False`): Store status 404, 406, and 413 read problems beside successful reads instead of failing publication.
-- `extensions` (default: `None`): Manifest-level mapping of dotted namespaces to `Extension` records.
-- `extend_state` (default: `None`): Async callback `(ExtensionContext) -> Awaitable[Mapping[str, Extension]]` invoked for each state.
-- `replace` (default: `False`): Replace an existing complete recording at `destination` after verification.
-- `restore` (default: `True`): Return changed inputs to the baseline after capture.
-- `adapters` (default: `()`), `drivers` (default: `None`): Overrides passed to [`resolve_drivers()`](python/host-client#capability-adapters-and-drivers).
+- `host`, `notebook_id`: connected `HostClient` and initialized notebook ID.
+  Overlapping `record()` calls on the same `(host, notebook_id)` raise
+  `HostError("conflict")`.
+- `destination`: target directory (parent must exist, cannot contain any file
+  returned by `host.notebook_files()`).
+- `states` (default: `None`): `StateSpace` declaring rows and matrices. `None`
+  records the baseline once as `default`.
+- `reads` (default: `None`): mapping of read names to
+  [`ReadSpec`](python/values#readspec).
+- `rules` (default: `()`): session [`Rules`](python/values#rules) applied ahead
+  of `DEFAULT_RULES` and recorded by digest in `recording.provenance.rules`.
+- `outputs` (default: `"all"`): `"all"`, a collection of authored cell IDs, or
+  `()` to keep structure and reads only.
+- `limits` (default: `None`): `RecordingLimits` (`None` uses
+  [reader defaults](recording#read-larger-recordings)).
+- `ordinary` (default: `()`): variable names overridden by rewriting defining
+  cells on an owned private copy.
+- `widgets` (default: `None`): `None` captures widgets when an `InputDriver`
+  binds and a runtime is active, `True` requires an `InputDriver`, `False` omits
+  widget snapshots.
+- `include_code` (default: `False`): retain visible cell source in recorded cell
+  records.
+- `record_read_problems` (default: `False`): save status 404, 406, and 413 read
+  problems beside successful reads instead of failing publication.
+- `extensions` (default: `None`): manifest-level mapping of dotted namespaces to
+  `Extension` records.
+- `extend_state` (default: `None`): async callback
+  `(ExtensionContext) -> Awaitable[Mapping[str, Extension]]` called per state.
+- `replace` (default: `False`): replace an existing complete recording at
+  `destination` after verification.
+- `restore` (default: `True`): return changed inputs to baseline after capture.
+- `adapters` (default: `()`), `drivers` (default: `None`): overrides passed to
+  [`resolve_drivers()`](python/host-client#capability-adapters-and-drivers).
 
-**Returns**: Verified `Recording` opened at `destination`. Emits `RecordingPublicationWarning` if post-commit directory sync or retired-directory cleanup fails after `destination` is published.
+**Returns**: verified `Recording` opened at `destination`. Emits
+`RecordingPublicationWarning` if post-commit directory sync or retired-directory
+cleanup fails after publication.
 
 ## `discover_states()`
 
@@ -99,51 +122,109 @@ async def discover_states(
 ) -> StateSpace: ...
 ```
 
-Builds a `StateSpace` matrix from the finite control domains exposed by the notebook's resolved `InputDriver`, using the current baseline as `default_state`.
+Builds a `StateSpace` matrix from finite control domains reported by the
+resolved `InputDriver`, using the current baseline as `default_state`.
 
-- `names` (default: `None`): Control variable names to include. `None` includes every discovered control with a finite domain.
-- `max_states` (default: `10000`): Maximum Cartesian product size (`1` through `10000`). Exceeding it raises `HostError("too-many-states")`.
-- `adapters` (default: `()`), `drivers` (default: `None`): Overrides passed to `resolve_drivers()`.
+- `names` (default: `None`): control names to include (`None` includes every
+  discovered control with a finite domain).
+- `max_states` (default: `10000`): maximum Cartesian product size (`1` through
+  `10000`). Exceeding it raises `HostError("too-many-states")`.
+- `adapters` (default: `()`), `drivers` (default: `None`): overrides passed to
+  `resolve_drivers()`.
 
-**Errors**: Raises `ValueError` for out-of-range `max_states`, or `HostError` (`not-found`, `invalid-control`, `conflict`, `runtime-changed`, `too-many-states`).
+**Errors**: `ValueError` for out-of-range `max_states`, or `HostError`
+(`not-found`, `invalid-control`, `conflict`, `runtime-changed`,
+`too-many-states`).
 
 ## Selecting inputs
 
-`states=None` captures the current notebook once as `default`. In a `StateSpace`, sparse state rows inherit missing inputs from the captured baseline, and rows that resolve to the same complete input vector share one state while keeping every alias. The recorder captures the state matching the baseline first, before changing any input, then captures remaining states in state-space order. `recording.json` lists states in state-space order.
+`states=None` captures the current notebook once as `default`. Sparse rows
+inherit missing inputs from the baseline, and rows resolving to the same
+complete input vector share one state while keeping every alias. The recorder
+captures the baseline-matching state first before writing any input, then
+captures remaining states in state-space order (`recording.json` lists states in
+state-space order).
 
-Controls use frontend values (such as a list of selected strings for a dropdown). A control's baseline is the value its Python object holds in frontend format. For a control no client has written since creation, `MarimoWidgetDriver` reads its attribute through the resolved `ValueReader` (`value` for slider, number, checkbox, switch, and `selected_key` for dropdown). When that read is unavailable or for a radio button, the driver uses the constructor value if the frontend displays it. If the frontend displays another value, a declared control raises `HostError` naming it (set the control once or grant the read), while an undeclared control is omitted from restoration and `discover_states()`.
+Controls use frontend values (such as a list of selected labels for a dropdown).
+A control's baseline is the value its Python object holds in frontend format.
+For a control no client has written yet, `MarimoWidgetDriver` reads its
+attribute via the resolved `ValueReader` (`value` for slider, number, checkbox,
+and switch, and `selected_key` for dropdown). When that read is unavailable or
+for a radio button, the driver uses the constructor value if it matches the
+frontend. If the frontend shows another value, a declared control raises
+`HostError` naming it (write the control once or grant the read), while an
+undeclared control is skipped for restoration and `discover_states()`.
 
-For ordinary inputs, pass `ordinary=("threshold",)` and include them in `states`. The recorder plans and rewrites defining cells through the resolved `SourceOverrideDriver` (`PythonAstOverrideDriver` on marimo hosts) on an owned private copy (`host.owns(notebook_id)` is `True`), guarding each edit with cell etags and rerunning affected cells.
+For ordinary inputs, pass `ordinary=("threshold",)` and include them in
+`states`. The resolved `SourceOverrideDriver` (`PythonAstOverrideDriver` on
+marimo hosts) rewrites defining cells on an owned private copy
+(`host.owns(notebook_id)` is `True`), guarding each edit with cell etags and
+rerunning affected cells.
 
 ## Restoring inputs
 
-With `restore=True` (the default), `record()` returns changed inputs to the captured baseline on success, failure, and cancellation (including `asyncio.timeout()`, `asyncio.wait_for()`, and `Task.cancel()`, which wait for restoration before raising). Restoration runs in order:
+With `restore=True` (the default), `record()` restores changed inputs to the
+baseline on success, failure, and cancellation (including `asyncio.timeout()`,
+`asyncio.wait_for()`, and `Task.cancel()`, which wait for restoration before
+raising):
 
 1. Restores and reruns defining cells of ordinary inputs.
 2. Restores controls that `record()` wrote.
-3. Restores discovered controls recreated by those runs and writes (with `MarimoWidgetDriver`: slider, number, checkbox, switch, radio, and dropdown). Controls outside that set (such as `mo.ui.text` or `mo.ui.multiselect`) keep their constructor value in Python when recreated.
+3. Restores discovered controls recreated by those runs and writes (on
+   `MarimoWidgetDriver`: slider, number, checkbox, switch, radio, and dropdown).
+   Controls outside that set (such as `mo.ui.text` or `mo.ui.multiselect`) keep
+   their constructor value when recreated.
 
-When the bound `InputDriver` reports `atomic_cas = True`, the host checks the expected revision and writes in one atomic step, rejecting concurrent edits with `conflict` without overwriting them. When `atomic_cas = False` (as with `MarimoWidgetDriver` on a plain marimo host), the revision check and write are separate host requests, so a concurrent write between them can be overwritten. Use an owned private copy when export needs exclusive control.
+When `InputDriver.atomic_cas` is `True`, the host checks the expected revision
+and writes atomically, rejecting concurrent edits with `conflict`. When
+`atomic_cas` is `False` (as with `MarimoWidgetDriver` on plain marimo), revision
+check and write are separate requests, so a concurrent write between them can be
+overwritten. Use an owned private copy for exclusive control.
 
-Restoration skips controls whose defining cell another client edited or whose last recorder write could not be confirmed, reports conflicts and failed requests after restoring remaining inputs (stopping after two consecutive host failures), and reuses request keys on retries. A failed restoration blocks publication. When capture already failed, `record()` raises the capture error with the restoration failure attached as an exception note.
+Restoration skips controls whose defining cell another client edited or whose
+last recorder write was unconfirmed, reports conflicts and failed requests after
+restoring remaining inputs (stopping after two consecutive host failures), and
+reuses request keys on retries. Failed restoration blocks publication. When
+capture already failed, `record()` raises the capture error with the restoration
+failure attached as an exception note.
 
-Keep `restore=True` on any borrowed host that stays open. Pass `restore=False` only when closing a private copy immediately after capture, as `record_notebook()` and `marimo-export record` do.
+Keep `restore=True` on any borrowed host that stays open. Pass `restore=False`
+only when closing a private copy right after capture (as `record_notebook()` and
+`marimo-export record` do).
 
 ## Reads, snapshots, and files
 
-Before changing any input, `record()` validates every named read and session `rules` through the bound `ValueReader`'s [`check()`](python/host-client#capability-adapters-and-drivers). A refusal (such as `HostError("unsupported-operation")` or `HostError("invalid-request")`) stops the recording with all inputs untouched. See [Values, transforms, and rules](python/values) for `ReadSpec`, `Transform`, `Rules`, and `Size`.
+Before changing any input, `record()` validates all reads and session `rules`
+via the bound `ValueReader`'s
+[`check()`](python/host-client#capability-adapters-and-drivers). Any refusal
+(`unsupported-operation` or `invalid-request`) stops immediately with all inputs
+untouched. See [Values, transforms, and rules](python/values).
 
-Each captured state stores settled cell executions with selected cell outputs and console items, plus referenced files found by the bound `ResourceReader` (hosts without a `ResourceReader` record outputs and reads with no files). Cells that stopped or failed retain their host-reported outcome. Restored cached cells can omit console output.
+Each state stores settled executions with selected cell outputs and console
+items, plus referenced files from the bound `ResourceReader` (hosts without one
+record outputs and reads with no files). Stopped or failed cells keep their
+host-reported outcome. Cached cells may omit console output.
 
-By default, any missing variable or failed read aborts publication. With `record_read_problems=True`, each state stores three value-specific host errors beside successful reads: status `404` (missing pointer target), `406` (no acceptable representation), and `413` (exceeds member budget). Inspect them via `state.read_problem_names` and `state.read_problem(name)`. Calling `state.read(name)` raises `RecordingError(code="read_problem", problem=...)`. Unbound variables appear in neither map. All other failures (400, 403, 409, 500, 501, transport, or snapshot consistency errors) stop publication and keep any prior recording intact. See [Read problems](https://github.com/marimo-team/marimo-export/blob/main/protocols/recording/README.md#read-problems).
+By default, any missing variable or failed read aborts publication. With
+`record_read_problems=True`, three value-specific host errors are stored beside
+successful reads: status `404` (missing pointer target), `406` (no acceptable
+representation), and `413` (exceeds member budget). Inspect them via
+`state.read_problem_names` and `state.read_problem(name)`. Calling
+`state.read(name)` raises `RecordingError(code="read_problem", problem=...)`.
+Unbound variables appear in neither map. All other failures (400, 403, 409, 500,
+501, transport, or snapshot mismatch) abort publication and leave any prior
+recording untouched. See
+[Read problems](https://github.com/marimo-team/marimo-export/blob/main/protocols/recording/README.md#read-problems).
 
 ## Application extensions
 
-Pass `extensions=` for manifest-level extensions and `extend_state=` to compute per-state extensions asynchronously. The callback receives an `ExtensionContext`:
+Pass `extensions=` for manifest-level extensions and `extend_state=` for
+per-state async extensions. `extend_state` receives an `ExtensionContext`:
 
-- `context.inputs`: Complete portable JSON input vector for the state.
-- `context.state`: Captured state record (notebook snapshot, reads, files).
-- `context.media(data: bytes, mimetype: str, *, width: int | None = None, height: int | None = None) -> Media`: Writes content-addressed media bytes into the staging directory and returns its `Media` reference.
+- `context.inputs`: complete portable JSON input vector for the state.
+- `context.state`: captured state record (snapshot, reads, files).
+- `context.media(data: bytes, mimetype: str, *, width: int | None = None, height: int | None = None) -> Media`:
+  writes hash-addressed bytes into staging and returns its `Media` reference.
 
 ```python
 from marimo_export.recording import Extension
@@ -157,4 +238,7 @@ async def report_label(context):
     }
 ```
 
-Passing `extend_state=report_label` makes `result.state("monthly").extension("org.example.report").media("label").bytes` return `b"30 days"`. Callbacks can await external render services. Any exception raised by `extend_state` aborts publication.
+Passing `extend_state=report_label` makes
+`result.state("monthly").extension("org.example.report").media("label").bytes`
+return `b"30 days"`. Callbacks may await external render services. Any exception
+from `extend_state` aborts publication.

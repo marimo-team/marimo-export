@@ -1,16 +1,15 @@
 ---
 title: "Use a running notebook"
-description: "Inspect, read values from, and capture a running marimo notebook from a terminal or AI agent."
+description: "Read single values from a notebook file or running marimo session, capture states from a live host, and scaffold a static app."
 ---
 
 # Use a running notebook
 
-Read one typed value from a notebook file or a running
-[marimo](https://marimo.io/) session without writing a recording, or capture a
-recording from the running session. Each command works from a terminal or an AI
-agent.
+Want to grab one typed value from a notebook in a shell script or AI agent, or
+capture states straight from an open [marimo](https://marimo.io/) editor? Use
+`read`, `hosts`, and `capture`.
 
-Run `marimo-export read` on a notebook file to print one variable:
+Read one variable from a notebook file without writing a recording:
 
 ```bash
 uv run marimo-export read report.py summary --pointer /label
@@ -25,20 +24,18 @@ Media     application/json, 13 B
 "Last 7 days"
 ```
 
-Pass `--json` for a single machine-readable JSON envelope (suited to scripts
-and agents), or pass `-o FILE` to save binary media such as PNG or Arrow bytes
-to disk:
+Add `--json` for a single JSON envelope in scripts or agents, or `-o FILE` to
+save binary media:
 
 ```bash
 uv run marimo-export read report.py summary --pointer /label --json
 uv run marimo-export read finance.py performance --accept image/png -o chart.png
 ```
 
-## Discover and read from a running host
+## Read from a running marimo session
 
-A marimo server that another process started is a
-[borrowed host](../concepts/hosts-and-adapters#owned-hosts-vs-borrowed-hosts).
-List the local hosts and their notebook IDs with `marimo-export hosts`:
+List local running [borrowed hosts](../concepts/hosts-and-adapters#owned-hosts-vs-borrowed-hosts)
+and their notebook IDs:
 
 ```bash
 uv run marimo-export hosts
@@ -49,9 +46,7 @@ a4f2d13c-3d5c-40ea-a8c8-f0223e87beee  marimo  http://127.0.0.1:2718/api/marimo/v
   nb-38e4abx70ytj0k7b  report
 ```
 
-Each host line shows the host ID, name, and API URL. Each indented line shows a
-notebook ID and name. Pass `--host` and `--notebook-id` in place of a notebook
-path to read from that notebook:
+Pass `--host` and `--notebook-id` in place of a notebook file:
 
 ```bash
 uv run marimo-export read summary \
@@ -60,16 +55,14 @@ uv run marimo-export read summary \
   --pointer /label
 ```
 
-The notebook must already have run its cells, for example because it is open
-in the marimo editor. Before that, the read fails with `not_found` because the
-notebook has no variables yet.
+The notebook must already have run its cells (for example, opened in the marimo
+editor), or `read` fails with `not_found`.
 
-## Capture states from a running host
+## Capture states from a running session
 
-Record states from the running notebook, with the values its session already
-computed. A recording plan with control states writes controls through the
-marimo editor, so export the editor access token first. marimo prints it as
-`access_token` in the editor URL.
+`capture` records states from the running session's live memory. If your plan
+changes UI controls, export the editor's `access_token` from the marimo URL
+first:
 
 ```bash
 export MARIMO_EXPORT_ACCESS_TOKEN="your-editor-access-token"
@@ -82,17 +75,22 @@ uv run marimo-export capture a4f2d13c-3d5c-40ea-a8c8-f0223e87beee nb-38e4abx70yt
 Recorded 2 states at .../dist/report (default weekly).
 ```
 
-`capture` writes the controls the notebook grants and restores their baseline
-values when it finishes or is cancelled. Without the token, a plan with control
-states fails with `unsupported_operation`. A plan that declares `ordinary`
-inputs fails with `forbidden`, because ordinary inputs edit defining cells on
-an owned private copy. Record those plans with `marimo-export record`.
+`capture` restores changed controls when finished or cancelled. Without the
+token, control states fail with `unsupported_operation`. Plans with `ordinary`
+inputs fail with `forbidden` because they require an owned private copy
+(`marimo-export record`).
 
-## Build a static app with the bundled agent skill
+## Scaffold a static web app with AI assistants
 
-`marimo-export` bundles the `notebook-to-static-app` agent skill and a
-project scaffold script. Locate the installed skill directory from Python using
-`marimo_export.agent.agent_skill()`:
+`marimo-export` bundles the `notebook-to-static-app` agent skill and scaffold
+script, and publishes LLM-ready doc indexes at
+[llms.txt](https://marimo-team.github.io/marimo-export/llms.txt) and
+[llms-full.txt](https://marimo-team.github.io/marimo-export/llms-full.txt).
+
+Generate a standalone [uv](https://docs.astral.sh/uv/) and
+[Vite](https://vite.dev/) app outside your notebook folder (copying any
+[PEP 723](https://peps.python.org/pep-0723/) `# /// script` dependencies into
+`pyproject.toml`):
 
 ```bash
 SCAFFOLD_PATH="$(uv run python -c 'from marimo_export.agent import agent_skill; print(agent_skill() / "scripts" / "scaffold_app.py")')"
@@ -101,12 +99,5 @@ uv run python "$SCAFFOLD_PATH" \
   --output /absolute/path/to/report-app
 ```
 
-The scaffold creates a self-contained [uv](https://docs.astral.sh/uv/) and
-[Vite](https://vite.dev/) workspace outside the notebook's folder, copies any
-[PEP 723](https://peps.python.org/pep-0723/) inline script dependencies (Python
-dependencies declared in a notebook's `# /// script` header) into
-`pyproject.toml`, and wires up `plan.yaml` and a starter TypeScript viewer.
-
-For every CLI option and exit code, see the
-[Command-line interface](../reference/cli). To call `read()` asynchronously
-from Python, see [Python API: Read a live value](../reference/python-api#read-a-live-value).
+Next: load a recording directly in TypeScript in
+[Use a recording in a browser app](browser-applications).
