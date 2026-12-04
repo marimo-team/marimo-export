@@ -7,7 +7,8 @@ and `monthly` (30). Each state stores a JSON `summary` named read and a
 From the repository root:
 
 ```bash
-make bootstrap
+pnpm install
+uv sync
 cd examples/quickstart
 pnpm run record
 pnpm run verify:recording

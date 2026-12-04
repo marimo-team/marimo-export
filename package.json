@@ -5,9 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "build:js": "pnpm --filter @marimo-team/marimo-export... build",
-    "prepare": "vp config",
-    "knip": "pnpm run build:js && knip --treat-config-hints-as-errors"
+    "prepare": "vp config"
   },
   "devDependencies": {
     "@cloudflare/oxlint-config": "catalog:",

@@ -34,7 +34,8 @@ notebook, and start the development server. Recording requires network access
 to retrieve historical prices from [Yahoo Finance](https://finance.yahoo.com/).
 
 ```bash
-make bootstrap
+pnpm install
+uv sync
 cd examples/vite-vanilla
 pnpm run record
 pnpm run verify:recording

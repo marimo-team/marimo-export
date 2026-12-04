@@ -3,6 +3,7 @@ members = ["examples/vite-vanilla", "packages/python"]
 
 [tool.uv]
 constraint-dependencies = ["marimo==0.26.0", "pymdown-extensions>=11.0.1"]
+default-groups = ["dev", "test"]
 
 [dependency-groups]
 dev = [

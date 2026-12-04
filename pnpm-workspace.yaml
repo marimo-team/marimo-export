@@ -2,6 +2,7 @@ packages:
   - apps/*
   - packages/*
   - examples/*
+  - scripts
   - tests/model-check
 
 publicHoistPattern:
@@ -14,8 +15,13 @@ catalogMode: prefer
 
 catalog:
   "@cloudflare/oxlint-config": 0.2.0
+  "@effect/platform-node": 4.1.4
+  "@effect/vitest": 4.1.4
   "@uwdata/flechette": ^2.5.0
   "@types/node": ^24.19.2
+  effect: 4.1.4
+  fflate: 0.8.3
+  nanotar: 0.3.0
   portless: 0.15.6
   typescript: ^6.0.3
   vega-embed: ^7.2.0
@@ -26,9 +32,7 @@ catalog:
   vitepress-mermaid-renderer: 1.2.2
   mermaid: 12.0.0
   knip: 6.47.0
-  picomatch: 4.0.7
   playwright: 1.65.1
-  yaml: 2.9.1
 
 minimumReleaseAge: 20160
 minimumReleaseAgeStrict: true
@@ -51,6 +55,8 @@ minimumReleaseAgeExclude:
   - vite-plus
 
 overrides:
+  # The scripts never open the Redis client that this peer dependency serves.
+  "@effect/platform-node>redis": "-"
   # Vue 3.5 compiler packages require parser 7; revisit with their Babel 8 support.
   "@babel/parser": 7.29.9
   lodash-es: 4.18.1

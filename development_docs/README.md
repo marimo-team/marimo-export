@@ -16,7 +16,7 @@ both states reference the same SVG bytes.
 | Change export progress events                      | [Export operation v1](../protocols/operation/README.md)            |
 | Choose a regression test                           | [Validation](validation.md)                                        |
 | Publish a docs page                                | [Documentation system](documentation.md)                           |
-| Publish or recover a package release               | [Releasing](releasing.md)                                          |
+| Publish a package release or a preview build       | [Releasing](releasing.md)                                          |
 | Discuss a host or cache capability upstream        | [Design proposals](proposals/README.md)                            |
 
 For the application workflow, start with [Get started](../docs/guide/getting-started.md).

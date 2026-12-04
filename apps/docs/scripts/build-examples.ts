@@ -336,14 +336,16 @@ const exampleFingerprint = async (): Promise<string> => {
 const checkExamples = async (): Promise<void> => {
   const receipt = await readFile(examplesReceipt, "utf8").catch(() => "");
   if (!receipt) {
-    throw new Error("Documentation examples are missing. Run make docs-examples first.");
+    throw new Error("Documentation examples are missing. Run vp run docs:examples first.");
   }
   const expected = JSON.stringify({
     sources: await sourceFingerprint(),
     artifacts: await exampleFingerprint(),
   });
   if (receipt !== expected) {
-    throw new Error("Documentation example sources or artifacts changed. Run make docs-examples.");
+    throw new Error(
+      "Documentation example sources or artifacts changed. Run vp run docs:examples.",
+    );
   }
   await verifyQuickstartBundle(join(quickstartDestination, "application"));
   await verifyNotebook(join(quickstartDestination, "notebook", "index.html"), quickstartNotebook);
@@ -368,7 +370,7 @@ const main = async (): Promise<void> => {
   await buildMarketDashboard();
   if (source !== (await sourceFingerprint())) {
     throw new Error(
-      "Documentation example sources changed during the build. Run make docs-examples.",
+      "Documentation example sources changed during the build. Run vp run docs:examples.",
     );
   }
   await writeFile(

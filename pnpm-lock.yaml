@@ -192,21 +192,33 @@ catalogs:
     '@cloudflare/oxlint-config':
       specifier: 0.2.0
       version: 0.2.0
+    '@effect/platform-node':
+      specifier: 4.1.4
+      version: 4.1.4
+    '@effect/vitest':
+      specifier: 4.1.4
+      version: 4.1.4
     '@types/node':
       specifier: ^24.19.2
       version: 24.19.2
     '@uwdata/flechette':
       specifier: ^2.5.0
       version: 2.5.0
+    effect:
+      specifier: 4.1.4
+      version: 4.1.4
+    fflate:
+      specifier: 0.8.3
+      version: 0.8.3
     knip:
       specifier: 6.47.0
       version: 6.47.0
     mermaid:
       specifier: 12.0.0
       version: 12.0.0
-    picomatch:
-      specifier: 4.0.7
-      version: 4.0.7
+    nanotar:
+      specifier: 0.3.0
+      version: 0.3.0
     playwright:
       specifier: 1.65.1
       version: 1.65.1
@@ -231,11 +243,9 @@ catalogs:
     vue:
       specifier: ^3.5.43
       version: 3.5.43
-    yaml:
-      specifier: 2.9.1
-      version: 2.9.1
 
 overrides:
+  '@effect/platform-node>redis': '-'
   '@babel/parser': 7.29.9
   lodash-es: 4.18.1
   nanoid: 3.3.19
@@ -336,18 +346,40 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
-      picomatch:
-        specifier: 'catalog:'
-        version: 4.0.7
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
       vite-plus:
         specifier: 'catalog:'
         version: 1.8.0(@types/node@24.19.2)(@vitest/ui@5.1.1)(jiti@2.7.0)(playwright@1.65.1)(typescript@6.0.3)(yaml@2.9.1)
-      yaml:
+
+  scripts:
+    dependencies:
+      '@effect/platform-node':
         specifier: 'catalog:'
-        version: 2.9.1
+        version: 4.1.4(effect@4.1.4)
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.4
+      fflate:
+        specifier: 'catalog:'
+        version: 0.8.3
+      nanotar:
+        specifier: 'catalog:'
+        version: 0.3.0
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.4(effect@4.1.4)(vitest@5.1.1)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.8.0(@types/node@24.19.2)(@vitest/ui@5.1.1)(jiti@2.7.0)(playwright@1.65.1)(typescript@6.0.3)(yaml@2.9.1)
 
   tests/model-check:
     devDependencies:
@@ -442,6 +474,24 @@ packages:
 
   '@docsearch/sidepanel-js@4.7.0':
     resolution: {integrity: sha512-A8r34jCU8kcIk2viECEn2msA28ojUF1BLi/3v5OWWc5G2N3jOuuumBXoeYjfr8dA0UxgFSy5R2bt12dnFJQSyA==}
+
+  '@effect/platform-node-shared@4.1.4':
+    resolution: {integrity: sha512-DWdfphHGOFJNj/mYadgpT3jIm8aRXDcPrQiGXFBH4p2H4XmA7iYMrPsI8NxVgZ7kNX0q1+FGJZJama0tINHRAg==}
+    engines: {node: '>=22.19.0'}
+    peerDependencies:
+      effect: ^4.1.4
+
+  '@effect/platform-node@4.1.4':
+    resolution: {integrity: sha512-h7QExTPq/RfYtHP/8tMlgfBvqYsuJKhxfkU6w0+NaF/ihqQ8Y3GH9t28ltupQjoqMM7P6W5gy8rOji7F0qVrmg==}
+    engines: {node: '>=22.19.0'}
+    peerDependencies:
+      effect: ^4.1.4
+
+  '@effect/vitest@4.1.4':
+    resolution: {integrity: sha512-AKpZ6zKihCRhY7hDbiQ2yp/krw+afIkxDRjFMwwzMiyhd0iYk0WaHa9J6GGC7TUF/C7HP2dZyMVq5xC0Qm/2/g==}
+    peerDependencies:
+      effect: ^4.1.4
+      vitest: '>=5.0.0 <6.0.0'
 
   '@emnapi/core@1.11.2':
     resolution: {integrity: sha512-TC8MkTuZUtcTSiFeuC0ksCh9QIJ5+F21MvZ4Wn4ORfYaFJ/0dsiudv5tVkejgwZlwQ39jL9WWDe2lz8x0WglOA==}
@@ -1336,6 +1386,9 @@ packages:
   '@types/web-bluetooth@0.0.21':
     resolution: {integrity: sha512-oIQLCGWtcFZy2JW77j9k8nHzAOpqMHLQejDA48XXMWH6tjCQHz5RCFz1bzsmROyL6PUm+LLnUiI4BCn221inxA==}
 
+  '@types/ws@8.18.2':
+    resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
+
   '@typescript/typescript6@6.0.2':
     resolution: {integrity: sha512-mbCddXd+jm7hfx7w2YU64/Av4/NqqeG3GoRZgxPcgoTxYjhrcfJRw9ULch71SS4G+Q3bOXFhRvPqjguN0Hyp5w==}
     hasBin: true
@@ -1975,6 +2028,9 @@ packages:
   dompurify@3.4.15:
     resolution: {integrity: sha512-EUBjM+B+lkDE41iE82DDSCfkoPGfXx8IxFxPMjNzm/Uk4xDet77rTN9wqlxlVg71kK7XGuUMv6wUxJUwwv+Xyw==}
 
+  effect@4.1.4:
+    resolution: {integrity: sha512-Tgrv/9FN+TZYyOn8XSli+fVqAfwDrDAkiX5Uu9vztINb675VTQdhD0gWI5Kzvhlh9QqzjZvw72iugqw5pwoghQ==}
+
   elkjs@0.9.3:
     resolution: {integrity: sha512-f/ZeWvW/BCXbhGEf1Ujp29EASo/lk1FDnETgNKwJrsVvGZhUWCZyg3xLJjAsxfOmt8KjswHmI5EwCQcPMpOYhQ==}
 
@@ -2378,6 +2434,9 @@ packages:
     resolution: {integrity: sha512-Y2tUNy4ouw6tq5oDSKeQYGOyhkUBhNOcGV/02KC+6kd9eDGqdZd++mjMiIDilrBYvjEnCYvVtsuHCuP+okSfug==}
     engines: {node: ^10 || ^12 || ^13.7 || ^14 || >=15.0.1}
     hasBin: true
+
+  nanotar@0.3.0:
+    resolution: {integrity: sha512-Kv2JYYiCzt16Kt5QwAc9BFG89xfPNBx+oQL4GQXD9nLqPkZBiNaqaCWtwnbk/q7UVsTYevvM1b0UF8zmEI4pCg==}
 
   node@runtime:26.14.0:
     resolution:
@@ -2788,6 +2847,10 @@ packages:
 
   undici-types@7.24.6:
     resolution: {integrity: sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg==}
+
+  undici@8.13.0:
+    resolution: {integrity: sha512-mxbeyRlRhHUTWE1zf/FwDOXTKMhE1vMQRz/o2oOir/5fIWsB79TeZrByMkj019EdDuxPg03jprCjFLxLkmxTCQ==}
+    engines: {node: '>=22.19.0'}
 
   unified@11.0.5:
     resolution: {integrity: sha512-xKvGhPWw3k84Qjh8bI3ZeJjqnyadK+GEFtazSfZv/rKeTkTjOJho6mFqh2SM96iIcZokxiOpg78GazTSg8+KHA==}
@@ -3213,6 +3276,29 @@ snapshots:
   '@docsearch/js@4.7.0': {}
 
   '@docsearch/sidepanel-js@4.7.0': {}
+
+  '@effect/platform-node-shared@4.1.4(effect@4.1.4)':
+    dependencies:
+      '@types/ws': 8.18.2
+      effect: 4.1.4
+      ws: 8.23.0
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@effect/platform-node@4.1.4(effect@4.1.4)':
+    dependencies:
+      '@effect/platform-node-shared': 4.1.4(effect@4.1.4)
+      effect: 4.1.4
+      undici: 8.13.0
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@effect/vitest@4.1.4(effect@4.1.4)(vitest@5.1.1)':
+    dependencies:
+      effect: 4.1.4
+      vitest: 5.1.1(@types/node@24.19.2)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@24.19.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1))
 
   '@emnapi/core@1.11.2':
     dependencies:
@@ -3819,6 +3905,10 @@ snapshots:
 
   '@types/web-bluetooth@0.0.21': {}
 
+  '@types/ws@8.18.2':
+    dependencies:
+      '@types/node': 24.19.2
+
   '@typescript/typescript6@6.0.2':
     dependencies:
       '@typescript/old': typescript@6.0.3
@@ -4383,6 +4473,8 @@ snapshots:
     optionalDependencies:
       '@types/trusted-types': 2.0.7
 
+  effect@4.1.4: {}
+
   elkjs@0.9.3: {}
 
   emoji-regex@10.6.0: {}
@@ -4860,6 +4952,8 @@ snapshots:
 
   nanoid@3.3.19: {}
 
+  nanotar@0.3.0: {}
+
   node@runtime:26.14.0: {}
 
   obug@3.0.0: {}
@@ -5212,6 +5306,8 @@ snapshots:
   unbash@6.0.4: {}
 
   undici-types@7.24.6: {}
+
+  undici@8.13.0: {}
 
   unified@11.0.5:
     dependencies:

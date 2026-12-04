@@ -49,15 +49,11 @@
     "check": "vp check",
     "prepack": "vp pack",
     "test": "vp test",
-    "test:package": "vp pack && pnpm run test:workspace && node tests/packed-install.mjs",
-    "test:workspace": "node tests/clean-workspace.mjs",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "picomatch": "catalog:",
     "typescript": "catalog:",
-    "vite-plus": "catalog:",
-    "yaml": "catalog:"
+    "vite-plus": "catalog:"
   }
 }
