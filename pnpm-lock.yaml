@@ -207,6 +207,9 @@ catalogs:
     picomatch:
       specifier: 4.0.7
       version: 4.0.7
+    playwright:
+      specifier: 1.63.0
+      version: 1.63.0
     portless:
       specifier: 0.15.6
       version: 0.15.6
@@ -274,6 +277,9 @@ importers:
       mermaid:
         specifier: 'catalog:'
         version: 12.0.0
+      playwright:
+        specifier: 'catalog:'
+        version: 1.63.0
       portless:
         specifier: 'catalog:'
         version: 0.15.6
@@ -4974,13 +4980,11 @@ snapshots:
 
   picomatch@4.0.7: {}
 
-  playwright-core@1.63.0:
-    optional: true
+  playwright-core@1.63.0: {}
 
   playwright@1.63.0:
     dependencies:
       playwright-core: 1.63.0
-    optional: true
 
   pngjs@7.0.0: {}
 

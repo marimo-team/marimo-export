@@ -84,7 +84,7 @@ jobs:
     needs: [changes, documentation]
     if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.pages == 'true'
     runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     permissions:
       contents: read
@@ -113,6 +113,12 @@ jobs:
         env:
           BASE_PATH: ${{ steps.pages.outputs.base_path }}
         run: make docs-build
+
+      - name: Install headless Chromium
+        run: pnpm --filter @marimo-team/marimo-export-docs exec playwright install --with-deps --only-shell chromium
+
+      - name: Smoke-test documentation example applications
+        run: make docs-examples-test
 
       - name: Upload GitHub Pages artifact
         if: github.event_name != 'pull_request'

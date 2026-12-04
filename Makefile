@@ -2,7 +2,7 @@ SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help bootstrap format lint knip typecheck test test-application build docs-examples docs-build docs-serve check package
+.PHONY: help bootstrap format lint knip typecheck test test-application build docs-examples docs-examples-test docs-build docs-serve check package
 
 FORMAT_PATHS := \
 	.github \
@@ -110,6 +110,9 @@ docs-build: docs-examples ## Build the public documentation site.
 docs-examples: ## Build static applications for the documentation site.
 	pnpm --filter @marimo-team/marimo-export-docs examples:build
 
+docs-examples-test: ## Load the built documentation example applications in a headless browser.
+	pnpm --filter @marimo-team/marimo-export-docs examples:test
+
 docs-serve: ## Serve public documentation through Portless.
 	BASE_PATH= $(VP) run --filter @marimo-team/marimo-export-docs dev
 
@@ -120,5 +123,6 @@ check: ## Run the complete local quality gate.
 	@$(MAKE) --no-print-directory typecheck
 	@$(MAKE) --no-print-directory test
 	@$(MAKE) --no-print-directory docs-examples
+	@$(MAKE) --no-print-directory docs-examples-test
 	$(VP) run --filter './apps/**' --filter './examples/**' --fail-if-no-match build
 	@$(MAKE) --no-print-directory package

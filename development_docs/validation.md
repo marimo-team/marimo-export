@@ -213,6 +213,20 @@ filesystem replacement, directory junctions, or process-tree cleanup.
 site. For UI changes inspect desktop and narrow layouts, console errors,
 state changes, and failed asset requests in a browser.
 
+`make docs-examples-test` serves the built `apps/docs/public/examples/`
+output and opens each application tab listed in `apps/docs/example.ts` in
+headless Chromium through [Playwright](https://playwright.dev/), a browser
+automation library. It selects every saved market view and quickstart report
+window and fails on a page or console error, a failed request, a visible
+`role="alert"` error panel, or missing recorded content such as the market
+chart, its metrics, and the quickstart summary. Run `make docs-examples` first
+and install the browser once.
+
+```sh
+pnpm --filter @marimo-team/marimo-export-docs exec playwright install --only-shell chromium
+make docs-examples-test
+```
+
 `make package` installs built artifacts in isolated consumers. Confirm the
 installed Python CLI and SDK can open a recording and the packed npm
 consumer can select a state and read its verified media. Changes to host
