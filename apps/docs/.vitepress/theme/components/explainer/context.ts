@@ -3,6 +3,8 @@ import type { InjectionKey, Ref } from "vue";
 export interface ScrollyContext {
   /** Returns the step's position among its siblings, in render order. */
   readonly register: () => number;
+  /** The number of steps in the part. Zero until the part has mounted. */
+  readonly count: Ref<number>;
   readonly active: Ref<number>;
   /** Increments each time a step reaches the reading line. */
   readonly activation: Ref<number>;

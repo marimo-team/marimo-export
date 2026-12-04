@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Bytes from "./Bytes.vue";
 import { useBeats } from "./context";
 import type { FigureProps } from "./context";
 
@@ -7,41 +8,75 @@ const { at } = useBeats(props);
 </script>
 
 <template>
-  <div class="hw-flow">
-    <div class="hw-flow__head">
-      <span><b>summary</b> <span class="hw-dim">as data</span></span>
-      <span><b>report</b> <span class="hw-dim">in display form</span></span>
+  <div class="hw-pipe">
+    <div class="hw-pair hw-pipe__heads">
+      <span>
+        <span class="hw-e" data-e="summary" data-s="weekly">summary</span>
+        <span class="hw-dim"> as data</span>
+      </span>
+      <span>
+        <span class="hw-e" data-e="report" data-s="weekly">report</span>
+        <span class="hw-dim"> in display form</span>
+      </span>
     </div>
 
-    <div class="hw-flow__band">
-      <div class="hw-flow__label">Read request</div>
+    <section class="hw-band">
+      <h4 class="hw-band__title">
+        <span class="hw-label">Read request</span>
+        <span class="hw-dim">marimo-export sends it</span>
+      </h4>
       <div class="hw-pair">
-        <div class="hw-flow__box hw-in" :class="{ 'is-on': at(0, 1) }">
-          <span>"name":"summary"</span>
-          <span>"accept":["application/json"]</span>
-          <span>"transform":null,"rules":[]</span>
+        <div
+          class="hw-box hw-eb hw-in"
+          data-e="summary"
+          data-s="weekly"
+          :class="{ 'is-on': at(0, 1) }"
+        >
+          <span>"name": "summary"</span>
+          <span>"accept": ["application/json"]</span>
+          <span class="hw-dim">"transform": null, "rules": []</span>
         </div>
-        <div class="hw-flow__box hw-in" :class="{ 'is-on': at(0, 1) }">
-          <span>"name":"report"</span>
-          <span>"accept":[]</span>
-          <span>"transform":null,"rules":[]</span>
+        <div
+          class="hw-box hw-eb hw-in"
+          data-e="report"
+          data-s="weekly"
+          :class="{ 'is-on': at(0, 1) }"
+        >
+          <span>"name": "report"</span>
+          <span>"accept": []</span>
+          <span class="hw-dim">"transform": null, "rules": []</span>
         </div>
       </div>
-    </div>
+    </section>
 
-    <div class="hw-flow__band hw-flow__band--host">
-      <div class="hw-flow__label">Host runtime <span class="hw-dim">encodes</span></div>
+    <section class="hw-band hw-band--soft">
+      <h4 class="hw-band__title">
+        <span class="hw-label">Host runtime</span>
+        <span class="hw-dim">encodes beside the value</span>
+      </h4>
       <div class="hw-pair">
-        <div class="hw-flow__box hw-in" :class="{ 'is-on': at(0, 2) }">
+        <div
+          class="hw-box hw-box--next hw-eb hw-in"
+          data-e="summary"
+          data-s="weekly"
+          :class="{ 'is-on': at(0, 2) }"
+        >
           <span class="hw-dim">scratch execution 446c45fb</span>
           <span>summary is a dict</span>
         </div>
-        <div class="hw-flow__box hw-in" :class="{ 'is-on': at(0, 2) }">
+        <div
+          class="hw-box hw-box--next hw-eb hw-in"
+          data-e="report"
+          data-s="weekly"
+          :class="{ 'is-on': at(0, 2) }"
+        >
           <span class="hw-dim">scratch execution aa7285eb</span>
           <span>report is an _md object</span>
         </div>
         <div
-          class="hw-flow__box hw-in"
+          class="hw-box hw-box--next hw-eb hw-in"
+          data-e="summary"
+          data-s="weekly"
           :class="{ 'is-on': at(1, 1), 'is-fresh': state === 1, 'hw-later': state < 1 }"
         >
           <span class="hw-dim">represent</span>
@@ -49,7 +84,9 @@ const { at } = useBeats(props);
           <span>encodes the dict as JSON</span>
         </div>
         <div
-          class="hw-flow__box hw-in"
+          class="hw-box hw-box--next hw-eb hw-in"
+          data-e="report"
+          data-s="weekly"
           :class="{ 'is-on': at(2, 1), 'is-fresh': state === 2, 'hw-later': state < 2 }"
         >
           <span class="hw-dim">final expression</span>
@@ -57,21 +94,28 @@ const { at } = useBeats(props);
           <span>accepted "*/*"</span>
         </div>
       </div>
-    </div>
+    </section>
 
-    <div class="hw-flow__band" :class="{ 'hw-later': state < 1 }">
-      <div class="hw-flow__label">Bytes and a media type</div>
+    <section class="hw-band" :class="{ 'hw-later': state < 1 }">
+      <h4 class="hw-band__title">
+        <span class="hw-label">Bytes and a media type</span>
+        <span class="hw-dim">the answer</span>
+      </h4>
       <div class="hw-pair">
         <div
-          class="hw-flow__box hw-in"
+          class="hw-box hw-box--next hw-eb hw-in"
+          data-e="summary"
+          data-s="weekly"
           :class="{ 'is-on': at(1, 2), 'is-fresh': state === 1, 'hw-later': state < 1 }"
         >
           <span><b>application/json</b>, 32 B</span>
-          <span>{"days":7,"label":"Last 7 days"}</span>
-          <span class="hw-dim">sha256 b6054216cad7</span>
+          <Bytes text='{"days":7,"label":"Last 7 days"}' :on="at(1, 2)" />
+          <span class="hw-dim hw-in" :class="{ 'is-on': at(1, 3) }">sha256 b6054216cad7</span>
         </div>
         <div
-          class="hw-flow__box hw-in"
+          class="hw-box hw-box--next hw-eb hw-in"
+          data-e="report"
+          data-s="weekly"
           :class="{ 'is-on': at(2, 2), 'is-fresh': state === 2, 'hw-later': state < 2 }"
         >
           <span><b>text/markdown</b>, 172 B</span>
@@ -79,90 +123,33 @@ const { at } = useBeats(props);
           <span class="hw-dim">sha256 62d4a3e0b52a</span>
         </div>
       </div>
-    </div>
+    </section>
 
-    <div class="hw-flow__band hw-flow__band--reader" :class="{ 'hw-later': state < 3 }">
-      <div class="hw-flow__label">Reader <span class="hw-dim">decodes</span></div>
+    <section class="hw-band hw-band--soft" :class="{ 'hw-later': state < 3 }">
+      <h4 class="hw-band__title">
+        <span class="hw-label">Reader</span>
+        <span class="hw-dim">decodes</span>
+      </h4>
       <div class="hw-pair">
-        <div class="hw-flow__box hw-in" :class="{ 'is-on': at(3, 1), 'is-fresh': state === 3 }">
+        <div
+          class="hw-box hw-box--next hw-eb hw-in"
+          data-e="summary"
+          data-s="weekly"
+          :class="{ 'is-on': at(3, 1), 'is-fresh': state === 3 }"
+        >
           <span class="hw-dim">media.json()</span>
           <span>{"days":7,"label":"Last 7 days"}</span>
         </div>
-        <div class="hw-flow__box hw-in" :class="{ 'is-on': at(3, 1), 'is-fresh': state === 3 }">
+        <div
+          class="hw-box hw-box--next hw-eb hw-in"
+          data-e="report"
+          data-s="weekly"
+          :class="{ 'is-on': at(3, 1), 'is-fresh': state === 3 }"
+        >
           <span class="hw-dim">media.text()</span>
           <span>… &lt;h2 id="last-7-days"&gt;Last 7 days&lt;/h2&gt; …</span>
         </div>
       </div>
-    </div>
+    </section>
   </div>
 </template>
-
-<style scoped>
-.hw-flow {
-  display: grid;
-  gap: 4px;
-}
-
-.hw-flow__head {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  padding: 0 10px;
-  font-size: 12.5px;
-}
-
-.hw-flow__band {
-  display: grid;
-  gap: 6px;
-  padding: 6px 10px 8px;
-  border-radius: 8px;
-}
-
-.hw-flow__band--host,
-.hw-flow__band--reader {
-  background: var(--vp-c-bg-soft);
-}
-
-.hw-flow__label {
-  font-size: 11.5px;
-  font-weight: 600;
-}
-
-.hw-flow__label .hw-dim {
-  font-weight: 400;
-}
-
-.hw-flow__box {
-  display: grid;
-  align-content: start;
-  min-width: 0;
-  padding: 5px 8px;
-  border: 1px solid var(--vp-c-text-2);
-  border-radius: 6px;
-  background: var(--vp-c-bg);
-  font-family: var(--vp-font-family-mono);
-  font-size: 11px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.hw-flow__box.is-fresh {
-  border-color: var(--vp-c-brand-1);
-}
-
-.hw-flow__band .hw-pair {
-  align-items: stretch;
-}
-
-@container hw-figure (max-width: 440px) {
-  .hw-flow__head {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
-
-  .hw-flow__band .hw-pair {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
-  }
-}
-</style>

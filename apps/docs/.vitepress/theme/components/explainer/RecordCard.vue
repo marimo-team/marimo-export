@@ -1,62 +1,57 @@
 <script setup lang="ts">
-withDefaults(
+import { computed } from "vue";
+
+import { pinButton } from "./link";
+
+const props = withDefaults(
   defineProps<{
+    /** The record's state, such as `ready` or `queued`. */
     badge?: string;
-    /** Reserves room for the mark that `checked` shows. */
-    checkable?: boolean;
-    /** Marks a file whose size and digest were checked. */
-    checked?: boolean;
-    /** Names a check other than size and digest, shown in place of the mark. */
-    check?: string;
-    /** Keeps the body on one line. */
-    clip?: boolean;
+    /** The entity the record belongs to. */
+    e?: string;
     /** Highlights the record a step changes. */
     fresh?: boolean;
     /** Text for the dashed placeholder shown while the record is absent. */
     ghost?: string;
-    id: string;
     kind: string;
+    name: string;
     on?: boolean;
-    /** Puts a long id on its own line under the kind. */
-    stacked?: boolean;
+    /** The variable's revision: an execution id prefix and an update count. */
+    rev?: string;
+    s?: string;
   }>(),
-  { checkable: false, checked: false, clip: false, fresh: false, on: true, stacked: false },
+  { fresh: false, on: true },
+);
+
+const pin = computed(() =>
+  props.on && props.e !== undefined ? pinButton({ e: props.e, s: props.s }) : {},
 );
 </script>
 
 <template>
   <div
-    class="hw-card"
+    class="hw-rec"
     :class="{
       'is-off': !on,
       'is-fresh': fresh && on,
       'has-ghost': ghost !== undefined,
-      'hw-card--stacked': stacked,
+      'hw-eb': e !== undefined,
     }"
+    :data-e="e"
+    :data-s="s"
+    v-bind="pin"
   >
-    <div class="hw-card__head">
-      <span class="hw-card__name">
-        <span class="hw-card__kind">{{ kind }}</span>
-        <span class="hw-card__id">{{ id }}</span>
+    <div class="hw-rec__head">
+      <span class="hw-rec__kind">{{ kind }}</span>
+      <span class="hw-rec__name">{{ name }}</span>
+      <span v-if="rev !== undefined" :key="rev" class="hw-rev">
+        <span class="visually-hidden">revision </span>{{ rev }}
       </span>
-      <span v-if="badge !== undefined || checkable" class="hw-card__marks">
-        <span v-if="badge !== undefined" class="hw-card__badge">{{ badge }}</span>
-        <span
-          v-if="checkable"
-          class="hw-card__check hw-in"
-          :class="{ 'is-on': checked, 'hw-card__check--named': check !== undefined }"
-        >
-          <span v-if="check !== undefined" :aria-hidden="!checked">{{ check }}</span>
-          <template v-else>
-            <span aria-hidden="true">✓</span>
-            <span v-if="checked" class="visually-hidden">verified</span>
-          </template>
-        </span>
-      </span>
+      <span v-if="badge !== undefined" :key="badge" class="hw-badge">{{ badge }}</span>
     </div>
-    <div v-if="$slots.default" class="hw-card__body" :class="{ 'hw-card__body--clip': clip }">
+    <div v-if="$slots.default" class="hw-rec__body">
       <slot />
     </div>
-    <span v-if="ghost !== undefined" class="hw-card__ghost">{{ ghost }}</span>
+    <span v-if="ghost !== undefined" class="hw-rec__ghost">{{ ghost }}</span>
   </div>
 </template>
