@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 from contextlib import suppress
 from datetime import datetime, timezone
 from itertools import count
@@ -187,6 +188,60 @@ async def test_owned_hosts_apply_cell_cache_policy_to_private_copies(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.name != "posix" or os.geteuid() == 0, reason="POSIX directory modes bind a non-root user."
+)
+@pytest.mark.parametrize(
+    ("notebook", "served", "read_only", "prefix"),
+    [
+        ("analysis.py", "analysis.py", ".", None),
+        ("analysis.py", "analysis.py", ".", "pycache"),
+        ("views/analysis.py", ".", "views", None),
+    ],
+    ids=["notebook-folder", "relative-pycache-prefix", "nested-notebook-folder"],
+)
+async def test_read_only_project_records_with_a_private_cache(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    notebook: str,
+    served: str,
+    read_only: str,
+    prefix: str | None,
+) -> None:
+    if prefix is None:
+        monkeypatch.delenv("PYTHONPYCACHEPREFIX", raising=False)
+    else:
+        monkeypatch.setenv("PYTHONPYCACHEPREFIX", prefix)
+    scratch = tmp_path / "temporary"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    project = tmp_path / "author"
+    (project / notebook).parent.mkdir(parents=True)
+    (project / notebook).write_text(
+        "import marimo\napp = marimo.App()\n@app.cell\ndef _():\n"
+        "    score = 42\n    return (score,)\n",
+        encoding="utf-8",
+    )
+    locked = project / read_only
+    authored = sorted(locked.rglob("*"))
+    locked.chmod(0o555)
+    try:
+        async with open_host(
+            project / served,
+            launcher=MarimoLauncher((sys.executable, "-m", "marimo"), cache_cells=True),
+        ) as (host, _):
+            notebook_id = await host.resolve(project / notebook)
+            assert notebook_id is not None
+            await host.start(notebook_id)
+            run = await host.run_cells(notebook_id)
+            assert run["state"]["outcome"]["kind"] == "succeeded"
+    finally:
+        locked.chmod(0o755)
+    assert sorted(locked.rglob("*")) == authored
+    assert list(scratch.iterdir()) == []
+
+
+@pytest.mark.asyncio
 async def test_unknown_launch_option_fails_before_launch(tmp_path: Path) -> None:
     notebook = tmp_path / "analysis.py"
     notebook.touch()
@@ -197,6 +252,20 @@ async def test_unknown_launch_option_fails_before_launch(tmp_path: Path) -> None
             share_cach=False,  # pyrefly: ignore[unexpected-keyword]
         ):
             pytest.fail("An unknown option cannot launch a host")
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="Author-created POSIX links")
+async def test_linked_author_cache_directory_fails_before_launch(tmp_path: Path) -> None:
+    project = tmp_path / "author"
+    (project / "__marimo__").mkdir(parents=True)
+    (tmp_path / "elsewhere").mkdir()
+    (project / "__marimo__" / "cache").symlink_to(tmp_path / "elsewhere")
+    notebook = project / "analysis.py"
+    notebook.touch()
+    with pytest.raises(ValueError, match="regular directory"):
+        async with open_host(notebook, launcher=MarimoLauncher((sys.executable,))):
+            pytest.fail("A linked cache directory cannot be shared")
 
 
 @pytest.mark.asyncio
