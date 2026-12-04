@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import ast
 import io
+import re
 import token
 import tokenize
 from collections.abc import Mapping
 
 from marimo_export._json import JsonValue
 from marimo_export.errors import SpecError
+
+_NEWLINE = re.compile(r"\r\n|\r|\n")
 
 
 def ordinary_cell_code(
@@ -64,10 +67,15 @@ def ends_with_semicolon(code: str) -> bool:
 
 
 def _source_offset(code: str, lineno: int, byte_column: int) -> int:
-    lines = code.splitlines(keepends=True)
-    line_index = lineno - 1
-    prefix = lines[line_index].encode("utf-8")[:byte_column].decode("utf-8")
-    return sum(len(line) for line in lines[:line_index]) + len(prefix)
+    # Python source lines end only at \r\n, \r, or \n. `str.splitlines` also
+    # breaks at form feeds and Unicode separators that may appear in literals.
+    start = 0
+    for _ in range(lineno - 1):
+        newline = _NEWLINE.search(code, start)
+        assert newline is not None
+        start = newline.end()
+    prefix = code[start : start + byte_column].encode("utf-8")[:byte_column].decode("utf-8")
+    return start + len(prefix)
 
 
 def final_expression_bindings(code: str) -> frozenset[str]:
