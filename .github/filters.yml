@@ -1,162 +1,44 @@
-ci_control: &ci_control
-  - ".github/filters.yml"
-  - ".github/workflows/ci.yml"
+# Each list names the paths that can change one CI job's result.
+shared: &shared
+  - ".github/**"
+  - "protocols/recording/**"
+  - "tests/fixtures/**"
 
-pages_control: &pages_control
-  - ".github/filters.yml"
-  - ".github/workflows/pages.yml"
+python:
+  - *shared
+  - ".python-version"
+  - "plugin.json"
+  - "pyproject.toml"
+  - "uv.lock"
+  - "examples/**"
+  - "packages/python/**"
+  - "skills/**"
+  # One pytest module compares the Python reader with the JavaScript reader.
+  - "packages/js/**"
 
-javascript_workspace: &javascript_workspace
-  - ".github/actions/setup-js/**"
+javascript:
+  - *shared
+  - "knip.jsonc"
   - "package.json"
   - "pnpm-lock.yaml"
   - "pnpm-workspace.yaml"
   - "tsconfig.base.json"
   - "vite.config.ts"
-
-python_inputs: &python_inputs
-  - *ci_control
-  - "Makefile"
-  - ".python-version"
-  - "pyproject.toml"
-  - "uv.lock"
-  - "packages/python/pyproject.toml"
+  - "apps/**"
+  - "examples/**"
+  - "packages/js/**"
+  # The reader bundles the Python read program.
   - "packages/python/src/**"
-  - "packages/python/tests/**"
-  - "plugin.json"
-  - "skills/notebook-to-static-app/**"
-  - "examples/quickstart/*.py"
-  - "examples/quickstart/*.yaml"
-  - "examples/vite-vanilla/*.py"
-  - "examples/vite-vanilla/*.toml"
-  - "examples/vite-vanilla/*.yaml"
-  - "tests/fixtures/**"
-  - "protocols/recording/**"
-  - "!packages/python/tests/test_release.py"
-  - "!packages/python/tests/test_preview_release.py"
+  - "scripts/**"
+  - "tests/model-check/**"
 
-frontend_inputs: &frontend_inputs
-  - *ci_control
-  - *javascript_workspace
-  - "packages/*/package.json"
-  - "packages/*/src/**"
-  - "packages/*/tests/**"
-  - "packages/*/tsconfig.json"
-  - "packages/*/vite.config.ts"
-  - "!packages/python/**"
-  - "examples/vite-vanilla/package.json"
-  - "examples/vite-vanilla/index.html"
-  - "examples/vite-vanilla/src/**"
-  - "examples/vite-vanilla/tests/**"
-  - "examples/vite-vanilla/tsconfig.json"
-  - "examples/vite-vanilla/vite.config.ts"
-  - "examples/quickstart/package.json"
-  - "examples/quickstart/index.html"
-  - "examples/quickstart/src/**"
-  - "examples/quickstart/tests/**"
-  - "examples/quickstart/tsconfig.json"
-  - "examples/quickstart/vite.config.ts"
-  - "tests/fixtures/**"
-  - "protocols/recording/**"
-  - .github/workflows/publish.yml
-  - scripts/recover-release.mjs
-  - scripts/preview-version.sh
-  - scripts/preview-provenance.mjs
-  - scripts/require-preview-checks.sh
-  - scripts/publish-preview.sh
-  - scripts/smoke_npm_packages.mjs
-  - scripts/verify-npm.sh
-  - scripts/fixtures/npm-consumer/**
-
-documentation:
-  - "protocols/recording/README.md"
-  - "README.md"
-  - "CONTRIBUTING.md"
-  - "SECURITY.md"
-  - "AGENTS.md"
-  - "CLAUDE.md"
-  - "LICENSE"
+docs:
+  - "**/*.md"
   - "apps/docs/**"
-  - "development_docs/**"
   - "docs/**"
-  - "examples/**/*.md"
+
+release:
+  - ".release.json"
+  - "LICENSE"
   - "packages/*/LICENSE"
   - "packages/*/README.md"
-  - "skills/**/*.md"
-  - "skills/**/*.yaml"
-
-pages:
-  - "protocols/recording/**"
-  - *pages_control
-  - *javascript_workspace
-  - "apps/docs/**"
-  - "docs/**"
-  - ".python-version"
-  - "Makefile"
-  - "pyproject.toml"
-  - "uv.lock"
-  - "packages/python/**"
-  - "packages/js/**"
-  - "examples/vite-vanilla/**"
-  - "examples/quickstart/**"
-  - "!packages/python/tests/test_release.py"
-  - "!packages/python/tests/test_preview_release.py"
-
-quality:
-  - "**"
-  - "!README.md"
-  - "!CONTRIBUTING.md"
-  - "!SECURITY.md"
-  - "!AGENTS.md"
-  - "!CLAUDE.md"
-  - "!LICENSE"
-  - "!development_docs/**"
-  - "!docs/**"
-  - "!examples/**/*.md"
-  - "!packages/*/LICENSE"
-  - "!packages/*/README.md"
-  - "!skills/**/*.md"
-  - "!skills/**/*.yaml"
-
-python_contracts:
-  - *python_inputs
-
-frontend_contracts:
-  - *frontend_inputs
-
-distribution:
-  - "protocols/recording/**"
-  - *ci_control
-  - *javascript_workspace
-  - ".github/workflows/publish.yml"
-  - ".python-version"
-  - "LICENSE"
-  - "Makefile"
-  - "pyproject.toml"
-  - "uv.lock"
-  - "packages/js/LICENSE"
-  - "packages/js/README.md"
-  - "packages/js/package.json"
-  - "packages/js/src/**"
-  - "packages/js/tests/*.mjs"
-  - "packages/js/tsconfig.json"
-  - "packages/js/vite.config.ts"
-  - "packages/python/LICENSE"
-  - "packages/python/README.md"
-  - "packages/python/pyproject.toml"
-  - "packages/python/src/**"
-  - "plugin.json"
-  - "scripts/**"
-  - "skills/notebook-to-static-app/**"
-release_contracts:
-  - *ci_control
-  - .github/workflows/publish.yml
-  - scripts/**
-  - packages/python/tests/test_release.py
-  - packages/python/tests/test_preview_release.py
-  - pyproject.toml
-  - uv.lock
-  - package.json
-  - packages/js/package.json
-  - packages/python/pyproject.toml
-  - packages/python/tests/conftest.py
