@@ -19,9 +19,10 @@ uv add marimo-export "marimo==0.26.0"
 The workspace tests the official [marimo 0.26.0 release](https://pypi.org/project/marimo/0.26.0/)
 as the notebook host. Follow that release's Python requirements in the
 notebook environment. The client discovers the host's protocol version and
-checks which operations the notebook permits. A more recent host can
-serve compatible operations. `open_host(command=...)` selects a different
-executable for that notebook. See [Host client](python/host-client).
+checks which operations the notebook permits. Any Host Protocol v1 server can
+serve compatible operations. Use `open_host(launcher=MarimoLauncher(command=...))`
+to select a different marimo executable, or `SubprocessLauncher` for another
+Host Protocol v1 server. See [Host client](python/host-client).
 
 ## Recording and browser compatibility
 

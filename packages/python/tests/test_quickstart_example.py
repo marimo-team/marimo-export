@@ -1,4 +1,3 @@
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -49,10 +48,7 @@ def test_quickstart_records_two_report_windows(tmp_path: Path) -> None:
     recording = open_recording(target)
     recording.verify()
     for name, days in (("weekly", 7), ("monthly", 30)):
-        state = recording.resolve({"days": days})
-        assert state == recording.state(name)
-        assert json.loads(recording.media(state.reads["summary"].media)) == {
-            "days": days,
-            "label": f"Last {days} days",
-        }
-        assert f"Last {days} days" in recording.media(state.reads["report"].media).decode()
+        state = recording.state({"days": days})
+        assert name in state.names
+        assert state.read("summary").json() == {"days": days, "label": f"Last {days} days"}
+        assert f"Last {days} days" in state.read("report").text()

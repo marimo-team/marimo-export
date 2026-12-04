@@ -117,13 +117,11 @@ dist/report/
 Put the reader in `read_report.py`.
 
 ```python
-import json
-
-from marimo_export.recording import open_recording
+from marimo_export import open_recording
 
 report = open_recording("dist/report")
 monthly = report.state("monthly")
-print(json.loads(report.media(monthly.reads["summary"].media)))
+print(monthly.read("summary").json())
 ```
 
 Run `uv run python read_report.py` to print the monthly summary.

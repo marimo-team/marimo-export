@@ -3,28 +3,34 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping, Sequence
+import re
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import msgspec
 
 from marimo_export._config_file import load_config
 from marimo_export.delivery import preflight_recording_destination
 from marimo_export.errors import SpecError
-from marimo_export.host import HostClient, open_host
-from marimo_export.recorder import ReadSpec, record
+from marimo_export.host import HostAdapter, HostClient, HostDrivers, LaunchOptions, open_host
+from marimo_export.operation import export, settled
+from marimo_export.recorder import record
 from marimo_export.recording import Recording, RecordingLimits
 from marimo_export.spec import StateSpace
-from marimo_export.values import Size
+from marimo_export.values import ReadSpec, Rules, Size, Transform
 from marimo_export.wire import portable_json
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 
 class _Read(msgspec.Struct, forbid_unknown_fields=True):
     variable: str
     pointer: str = ""
+    transform: str | None = None
     accept: tuple[str, ...] = ()
     size: dict[str, float] | None = None
 
@@ -34,6 +40,7 @@ class _PlanFile(msgspec.Struct, forbid_unknown_fields=True):
     states: dict[str, dict[str, Any]] = msgspec.field(default_factory=dict)
     matrix: dict[str, list[Any]] = msgspec.field(default_factory=dict)
     reads: dict[str, _Read] = msgspec.field(default_factory=dict)
+    rules: tuple[str, ...] = ()
     outputs: Literal["all"] | tuple[str, ...] = "all"
     ordinary: tuple[str, ...] = ()
     widgets: bool | None = None
@@ -43,10 +50,11 @@ class _PlanFile(msgspec.Struct, forbid_unknown_fields=True):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class RecordingPlan:
-    """State space, named reads, output selection and budgets for a recording."""
+    """State space, named reads, session rules, output selection and budgets for a recording."""
 
     states: StateSpace | None = None
     reads: Mapping[str, ReadSpec] = field(default_factory=dict)
+    rules: tuple[Rules, ...] = ()
     outputs: Literal["all"] | tuple[str, ...] = "all"
     ordinary: tuple[str, ...] = ()
     widgets: bool | None = None
@@ -62,6 +70,9 @@ class RecordingPlan:
         ):
             raise TypeError("reads must map nonempty names to ReadSpec instances.")
         object.__setattr__(self, "reads", MappingProxyType(dict(self.reads)))
+        if isinstance(self.rules, Rules) or any(not isinstance(item, Rules) for item in self.rules):
+            raise TypeError("rules must be a sequence of Rules.")
+        object.__setattr__(self, "rules", tuple(self.rules))
         if self.outputs != "all":
             object.__setattr__(self, "outputs", _names(self.outputs, "outputs"))
         object.__setattr__(self, "ordinary", _names(self.ordinary, "ordinary"))
@@ -74,7 +85,11 @@ class RecordingPlan:
 
     @classmethod
     def from_file(cls, path: str | os.PathLike[str]) -> RecordingPlan:
-        """Load a strict JSON or YAML recording plan."""
+        """Load a strict JSON or YAML recording plan.
+
+        Rules files and transform files resolve relative to the plan's folder.
+        """
+        folder = Path(path).parent
         try:
             value = portable_json(load_config(path, label="recording plan"), "recording plan")
             if not isinstance(value, dict):
@@ -93,18 +108,22 @@ class RecordingPlan:
                     name: ReadSpec(
                         read.variable,
                         read.pointer,
+                        None
+                        if read.transform is None
+                        else _transform_reference(read.transform, folder),
                         read.accept,
                         Size(**read.size) if read.size is not None else None,
                     )
                     for name, read in parsed.reads.items()
                 },
+                rules=tuple(Rules.from_file(folder / rules) for rules in parsed.rules),
                 outputs=parsed.outputs,
                 ordinary=parsed.ordinary,
                 widgets=parsed.widgets,
                 include_code=parsed.include_code,
                 limits=RecordingLimits(**parsed.limits),
             )
-        except (TypeError, ValueError) as error:
+        except (OSError, TypeError, ValueError) as error:
             raise SpecError(f"Invalid recording plan {path}: {error}") from error
 
     async def record(
@@ -114,21 +133,39 @@ class RecordingPlan:
         destination: str | os.PathLike[str],
         *,
         replace: bool = False,
+        restore: bool = True,
+        adapters: Iterable[HostAdapter] = (),
+        drivers: HostDrivers | None = None,
     ) -> Recording:
-        """Apply this plan to an initialized host notebook."""
+        """Apply this plan to an initialized host notebook through the resolved drivers."""
         return await record(
             host,
             notebook_id,
             destination,
             states=self.states,
             reads=self.reads,
+            rules=self.rules,
             outputs=self.outputs,
             ordinary=self.ordinary,
             widgets=self.widgets,
             include_code=self.include_code,
             limits=self.limits,
             replace=replace,
+            restore=restore,
+            adapters=adapters,
+            drivers=drivers,
         )
+
+
+_TRANSFORM_FILE = re.compile(r"(?P<file>.+\.py):(?P<call>[A-Za-z_][A-Za-z0-9_]*)")
+
+
+def _transform_reference(text: str, folder: Path) -> Transform:
+    """Return the transform that `file.py:function` names in `folder`, or an inline expression."""
+    reference = _TRANSFORM_FILE.fullmatch(text)
+    if reference is None:
+        return Transform(text)
+    return Transform.from_file(folder / reference["file"], reference["call"])
 
 
 def _names(values: Sequence[str], label: str) -> tuple[str, ...]:
@@ -154,25 +191,45 @@ async def record_notebook(
     destination: str | os.PathLike[str],
     *,
     plan: RecordingPlan | None = None,
-    command: Sequence[str] = ("marimo",),
-    startup_timeout: float = 60.0,
-    timeout: float = 60.0,
-    cache_cells: bool | None = None,
     replace: bool = False,
+    adapters: Iterable[HostAdapter] = (),
+    drivers: HostDrivers | None = None,
+    **launch: Unpack[LaunchOptions],
 ) -> Recording:
-    """Run a private copy of a notebook, record it, and close the owned host."""
+    """Run a private copy of a notebook, record it, and close the owned host.
+
+    `launch` takes the `open_host` launch options, including `launcher`.
+    `adapters` and `drivers` bind the host's capability drivers. Host
+    requests time out after 60 seconds unless `timeout` is given.
+    """
     if plan is not None and not isinstance(plan, RecordingPlan):
         raise TypeError("plan must be a RecordingPlan.")
     selected = RecordingPlan() if plan is None else plan
     source = _notebook_file(notebook)
     preflight_recording_destination(destination, replace=replace, sources=(source,))
-    async with open_host(
-        source,
-        command=command,
-        startup_timeout=startup_timeout,
-        timeout=timeout,
-        cache_cells=cache_cells,
-    ) as (host, (notebook_id,)):
-        await host.start(notebook_id)
-        await host.run_cells(notebook_id)
-        return await selected.record(host, notebook_id, destination, replace=replace)
+    launch.setdefault("timeout", 60.0)
+
+    async def own() -> Recording:
+        with export(joinable=True) as reporter:
+            reporter.phase("launch")
+            async with open_host(
+                source, copy=True, adapters=adapters, drivers=drivers, **launch
+            ) as (host, (notebook_id,)):
+                try:
+                    reporter.phase("run")
+                    reporter.host(notebook_id=notebook_id)
+                    runtime = await host.start(notebook_id)
+                    reporter.host(runtime_id=runtime.get("id"))
+                    await host.run_cells(
+                        notebook_id,
+                        submitted=lambda run: reporter.host(
+                            runtime_id=run.get("runtime_id"), run_id=run.get("id")
+                        ),
+                    )
+                    return await selected.record(
+                        host, notebook_id, destination, replace=replace, restore=False
+                    )
+                finally:
+                    reporter.phase("cleanup")
+
+    return await settled(own)

@@ -81,6 +81,13 @@ def parser() -> ArgumentParser:
             default=None,
             help="override the owned host's automatic cell cache setting",
         )
+        command.add_argument(
+            "--share-cache",
+            action=argparse.BooleanOptionalAction,
+            default=True,
+            help="link the private copy's computation cache to the notebook folder's cache "
+            "(default: on)",
+        )
     for command in (record, inspect, hosts, capture):
         command.add_argument(
             "--timeout",

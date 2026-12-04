@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from marimo_export.cli import main
+from marimo_export.host.marimo import MarimoLauncher
 from marimo_export.recording import open_recording
 
 _FIXTURE = Path(__file__).resolve().parents[3] / "protocols/recording/fixtures/report"
@@ -76,8 +77,8 @@ def test_cli_records_and_inspects_external_notebook(tmp_path: Path) -> None:
     created = cli("record", str(notebook), "--plan", str(plan), "--output", str(destination))
     assert created == cli("verify", str(destination))
     recording = open_recording(destination)
-    assert recording.manifest.outputs == ()
-    assert recording.media(recording.default_state.reads["count"].media) == b"42"
+    assert recording.outputs == ()
+    assert recording.state().read("count").bytes == b"42"
 
 
 @pytest.mark.application
@@ -99,7 +100,7 @@ async def test_capture_uses_the_discovered_host_without_owning_its_runtime(tmp_p
         encoding="utf-8",
     )
     destination = tmp_path / "capture"
-    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (
+    async with open_host(notebook, launcher=MarimoLauncher((sys.executable, "-m", "marimo"))) as (
         host,
         (notebook_id,),
     ):
@@ -132,7 +133,7 @@ async def test_capture_uses_the_discovered_host_without_owning_its_runtime(tmp_p
         )
         assert runtime["state"]["status"] == "ready"
     recording = open_recording(destination)
-    assert recording.media(recording.default_state.reads["number"].media) == b"17"
+    assert recording.state().read("number").bytes == b"17"
 
 
 @pytest.mark.parametrize("replace_source", [False, True], ids=["occupied", "source-parent"])
@@ -168,3 +169,33 @@ def test_rejected_destination_prevents_notebook_execution(
     assert notebook.read_bytes() == authored
     assert sibling.read_text(encoding="utf-8") == "authored input"
     assert not marker.exists()
+
+
+@pytest.mark.application
+@pytest.mark.parametrize("command", ["record", "inspect"])
+@pytest.mark.parametrize(
+    ("flags", "shared"), [((), True), (("--no-share-cache",), False)], ids=["default", "opt-out"]
+)
+def test_owned_host_shares_the_cell_cache_with_the_notebook_folder(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    flags: tuple[str, ...],
+    shared: bool,
+) -> None:
+    monkeypatch.delenv("PYTHONPYCACHEPREFIX", raising=False)
+    monkeypatch.setenv(
+        "PATH", os.pathsep.join((str(Path(sys.executable).parent), os.environ["PATH"]))
+    )
+    source = tmp_path / "notebook"
+    source.mkdir()
+    notebook = source / "analysis.py"
+    notebook.write_text(
+        "import marimo\napp = marimo.App()\n@app.cell\ndef _():\n"
+        "    total = 42\n    return (total,)\n",
+        encoding="utf-8",
+    )
+    output = ("--output", str(tmp_path / "recording")) if command == "record" else ()
+    assert main([command, str(notebook), *output, "--cache-cells", *flags, "--json"]) == 0
+    cache = source / "__marimo__" / "cache"
+    assert (cache.is_dir() and any(path.is_file() for path in cache.rglob("*"))) is shared

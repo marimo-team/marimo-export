@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
@@ -18,6 +18,8 @@ if TYPE_CHECKING:
 
 _TOKEN = re.compile(rb'<marimo-server-token\b[^>]*\bdata-token="([^"]+)"')
 _REPLAY_LIMIT = 64 * 1024 * 1024
+# These responses reject a command before it reaches the kernel.
+REFUSED = frozenset({400, 401, 403, 404, 409, 422, 501})
 
 
 class EditorWrite:
@@ -30,8 +32,7 @@ class EditorWrite:
         try:
             await host.request("POST", self.path, body=self.body, headers=headers, editor=True)
         except HostError as error:
-            # These editor responses reject the command before it reaches the kernel.
-            if error.status in {400, 401, 403, 404, 409, 422, 501}:
+            if error.status in REFUSED:
                 self.submitted = False
             raise
 
@@ -44,8 +45,8 @@ class EditorWidgets:
     @asynccontextmanager
     async def _open(
         self, notebook_id: str, runtime_id: str | None
-    ) -> AsyncIterator[tuple[str, JsonObject, JsonObject, AsyncIterator[HostEvent]]]:
-        path = await self.host._notebook_file(notebook_id)
+    ) -> AsyncGenerator[tuple[str, JsonObject, JsonObject, AsyncIterator[HostEvent]], None]:
+        path = str(await self.host.notebook_path(notebook_id))
         session_id = self.host.new_key()
         params = {
             "session_id": session_id,

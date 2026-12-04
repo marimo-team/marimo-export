@@ -5,11 +5,12 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal, TypeVar
+from typing import Annotated, Any, Literal, TypeAlias, TypeVar
 
 import msgspec
 
 from marimo_export._json import decode_json
+from marimo_export.errors import MarimoExportError
 from marimo_export.wire import canonical_json_bytes
 
 MAX_MANIFEST_BYTES = 16 * 1024 * 1024
@@ -22,6 +23,7 @@ _TOKEN = r"[a-z0-9][a-z0-9!#$&^_.+-]{0,126}"
 _MIME = re.compile(f"{_TOKEN}/{_TOKEN}")
 _NAMESPACE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+")
 _DIGEST = re.compile(r"[a-f0-9]{64}")
+_LANGUAGE = re.compile(r"[a-z][a-z0-9_+-]{0,31}")
 _BAD_FILE_CHAR = re.compile(r"[\x00-\x1f\x7f:#?%\\]")
 
 
@@ -40,8 +42,47 @@ class RecordingLimits:
                 raise ValueError(f"{name} must be a nonnegative safe integer.")
 
 
-class RecordingError(ValueError):
-    """A recording document, referenced file, or input vector is invalid."""
+RecordingErrorCode: TypeAlias = Literal[
+    "not_found", "integrity", "limit_exceeded", "invalid_format", "read_problem", "not_acceptable"
+]
+
+
+@dataclass(frozen=True, slots=True)
+class ReadProblem:
+    """The host's structured answer that a state recorded instead of a value."""
+
+    type: str
+    title: str
+    status: int
+    detail: str | None = None
+
+
+class RecordingError(MarimoExportError):
+    """A recording is missing, corrupt, too large, malformed, or lacks a selection.
+
+    `code` names the failure: `not_found` for a missing recording or selection,
+    `integrity` for bytes that disagree with their reference, `limit_exceeded`
+    for a byte budget, `invalid_format` for a document outside the format,
+    `read_problem` for a read that the state recorded as a host problem, and
+    `not_acceptable` for a read whose recorded answer matches none of the
+    requested media types. `problem` holds the recorded problem, or the 406
+    problem of a refused request, and `available` lists the accept entries
+    the read can answer.
+    """
+
+    code: RecordingErrorCode  # ty: ignore[incompatible-mutable-override]  # pyrefly: ignore[bad-override-mutable-attribute]
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: RecordingErrorCode = "invalid_format",
+        problem: ReadProblem | None = None,
+        available: tuple[str, ...] = (),
+    ) -> None:
+        super().__init__(message, code=code)
+        self.problem = problem
+        self.available = available
 
 
 class _Record(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
@@ -68,16 +109,28 @@ class Media(BlobRef, frozen=True):
             raise RecordingError("Expected a concrete lowercase media type.")
 
 
-class Event(_Record, frozen=True):
+class EventRecord(_Record, frozen=True):
     kind: _Name
     data: dict[str, Any]
     id: str | None
 
 
-class Provenance(_Record, frozen=True):
+class SourceRecord(_Record, frozen=True):
+    language: str
+    sha256: str
+
+    def __post_init__(self) -> None:
+        if _LANGUAGE.fullmatch(self.language) is None:
+            raise RecordingError("Expected a lowercase source language name.")
+        if _DIGEST.fullmatch(self.sha256) is None:
+            raise RecordingError("Expected a lowercase SHA-256 digest.")
+
+
+class ProvenanceRecord(_Record, frozen=True):
     notebook_id: _Name
     source: str | None
     document_etag: str | None
+    rules: tuple[SourceRecord, ...]
 
 
 class Extension(_Record, frozen=True):
@@ -85,17 +138,18 @@ class Extension(_Record, frozen=True):
     media: dict[_Name, Media]
 
 
-class Revision(_Record, frozen=True):
+class RevisionRecord(_Record, frozen=True):
     execution_id: _Name
     update: _Integer
 
 
-class _ReadBinding(_Record, frozen=True):
+class _ReadRecord(_Record, frozen=True, kw_only=True):
     variable: _Name
     variable_id: _Name
     pointer: str
+    transform: SourceRecord | msgspec.UnsetType = msgspec.UNSET
     accept: tuple[str, ...]
-    revision: Revision
+    revision: RevisionRecord
 
     def __post_init__(self) -> None:
         if self.pointer and (
@@ -115,32 +169,35 @@ class _ReadBinding(_Record, frozen=True):
             raise RecordingError("Expected up to 32 distinct accepted media types.")
 
 
-class RecordedRead(_ReadBinding, frozen=True):
+class RecordedRead(_ReadRecord, frozen=True, kw_only=True):
+    accepted: str
     media: Media
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        if self.accept and "*/*" not in self.accept and self.media.mimetype not in self.accept:
-            raise RecordingError("The recorded media type must satisfy the read's accept list.")
+        if self.accepted not in (self.accept or ("*/*",)):
+            raise RecordingError("The accepted entry must be one of the read's accept list.")
+        if self.accepted != "*/*" and self.media.mimetype != self.accepted:
+            raise RecordingError("Data media must have the media type of its accepted entry.")
 
 
-class ReadProblem(_Record, frozen=True, omit_defaults=True):
+class ReadProblemRecord(_Record, frozen=True, omit_defaults=True):
     type: _Name
     title: _Name
-    status: Literal[400, 404, 406, 409]
+    status: Literal[404, 406, 413]
     detail: str | msgspec.UnsetType = msgspec.UNSET
 
 
-class RecordedReadProblem(_ReadBinding, frozen=True):
-    problem: ReadProblem
+class RecordedReadProblem(_ReadRecord, frozen=True, kw_only=True):
+    problem: ReadProblemRecord
 
 
-class Control(_Record, frozen=True):
+class ControlRecord(_Record, frozen=True):
     object_id: _Name
     domain: dict[str, Any] | None
 
 
-class WidgetState(_Record, frozen=True):
+class WidgetRecord(_Record, frozen=True):
     runtime_id: _Name
     values: dict[str, Any]
     models: tuple[Any, ...]
@@ -154,8 +211,8 @@ class StateEntry(_Record, frozen=True):
 
 class Manifest(_Record, frozen=True):
     version: Literal[1]
-    provenance: Provenance
-    catalog: tuple[Event, ...]
+    provenance: ProvenanceRecord
+    catalog: tuple[EventRecord, ...]
     inputs: dict[_Name, Literal["ordinary", "control"]]
     outputs: Literal["all"] | tuple[_Name, ...]
     states: tuple[StateEntry, ...]
@@ -187,9 +244,9 @@ class Manifest(_Record, frozen=True):
 
 
 class RecordedState(_Record, frozen=True, omit_defaults=True):
-    notebook: tuple[Event, ...]
-    controls: dict[_Name, Control]
-    widgets: WidgetState | None
+    notebook: tuple[EventRecord, ...]
+    controls: dict[_Name, ControlRecord]
+    widgets: WidgetRecord | None
     reads: dict[_Name, RecordedRead]
     files: dict[str, Media]
     extensions: dict[str, Extension]
@@ -220,7 +277,7 @@ def extension_media(extensions: dict[str, Extension]) -> Iterator[Media]:
         yield from extension.media.values()
 
 
-def _snapshot(events: tuple[Event, ...]) -> None:
+def _snapshot(events: tuple[EventRecord, ...]) -> None:
     if (
         not events
         or events[-1].kind != "ready"

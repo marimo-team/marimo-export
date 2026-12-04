@@ -61,12 +61,23 @@ def main(expected_version: str | None = None, browser_package: Path | None = Non
     if any(requirement.name == "marimo" for requirement in requirements):
         raise RuntimeError("The host client wheel depends on the notebook runtime.")
 
-    from marimo_export import RecordingPlan, open_recording, record_notebook
+    from marimo_export import RecordingPlan, is_text, negotiate, open_recording, record_notebook
     from marimo_export import agent as export_agent
-    from marimo_export.host import discover_hosts, read_program_source
+    from marimo_export.host import (
+        HostAdapter,
+        SubprocessLauncher,
+        discover_hosts,
+        read_program_source,
+        register_adapter,
+    )
+    from marimo_export.host.marimo import MarimoAdapter
 
     if not callable(record_notebook) or not callable(RecordingPlan.from_file):
         raise RuntimeError("The wheel must provide the standalone recording API.")
+    if not callable(register_adapter) or not isinstance(MarimoAdapter(), HostAdapter):
+        raise RuntimeError("The wheel must expose the host adapter SPI and built-in MarimoAdapter.")
+    if not callable(SubprocessLauncher):
+        raise RuntimeError("The wheel must expose SubprocessLauncher.")
     if "marimo" in sys.modules:
         raise RuntimeError("The host client imported the notebook runtime.")
     if browser_package is not None:
@@ -78,8 +89,11 @@ def main(expected_version: str | None = None, browser_package: Path | None = Non
     fixture = Path(__file__).resolve().parents[1] / "protocols/recording/fixtures/report"
     recording = open_recording(fixture)
     recording.verify()
-    if recording.media(recording.state("weekly").reads["total"].media) != b"42":
+    total = recording.state("weekly").read("total", accept=["application/json"])
+    if total.bytes != b"42" or not is_text(total.mimetype):
         raise RuntimeError("The installed recording reader returned the wrong value.")
+    if negotiate(["*/*"], ["application/json", "*/*"]) != 1:
+        raise RuntimeError("The installed negotiate chose the wrong offer.")
 
     plugin = export_agent.agent_plugin()
     if plugin.manifest.name != "marimo-export" or plugin.manifest.issues:
