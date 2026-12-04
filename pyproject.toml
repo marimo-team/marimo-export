@@ -5,7 +5,14 @@ members = ["examples/vite-vanilla", "packages/python"]
 constraint-dependencies = ["marimo==0.26.0", "pymdown-extensions>=11.0.1"]
 
 [dependency-groups]
-dev = ["ruff>=0.15", "tomli>=2.3.1; python_version < '3.11'", "ty>=0.0.39"]
+dev = [
+  "pyrefly>=1.5.1",
+  "ruff>=0.17.6",
+  "ty>=1.0.0",
+  "types-jsonschema>=4.23",
+  "types-psutil>=7.2",
+  "types-PyYAML>=6.0.12",
+]
 test = [
   "altair>=5",
   "anywidget>=0.9",
@@ -39,5 +46,12 @@ select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "TID251"]
 [tool.ruff.lint.per-file-ignores]
 "packages/python/tests/**/*.py" = ["TID251"]
 
+[tool.ty.environment]
+python-platform = "all"
+
 [tool.ty.src]
 include = ["packages/python/src", "packages/python/tests"]
+
+[tool.pyrefly]
+project-includes = ["packages/python/src", "packages/python/tests"]
+python-platform = "linux"

@@ -94,7 +94,7 @@ def _macos_xattr_identity(path: Path) -> tuple[tuple[bytes, bytes], ...]:
     if actual < 0:
         error = ctypes.get_errno()
         raise OSError(error, os.strerror(error), path)
-    names = sorted(name for name in bytes(buffer.raw[:actual]).split(b"\0") if name)
+    names = sorted(name for name in buffer.raw[:actual].split(b"\0") if name)
     result: list[tuple[bytes, bytes]] = []
     for name in names:
         value_size = get_attribute(encoded_path, name, None, 0, 0, nofollow)
@@ -162,45 +162,45 @@ def _posix_acl(path: Path) -> bytes | None:
         if copy_acl(buffer, acl, size) < 0:
             error = ctypes.get_errno()
             raise OSError(error, os.strerror(error), path)
-        return bytes(buffer.raw)
+        return buffer.raw
     finally:
         free_acl(acl)
 
 
 def _windows_security_descriptor(path: Path) -> bytes | None:
-    if os.name != "nt":
-        return None
-    from ctypes import wintypes
+    if sys.platform == "win32":
+        from ctypes import wintypes
 
-    security_information = 0x00000001 | 0x00000002 | 0x00000004
-    library = ctypes.WinDLL("advapi32", use_last_error=True)
-    get_security = library.GetFileSecurityW
-    get_security.argtypes = (
-        wintypes.LPCWSTR,
-        wintypes.DWORD,
-        wintypes.LPVOID,
-        wintypes.DWORD,
-        ctypes.POINTER(wintypes.DWORD),
-    )
-    get_security.restype = wintypes.BOOL
-    required = wintypes.DWORD()
-    ctypes.set_last_error(0)
-    get_security(str(path), security_information, None, 0, ctypes.byref(required))
-    error = ctypes.get_last_error()
-    if error in {1, 50}:
-        return None
-    if error != 122:
-        raise ctypes.WinError(error)
-    buffer = ctypes.create_string_buffer(required.value)
-    if not get_security(
-        str(path),
-        security_information,
-        buffer,
-        required.value,
-        ctypes.byref(required),
-    ):
-        raise ctypes.WinError(ctypes.get_last_error())
-    return bytes(buffer.raw[: required.value])
+        security_information = 0x00000001 | 0x00000002 | 0x00000004
+        library = ctypes.WinDLL("advapi32", use_last_error=True)
+        get_security = library.GetFileSecurityW
+        get_security.argtypes = (
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD),
+        )
+        get_security.restype = wintypes.BOOL
+        required = wintypes.DWORD()
+        ctypes.set_last_error(0)
+        get_security(str(path), security_information, None, 0, ctypes.byref(required))
+        error = ctypes.get_last_error()
+        if error in {1, 50}:
+            return None
+        if error != 122:
+            raise ctypes.WinError(error)
+        buffer = ctypes.create_string_buffer(required.value)
+        if not get_security(
+            str(path),
+            security_information,
+            buffer,
+            required.value,
+            ctypes.byref(required),
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return buffer.raw[: required.value]
+    return None
 
 
 def _digest(value: bytes | None) -> bytes | None:

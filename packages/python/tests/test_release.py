@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 from base64 import b64encode
 from collections.abc import Callable
@@ -97,15 +98,15 @@ def _write_command(path: Path, source: str) -> None:
 
 
 def _bash() -> str:
-    if os.name != "nt":
-        return "bash"
-    git = shutil.which("git")
-    if git is None:
-        raise RuntimeError("Git is required to locate Bash on Windows")
-    bash = Path(git).resolve().parents[1] / "bin" / "bash.exe"
-    if not bash.is_file():
-        raise RuntimeError("Git Bash is unavailable")
-    return str(bash)
+    if sys.platform == "win32":
+        git = shutil.which("git")
+        if git is None:
+            raise RuntimeError("Git is required to locate Bash on Windows")
+        bash = Path(git).resolve().parents[1] / "bin" / "bash.exe"
+        if not bash.is_file():
+            raise RuntimeError("Git Bash is unavailable")
+        return str(bash)
+    return "bash"
 
 
 def _run_release_check(
@@ -474,7 +475,7 @@ def test_pypi_verification_matches_the_exact_local_artifacts(tmp_path: Path) -> 
     sdist = tmp_path / f"marimo_export-{version}.tar.gz"
     wheel.write_bytes(b"wheel")
     sdist.write_bytes(b"source")
-    metadata = {
+    metadata: dict[str, Any] = {
         "info": {"version": version},
         "urls": [
             {"filename": wheel.name, "digests": {"sha256": sha256(b"wheel").hexdigest()}},

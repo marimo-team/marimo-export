@@ -61,7 +61,11 @@ knip: ## Check unused JavaScript and TypeScript files, exports, and dependencies
 
 typecheck: ## Type-check every Python and TypeScript package.
 	$(VP) run -r typecheck
-	uv run --group test ty check packages/python
+	@# The distribution supports Python 3.10. The locked workspace that runs the tests starts at 3.11.
+	uv run --group test ty check --python-version 3.10 packages/python/src
+	uv run --group test ty check --python-version 3.11 packages/python/tests
+	uv run --group test pyrefly check --python-version 3.10 packages/python/src
+	uv run --group test pyrefly check --python-version 3.11 --search-path packages/python/tests packages/python/tests
 
 test: ## Run Python, browser reader, skill, and example tests.
 	$(VP) run -r test

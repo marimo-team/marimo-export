@@ -23,7 +23,7 @@ it and record the reason beside it.
 
 | Task                                                                    | Command                                                                        |
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Check Python types                                                      | `uv run --group test ty check packages/python`                                 |
+| Check Python types with ty and [Pyrefly](https://pyrefly.org/)          | `make typecheck`                                                               |
 | Run recording reader tests                                              | `uv run --group test pytest -q packages/python/tests/test_recording_reader.py` |
 | Run JavaScript reader and portable JSON tests                           | `pnpm --filter @marimo-team/marimo-export test`                                |
 | Check workspace dependencies and exports with [Knip](https://knip.dev/) | `make knip`                                                                    |
