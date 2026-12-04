@@ -1,13 +1,12 @@
 ---
-title: "Choose states and reads"
-description: "Write a plan for named states, matrices, selected cells, and typed variable reads."
+title: "Choose states and matrices"
+description: "Declare state rows, Cartesian matrices, controls, ordinary inputs, and cell outputs in a recording plan."
 ---
 
-# Choose states and reads
+# Choose states and matrices
 
-Start with the question a reader will ask. If a page switches between a weekly
-and a monthly report, record those two positions of the `days` slider. Use a
-matrix when every combination of the listed values should be selectable.
+Declare named state rows, Cartesian matrices, controls, ordinary inputs, and
+selected cell outputs in a YAML or JSON recording plan.
 
 ```yaml
 default_state: weekly
@@ -20,40 +19,87 @@ reads:
   label: { variable: summary, pointer: /label, accept: [application/json] }
 ```
 
-The vector for seven days appears as both `weekly` and a matrix alias.
-The recorder writes that state once. The other two vectors each have their
-own state. A read named `label` selects the `label` field of `summary`.
-It stays accessible even though the plan omits displayed cell outputs.
+This plan produces three states: `{"days": 7}` (carrying the alias `weekly`
+alongside its matrix alias), `{"days": 14}`, and `{"days": 30}`. Identical
+input vectors are recorded once and preserve every alias pointing to them.
 
-Inspect your notebook to find its variable names and cell IDs.
+Inspect a notebook to discover its cell IDs, variable names, and control
+domains before writing a recording plan:
 
 ```bash
 uv run marimo-export inspect report.py --json
 ```
 
-Inspection starts the notebook on a private host. Use the reported cell IDs
-in `outputs` for a book or report that needs selected displayed cells.
-The recorder follows local file references in the retained presentations.
+```json
+{
+  "ok": true,
+  "result": {
+    "notebook_id": "nb-d280v1kms88pbjnw",
+    "cells": [
+      { "id": "Hbol", "name": "_" },
+      { "id": "MJUe", "name": "_" },
+      { "id": "vblA", "name": "_" },
+      { "id": "bkHC", "name": "_" }
+    ],
+    "variables": [
+      { "id": "...-variable-days", "name": "days", "type": "slider" },
+      { "id": "...-variable-summary", "name": "summary", "type": "dict" }
+    ],
+    "controls": [
+      {
+        "name": "days",
+        "object_id": "MJUe-0",
+        "domain": { "kind": "range", "start": 1, "stop": 30, "step": 1 },
+        "initial": 7
+      }
+    ]
+  }
+}
+```
 
-## Choose inputs
+## Control inputs and ordinary inputs
 
-A control takes its frontend value. A checkbox accepts a boolean. A
-single-select dropdown can send a list holding its selected option. Inspect
-the control's domain and current frontend value before declaring rows.
+A **control** accepts its frontend value. For example, a checkbox accepts a
+boolean (`true` or `false`), and a single-select dropdown can expect a list
+holding the selected option (`["weekly"]`). Check each control's `domain` and
+`initial` value in `inspect --json` before writing state rows.
 
-For an ordinary Python variable, add its name to `ordinary` and provide
-its values in `states` or `matrix`. The recorder resolves its defining
-cell and reruns it with the requested value on an owned private notebook.
-A borrowed host can drive granted widget inputs. For programmatic discovery
-of finite domains, see [Record notebook states](../reference/recorder#selecting-inputs).
+To vary an **ordinary input** (a plain Python variable rather than a marimo UI
+control), list its name under `ordinary` and assign its values in `states` or
+`matrix`:
 
-## Choose a representation
+```yaml
+default_state: daily
+ordinary: [interval]
+states:
+  daily: {}
+  weekly:
+    interval: 1wk
+```
 
-List accepted media types in preference order. A page can request
-`image/svg+xml` followed by `image/png` for a figure. Inspect the returned
-`mimetype` before displaying it. Put rendering libraries in the environment
-that executes the notebook. For example, [vl-convert-python](https://pypi.org/project/vl-convert-python/)
-renders a Vega-Lite chart as an image.
+Ordinary inputs edit the variable's defining cell on an owned private notebook
+copy. Use `marimo-export record` for plans with `ordinary` entries. A borrowed
+host (`marimo-export capture`) supports granted controls only.
 
-The [recording plan reference](../reference/recording-plan) defines the fields
-and defaults.
+For how baselines, deduplication, and input types work, see
+[States and inputs](../concepts/states-and-inputs). For programmatic discovery
+of finite control domains, see
+[Recorder: Selecting inputs](../reference/recorder#selecting-inputs).
+
+## Select cell outputs
+
+Use `outputs` to choose which authored cells keep their cell output and console
+items in each state's notebook snapshot:
+
+- `outputs: all` (default) captures every cell's output and console.
+- `outputs: [vblA, bkHC]` captures only the listed cell IDs reported by `inspect`.
+- `outputs: []` omits all cell outputs and console items while keeping the
+  notebook snapshot structure and all named reads.
+
+The recorder copies local file references found in selected cell outputs into
+the recording's verified media.
+
+To select nested values, apply transforms, or request specific media types for
+named reads, continue to
+[Read values with transforms and rules](read-values). For every plan field and
+default, see the [recording plan reference](../reference/recording-plan).

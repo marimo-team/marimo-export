@@ -19,32 +19,28 @@ interface DocumentationSection {
 
 const introductionItems = [
   { text: "marimo-export", link: "/" },
-  { text: "Overview", link: "/overview" },
+  { text: "What is marimo-export?", link: "/overview" },
   { text: "When to use marimo-export", link: "/why" },
   { text: "Get started", link: "/guide/getting-started" },
 ] satisfies ReadonlyArray<NavigationItem>;
 
+const conceptItems = [
+  { text: "States and inputs", link: "/concepts/states-and-inputs" },
+  { text: "Reads and representations", link: "/concepts/outputs-and-representations" },
+  { text: "Recordings", link: "/concepts/recordings" },
+  { text: "Hosts and adapters", link: "/concepts/hosts-and-adapters" },
+  { text: "Computation cache", link: "/concepts/caching" },
+  { text: "Verification and trust", link: "/concepts/integrity-and-trust" },
+  { text: "Glossary", link: "/concepts/glossary" },
+] satisfies ReadonlyArray<NavigationItem>;
+
 const guideItems = [
-  {
-    text: "Notebook recordings",
-    collapsed: false,
-    items: [
-      { text: "States and inputs", link: "/concepts/states-and-inputs" },
-      { text: "Cell output and named reads", link: "/concepts/outputs-and-representations" },
-      { text: "Notebook computation cache", link: "/concepts/caching" },
-      { text: "Verification and trust", link: "/concepts/integrity-and-trust" },
-    ],
-  },
-  {
-    text: "Work with recordings",
-    collapsed: false,
-    items: [
-      { text: "Choose states and reads", link: "/guide/choose-states" },
-      { text: "Read a recording in a browser", link: "/guide/browser-applications" },
-      { text: "Deploy a recording", link: "/guide/deploy" },
-      { text: "Troubleshooting", link: "/guide/troubleshooting" },
-    ],
-  },
+  { text: "Choose states and matrices", link: "/guide/choose-states" },
+  { text: "Read values with transforms and rules", link: "/guide/read-values" },
+  { text: "Use a running notebook", link: "/guide/live-notebooks" },
+  { text: "Use a recording in a browser app", link: "/guide/browser-applications" },
+  { text: "CI snapshots and deployment", link: "/guide/deploy" },
+  { text: "Troubleshooting", link: "/guide/troubleshooting" },
 ] satisfies ReadonlyArray<NavigationItem>;
 
 const exampleItems = [
@@ -52,23 +48,46 @@ const exampleItems = [
 ] satisfies ReadonlyArray<NavigationItem>;
 
 const referenceItems = [
-  { text: "Reference overview", link: "/reference/" },
-  { text: "Recording plan", link: "/reference/recording-plan" },
-  { text: "Command-line interface", link: "/reference/cli" },
-  { text: "Python API", link: "/reference/python-api" },
-  { text: "Record notebook states", link: "/reference/recorder" },
-  { text: "Python host client", link: "/reference/python/host-client" },
-  { text: "Runtime value read program", link: "/reference/read-program" },
-  { text: "Select and represent values", link: "/reference/python/values" },
-  { text: "Browser API", link: "/reference/browser-api" },
-  { text: "Recording reader and format", link: "/reference/recording" },
-  { text: "Portable JSON", link: "/reference/portable-json" },
-  { text: "Compatibility", link: "/reference/compatibility" },
+  {
+    text: "Reference",
+    collapsed: false,
+    items: [{ text: "Overview", link: "/reference/" }],
+  },
+  {
+    text: "CLI and plans",
+    collapsed: false,
+    items: [
+      { text: "Command-line interface", link: "/reference/cli" },
+      { text: "Recording plan", link: "/reference/recording-plan" },
+    ],
+  },
+  {
+    text: "Python API",
+    collapsed: false,
+    items: [
+      { text: "Python API", link: "/reference/python-api" },
+      { text: "Recorder", link: "/reference/recorder" },
+      { text: "Host client and adapters", link: "/reference/python/host-client" },
+      { text: "Values, transforms, and rules", link: "/reference/python/values" },
+    ],
+  },
+  {
+    text: "Browser and formats",
+    collapsed: false,
+    items: [
+      { text: "Browser API", link: "/reference/browser-api" },
+      { text: "Recording format", link: "/reference/recording" },
+      { text: "Portable JSON", link: "/reference/portable-json" },
+      { text: "Runtime value read program", link: "/reference/read-program" },
+      { text: "Compatibility", link: "/reference/compatibility" },
+    ],
+  },
 ] satisfies ReadonlyArray<NavigationItem>;
 
 export const documentationSections = [
   { key: "introduction", text: "Introduction", items: introductionItems },
-  { key: "guide", text: "Guide", items: guideItems },
+  { key: "concepts", text: "Concepts", items: conceptItems },
+  { key: "guides", text: "Guides", items: guideItems },
   { key: "examples", text: "Examples", items: exampleItems },
   { key: "reference", text: "Reference", items: referenceItems },
 ] satisfies ReadonlyArray<DocumentationSection>;
@@ -97,14 +116,21 @@ export const topNavigation = [
     activeMatch: "^/(?:overview|why)$",
   },
   {
-    text: "Guide",
+    text: "Guides",
     items: [
       { text: "Get started", link: page("/guide/getting-started").link },
-      { text: "Choose states and reads", link: page("/guide/choose-states").link },
-      { text: "Browser applications", link: page("/guide/browser-applications").link },
-      { text: "Deploy a recording", link: page("/guide/deploy").link },
-      { text: "Notebook computation cache", link: page("/concepts/caching").link },
+      { text: "Choose states and matrices", link: page("/guide/choose-states").link },
+      { text: "Read values with transforms and rules", link: page("/guide/read-values").link },
+      { text: "Use a running notebook", link: page("/guide/live-notebooks").link },
+      { text: "Use a recording in a browser app", link: page("/guide/browser-applications").link },
+      { text: "CI snapshots and deployment", link: page("/guide/deploy").link },
+      { text: "Troubleshooting", link: page("/guide/troubleshooting").link },
     ],
+  },
+  {
+    text: "Concepts",
+    link: page("/concepts/states-and-inputs").link,
+    activeMatch: "^/concepts/",
   },
   {
     text: "Examples",
@@ -132,13 +158,7 @@ export const topNavigation = [
 ];
 
 export const documentationSidebar = {
-  "/reference/": [
-    {
-      text: "Reference",
-      collapsed: false,
-      items: referenceItems,
-    },
-  ],
+  "/reference/": referenceItems,
   "/": [
     {
       text: "Introduction",
@@ -146,7 +166,12 @@ export const documentationSidebar = {
       items: introductionItems.slice(1),
     },
     {
-      text: "Guide",
+      text: "Concepts",
+      collapsed: false,
+      items: conceptItems,
+    },
+    {
+      text: "Guides",
       collapsed: false,
       items: guideItems,
     },

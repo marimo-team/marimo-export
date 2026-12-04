@@ -1,50 +1,97 @@
 ---
-title: "Read a recording in a browser"
-description: "Serve a recording, select a state, and display a named JSON read in a page."
+title: "Use a recording in a browser app"
+description: "Open a recording in TypeScript, switch states safely with AbortController, and decode JSON, Arrow, Vega-Lite, and PNG reads."
 ---
 
-# Read a recording in a browser
+# Use a recording in a browser app
 
-The [quickstart](getting-started) produces `dist/report` with a named JSON
-read called `summary`. Copy this directory into a site's public files as
-`recording/`, preserving `recording.json`, `states/`, and `media/`.
-Install the browser reader:
+Open a static recording directly from browser TypeScript, verify every byte on
+demand, and decode named reads without running Python.
+
+Copy the `dist/report` directory from [Get started](getting-started) into your
+site's public folder as `recording/` (keeping `recording.json`, `states/`, and
+`media/` together), then install the browser reader:
 
 ```bash
 pnpm add @marimo-team/marimo-export
 ```
 
-In a browser module served by your application, open the directory relative
-to the page.
+Open `./recording/` relative to the page, select the `"monthly"` alias, and
+display the `"summary"` read:
 
 ```ts
 import { openRecording } from "@marimo-team/marimo-export";
 
 const recording = await openRecording(new URL("./recording/", document.baseURI));
 const monthly = await recording.state("monthly");
-const summary = (await monthly.read("summary")).json() as { label: string };
+const summary = (await monthly.read("summary", { accept: ["application/json"] })).json() as {
+  label: string;
+};
+
 const heading = document.createElement("h1");
 heading.textContent = summary.label;
 document.body.append(heading);
 ```
 
-The heading reads “Last 30 days”. The reader fetches and validates each
-state document and media file as requested. SHA-256 verification uses
+The page appends an `<h1>` containing `"Last 30 days"`. The reader verifies
+each state document and media file with SHA-256 through
 [Web Crypto](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto),
-so serve the application over HTTPS or localhost. The page's origin must be
-permitted to fetch the recording if the files are hosted elsewhere.
+the browser cryptography API, so serve the page over HTTPS or localhost. When
+the recording is hosted on another origin, enable
+[CORS](https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS) headers for the
+page's origin.
 
-## Change state
+## Switch states and cancel stale requests
 
-Populate a control from `recording.states`. To select a complete input
-vector, call `await recording.state({ days: 7 })`. The reader fetches the
-matching state document.
+Populate UI controls from `recording.states` and select a state by alias
+(`"monthly"`) or by complete input vector (`{ days: 7 }`). When a reader clicks
+rapidly between states, abort the superseded request with an
+[AbortController](https://developer.mozilla.org/en-US/docs/Web/API/AbortController)
+and pass its `signal` to both `recording.state()` and `state.read()`:
 
-When a second selection arrives before the first finishes, abort the first
-request with an [AbortController](https://developer.mozilla.org/en-US/docs/Web/API/AbortController).
-Pass its `signal` to both `state()` and `read()` and check it before
-updating the page. Your application owns presentation, decoder choice,
-and cleanup.
+```ts
+import type { Recording } from "@marimo-team/marimo-export";
 
-[Try the market dashboard](market-dashboard) for an interactive application
-that uses a table and chart from the same selected state.
+let active: AbortController | undefined;
+
+async function showState(recording: Recording, alias: string, target: HTMLElement): Promise<void> {
+  active?.abort();
+  const controller = new AbortController();
+  active = controller;
+  const { signal } = controller;
+
+  const state = await recording.state(alias, { signal });
+  const media = await state.read("summary", { accept: ["application/json"], signal });
+  if (signal.aborted) {
+    return;
+  }
+  const summary = media.json() as { label: string };
+  target.textContent = summary.label;
+}
+```
+
+Passing `{ accept: ["application/json"] }` verifies that the recorded read
+matches the media type your renderer expects.
+
+## Decode tables, charts, and images
+
+`@marimo-team/marimo-export` delivers verified bytes and leaves presentation to
+your application:
+
+- **Tables** (`application/vnd.apache.arrow.stream`): decode `media.bytes` with
+  [Flechette](https://github.com/uwdata/flechette) or
+  [Apache Arrow JS](https://arrow.apache.org/docs/js/).
+- **Charts** (`application/json` for [Vega-Lite](https://vega.github.io/vega-lite/)
+  specifications): pass `media.json()` to
+  [Vega-Embed](https://vega.github.io/vega-embed/).
+- **Images** (`image/png` or `image/svg+xml`): build a `Blob` from
+  `media.bytes`, attach `URL.createObjectURL(blob)` to an `<img>`, and call
+  `URL.revokeObjectURL(url)` when switching states or unloading the page.
+
+`media.json()` validates portable JSON, which limits integers to JavaScript's
+safe integer range (`+/- 2^53 - 1`). For payloads containing 64-bit integer
+IDs, call `media.text()` and parse it with a lossless JSON parser.
+
+Explore a complete multi-format app in [Market dashboard](market-dashboard),
+prepare production hosting in [CI snapshots and deployment](deploy), or look up
+every method in the [Browser API](../reference/browser-api).

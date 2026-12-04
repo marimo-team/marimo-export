@@ -1,27 +1,27 @@
 ---
 title: "When to use marimo-export"
-description: "Choose the runtime that can deliver your notebook interactions."
+description: "Choose between a static recording, a live marimo host, and browser WebAssembly."
 ---
 
 # When to use marimo-export
 
-Use a recording when readers can choose among results you can enumerate in
-advance. A book can publish one state with all displayed cells. A dashboard
-can record several regions, read a table for each region, and render charts
-from the corresponding files.
+Use a recording when your audience selects among input states you can enumerate
+in advance. A publication can record one state with all cell outputs. A
+dashboard can record several presets, extract typed tables and charts for each
+state, and serve them as static files.
 
-| Interaction                                          | Where computation happens                                                                | What readers receive                      |
-| ---------------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------- |
-| Choose a recorded state                              | marimo runs the selected inputs before publication                                       | A manifest, state documents and media     |
-| Submit arbitrary new inputs                          | A live [marimo](https://marimo.io/) host executes reactive cells                         | Results from a running Python environment |
-| Execute a compatible notebook locally in the browser | A [WebAssembly](https://webassembly.org/) runtime executes Python on the reader's device | Notebook code, runtime, and dependencies  |
+| Choice              | Where computation happens                                                                                      | What readers receive                 | Best for                                                                |
+| ------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------- |
+| Static recording    | marimo runs the selected input vectors before publication                                                      | Manifest, state documents, and media | Reports and dashboards needing native Python or build-time private data |
+| Live marimo host    | A running [marimo](https://marimo.io/) server executes reactive cells on demand                                | Live results from a Python process   | Arbitrary new inputs and open-ended exploration                         |
+| Browser WebAssembly | [Pyodide](https://pyodide.org/en/stable/) runs Python in [WebAssembly](https://webassembly.org/) on the client | Notebook code, runtime, and packages | Lightweight pure-Python notebooks that compute locally in the browser   |
 
-A recording can serve a report whose analysis needs native Python libraries or
-access to private data during production. Review the results you publish:
-values, console entries, images, or widget state can contain private data.
-[Verification and trust](concepts/integrity-and-trust) describes which files
-a reader checks and where applications grant rendering authority.
+A recording lets build-time computation use native Python libraries or private
+databases without shipping either to the browser. Review everything you publish:
+cell outputs, console text, named reads, media files, and widget snapshots all
+travel to readers. See [Verification and trust](concepts/integrity-and-trust)
+for what readers verify and where applications control rendering.
 
-The number of distinct input vectors determines how many states the recorder
-captures. If a slider accepts thousands of values, choose a few meaningful
-positions or keep a live host available for exploratory work.
+Recording cost scales with the number of distinct input vectors. When a slider
+spans thousands of values, pick representative positions in your recording plan
+or keep a live host for exploratory work.

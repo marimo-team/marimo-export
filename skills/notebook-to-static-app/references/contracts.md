@@ -1,41 +1,55 @@
 # Read a notebook recording
 
-`openRecording(directory)` opens the recording manifest. `state(alias)` reads a
-state handle, and `state.read(name)` or `state.file(path)` fetches bytes and
-verifies their recorded length and SHA-256 digest. Use `state.snapshot()` and
-the [recording format](https://github.com/marimo-team/marimo-export/blob/main/protocols/recording/README.md)
-to inspect cell output, console, control, and widget records.
+`openRecording(directory)` loads the manifest (`recording.json`).
+`recording.state(alias)` opens one state document, and `state.read(name)` or
+`state.file(path)` fetches media bytes and verifies their recorded length and
+SHA-256 digest through
+[Web Crypto](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto),
+the browser cryptography API. Call `state.snapshot()` and consult the
+[recording format](https://github.com/marimo-team/marimo-export/blob/main/protocols/recording/README.md)
+to inspect cell outputs, console entries, control bindings, and widget
+snapshots.
 
-For the `days` read in the [report plan](workflow.md), the monthly state
-yields the JSON number `30`:
+For the `days` named read in the [recording plan](workflow.md), pass
+`{ accept: ["application/json"], signal }` to pin the expected media type and
+support cancellation. The `monthly` state yields `30`:
 
 ```ts
 import { openRecording } from "@marimo-team/marimo-export";
 
 const base = new URL("./recording/", document.baseURI);
 const recording = await openRecording(base);
-const monthly = await recording.state("monthly");
-const days = await monthly.read("days");
-if (days.mimetype !== "application/json") {
-  throw new Error("The monthly report needs its JSON days value.");
-}
+const controller = new AbortController();
+const { signal } = controller;
+
+const monthly = await recording.state("monthly", { signal });
+const days = await monthly.read("days", { accept: ["application/json"], signal });
 console.log(days.json());
+// 30
 ```
 
-Pass a complete input vector such as `{ days: 7 }` to `state()` to select
-by inputs. `recording.states` supplies the input vectors and their aliases, and
-`recording.defaultState` identifies the default alias. Compute all the media for
-a newly selected state before replacing related values on screen. Pass an
-`AbortSignal` to state and media reads when a later choice supersedes an
-in-flight request.
+Pass a complete input vector such as `{ days: 7 }` to `recording.state()` to
+select by inputs instead of an alias. `recording.states` lists every state's
+aliases and input vector, and `recording.defaultState` names the default alias.
+Fetch all required media for a newly selected state before updating related DOM
+elements. Pass an `AbortSignal` to both `recording.state()` and `state.read()`
+so a newer selection cancels superseded network requests.
 
-A recorded chart requested as `image/png` can be shown with a browser
-`Blob` and an image element. An interactive plot can use an application
-library that understands its recorded data. For example, a browser app
-can decode an Arrow stream with [Apache Arrow](https://arrow.apache.org/docs/js/)
-or render a Vega-Lite specification with [Vega-Embed](https://vega.github.io/vega-embed/).
-Install the library in the browser project when its display uses it.
+Render binary or structured media with an application decoder matching its
+media type:
 
-Application code controls how notebook HTML and widget code execute on the
-page. Keep untrusted content as text or use a sandboxed frame. Publish the
-recording with the app under its configured base path.
+- Show an `image/png` read with a browser `Blob`, `URL.createObjectURL()`, and
+  an `<img>` element, revoking old object URLs on state changes.
+- Decode an `application/vnd.apache.arrow.stream` table with
+  [Flechette](https://github.com/uwdata/flechette) or
+  [Apache Arrow JS](https://arrow.apache.org/docs/js/), columnar Arrow table
+  readers for JavaScript.
+- Render a [Vega-Lite](https://vega.github.io/vega-lite/) declarative chart
+  specification (`application/json`) with
+  [Vega-Embed](https://vega.github.io/vega-embed/).
+
+Install any decoder package in the browser project. Application code decides
+how notebook HTML and widget snapshots execute on the page, so render untrusted
+content as plain text with `textContent` or isolate it in a sandboxed iframe.
+Publish the recording directory alongside the app under its configured base
+path.

@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://marimo-team.github.io/marimo-export/"><strong>Documentation</strong></a> ·
-  <a href="docs/guide/getting-started.md"><strong>Getting started</strong></a> ·
+  <a href="docs/guide/getting-started.md"><strong>Get started</strong></a> ·
   <a href="examples/vite-vanilla"><strong>Browser example</strong></a> ·
   <a href="docs/reference/index.md"><strong>Reference</strong></a>
 </p>
@@ -22,30 +22,32 @@
   <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache--2.0-6c6f78.svg"></a>
 </p>
 
-marimo-export records selected states of a [marimo](https://marimo.io/)
-reactive Python notebook. A **recording** contains the notebook's cell results,
-the values you choose to read, and the media bytes they reference. Python
-programs and browser applications can select any recorded state after the
-notebook shuts down.
+marimo-export captures chosen states of a [marimo](https://marimo.io/) reactive
+Python notebook into a verified **recording** of cell outputs, named reads, and
+content-addressed media. Record selected states once so static Python and
+browser applications can open them after the host exits, or query one typed
+value directly from a live notebook with `marimo-export read`.
 
 [Try the notebook and dashboard](https://marimo-team.github.io/marimo-export/guide/market-dashboard).
 
 ## Record a notebook
 
-Install the CLI with [uv](https://docs.astral.sh/uv/) and make the notebook's
-`marimo` executable available on `PATH`. For the bundled quickstart, install both
-packages in the same environment and run these commands in
+Install the CLI with [uv](https://docs.astral.sh/uv/) and make `marimo`
+available on `PATH`. To run the bundled quickstart, install both packages in the
+same environment and run these commands inside
 [examples/quickstart](examples/quickstart).
 
 ```bash
 uv add marimo-export marimo
 mkdir -p dist
 uv run marimo-export record report.py --plan report.plan.yaml --output dist/report
+# Recorded 2 states at .../dist/report (default weekly).
 uv run marimo-export verify dist/report
+# Verified 2 states at .../dist/report (default weekly).
 ```
 
-The plan captures a seven-day and a thirty-day report. Recording executes the
-notebook with the host process's permissions. Reading the resulting files
+The recording plan captures a seven-day and a thirty-day report. Recording runs
+the notebook with the host process's permissions. Reading the published files
 requires only `marimo-export` in Python or `@marimo-team/marimo-export` in a
 browser application.
 
@@ -61,9 +63,10 @@ print(monthly.read("summary").json())
 ## Documentation
 
 - [Get started](docs/guide/getting-started.md) with a complete notebook and recording plan.
-- [Choose states and reads](docs/guide/choose-states.md) or [record through a running host](docs/reference/recorder.md).
-- [Use a recording in a browser](docs/guide/browser-applications.md) and [serve the files](docs/guide/deploy.md).
-- [Look up CLI commands](docs/reference/cli.md), [Python operations](docs/reference/python-api.md), and the [recording format](protocols/recording/README.md).
+- [Choose states and matrices](docs/guide/choose-states.md) and [read values with transforms and rules](docs/guide/read-values.md).
+- [Use a running notebook](docs/guide/live-notebooks.md) from a terminal or AI agent.
+- [Use a recording in a browser app](docs/guide/browser-applications.md) and [automate CI snapshots and deployment](docs/guide/deploy.md).
+- [Glossary](docs/concepts/glossary.md), [CLI reference](docs/reference/cli.md), [Python API](docs/reference/python-api.md), and the [recording format](protocols/recording/README.md).
 
 [Contributing](CONTRIBUTING.md) · [Architecture](development_docs/architecture.md) ·
 [Security](SECURITY.md) · [Apache-2.0](LICENSE)

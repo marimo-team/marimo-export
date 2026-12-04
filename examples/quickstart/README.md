@@ -1,7 +1,8 @@
 # Record a report window
 
-The app reads the same notebook at two slider values, weekly (7) and monthly
-(30). Each state has a JSON summary and the notebook's rendered report.
+This example records one notebook at two `days` control values, `weekly` (7)
+and `monthly` (30). Each state stores a JSON `summary` named read and a
+`report` named read in marimo's display form.
 
 From the repository root:
 
@@ -10,19 +11,19 @@ make bootstrap
 cd examples/quickstart
 pnpm run record
 pnpm run verify:recording
-pnpm dev
+pnpm run dev
 ```
 
 Open the URL printed by [Vite](https://vite.dev/) and choose **Monthly**. The
-page shows "Last 30 days". The notebook's frontend renders its Markdown as
-HTML; the page reads those bytes alongside the JSON summary.
+page displays "Last 30 days". In marimo, `mo.md()` produces HTML-formatted
+`text/markdown` media, which the page parses alongside the JSON summary.
 
-[report.plan.yaml](report.plan.yaml) declares the state aliases and value
-reads. The recorder fills the weekly row with the slider's current value.
-The [application](src/main.ts) opens `public/recording/recording.json`,
-reads a state by name, and fetches that state's media.
+[report.plan.yaml](report.plan.yaml) declares the state aliases and named
+reads. The recorder fills the empty `weekly` state row with the baseline slider
+value. The [browser application](src/main.ts) opens `public/recording/`,
+selects a state by alias, and reads that state's verified media.
 
-Read the same result in Python after recording:
+Read the same recording in Python after capture:
 
 ```python
 from marimo_export import open_recording
