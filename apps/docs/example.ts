@@ -3,6 +3,7 @@ const repository = "https://github.com/marimo-team/marimo-export";
 export const documentationExamples = {
   market: {
     defaultTab: "application",
+    name: "Technology watchlist",
     source: {
       application: `${repository}/tree/main/examples/vite-vanilla/src`,
       notebook: `${repository}/blob/main/examples/vite-vanilla/finance.py`,
@@ -10,25 +11,24 @@ export const documentationExamples = {
     },
     tabs: [
       {
-        boundary: "Original notebook and captured outputs",
+        caption: "The marimo notebook and its outputs, saved as static HTML.",
         href: "/examples/market-dashboard/notebook/index.html",
         key: "notebook",
         label: "Notebook",
-        status: "Static notebook",
         title: "Original finance notebook",
       },
       {
-        boundary: "Reads the static recording",
+        caption: "Static app reading a recording, with no Python running.",
         href: "/examples/market-dashboard/application/index.html",
         key: "application",
         label: "Exported app",
-        status: "Static application",
         title: "Technology watchlist static application",
       },
     ],
   },
   quickstart: {
     defaultTab: "application",
+    name: "Recorded report",
     source: {
       application: `${repository}/tree/main/examples/quickstart/src`,
       notebook: `${repository}/blob/main/examples/quickstart/report.py`,
@@ -36,19 +36,17 @@ export const documentationExamples = {
     },
     tabs: [
       {
-        boundary: "Original notebook and captured outputs",
+        caption: "The marimo notebook and its outputs, saved as static HTML.",
         href: "/examples/quickstart/notebook/index.html",
         key: "notebook",
         label: "Notebook",
-        status: "Static notebook",
         title: "Original quickstart notebook",
       },
       {
-        boundary: "Reads the static recording",
+        caption: "Static app reading a recording, with no Python running.",
         href: "/examples/quickstart/application/index.html",
         key: "application",
         label: "Exported app",
-        status: "Static application",
         title: "Recorded report static application",
       },
     ],

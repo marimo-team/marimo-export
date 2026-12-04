@@ -13,6 +13,12 @@ import Scrolly from "./components/Scrolly.vue";
 import ScrollyStep from "./components/ScrollyStep.vue";
 import StaticApp from "./components/StaticApp.vue";
 import "vitepress-mermaid-renderer/css";
+// Faces of one family are tried last to first, so the box-drawing face loads
+// before the latin faces that answer for ordinary text.
+import "@fontsource/fira-mono/symbols2-400.css";
+import "@fontsource/fira-mono/latin-400.css";
+import "@fontsource/fira-mono/latin-500.css";
+import "@fontsource/rubik/latin-500.css";
 import "./custom.css";
 
 export default {

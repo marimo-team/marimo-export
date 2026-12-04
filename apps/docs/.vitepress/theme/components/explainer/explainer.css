@@ -6,7 +6,7 @@
   --hw-report: #a8287a;
   --hw-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --hw-rule: var(--vp-c-divider);
-  --hw-ink-3: #71717a;
+  --hw-ink-3: var(--vp-c-text-3);
   /* marimo's own interface colors, used where a figure draws marimo. */
   --hw-mo-blue: #447bff;
   --hw-mo-track: #e2e7ef;
@@ -22,7 +22,6 @@
   --hw-days: #8fb2ff;
   --hw-summary: #f0a955;
   --hw-report: #f08fc4;
-  --hw-ink-3: #8e8e96;
   --hw-mo-track: #3a3f4b;
   --hw-mo-shadow: #101013;
   --hw-mo-key: #e5c07b;
@@ -322,9 +321,9 @@
 }
 
 .hw-map--full .hw-map__label {
+  font-family: var(--docs-font-heading);
   font-size: 14px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-weight: 500;
 }
 
 .hw-map--full .hw-map__edge {
@@ -565,8 +564,8 @@
 }
 
 .hw-figure__title {
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-family: var(--docs-font-heading);
+  font-weight: 500;
 }
 
 .hw-figure__steps {

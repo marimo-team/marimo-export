@@ -141,19 +141,26 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <figure class="static-app">
-    <header
-      class="static-app__controls"
-      :class="{ 'static-app__controls--compact': props.compact }"
-    >
-      <nav aria-label="Trace the notebook source to its exported application">
-        <template v-for="(tab, index) in documentationExample.tabs" :key="tab.key">
-          <span v-if="index > 0" class="static-app__flow" aria-hidden="true">→</span>
-          <button type="button" :aria-pressed="selected.key === tab.key" @click="select(tab.key)">
-            {{ tab.label }}
-          </button>
-        </template>
-      </nav>
+  <figure class="static-app" :class="{ 'static-app--compact': props.compact }">
+    <figcaption class="static-app__header">
+      <div class="static-app__title">
+        <p class="static-app__name">{{ documentationExample.name }}</p>
+        <p v-if="!props.compact" class="static-app__caption" aria-live="polite">
+          {{ selected.caption }}
+        </p>
+      </div>
+
+      <div class="static-app__tabs" role="group" aria-label="Notebook or exported app">
+        <button
+          v-for="tab in documentationExample.tabs"
+          :key="tab.key"
+          type="button"
+          :aria-pressed="selected.key === tab.key"
+          @click="select(tab.key)"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
 
       <a
         class="static-app__open"
@@ -162,31 +169,12 @@ onBeforeUnmount(() => {
         rel="noopener noreferrer"
         :aria-label="`Open ${selected.label.toLowerCase()} full page`"
       >
-        Open <span aria-hidden="true">↗</span>
+        Open
+        <svg viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M3.5 2.5h6v6M9.5 2.5l-7 7" />
+        </svg>
       </a>
-
-      <span v-if="!props.compact" class="static-app__runtime" aria-live="polite">
-        <span class="static-app__status"><span aria-hidden="true" /> {{ selected.status }}</span>
-        <span class="static-app__runtime-boundary">{{ selected.boundary }}</span>
-      </span>
-
-      <span v-if="!props.compact" class="static-app__source-links">
-        <strong>Source</strong>
-        <a :href="documentationExample.source.notebook" target="_blank" rel="noopener noreferrer">
-          Notebook
-        </a>
-        <a :href="documentationExample.source.plan" target="_blank" rel="noopener noreferrer">
-          Recording plan
-        </a>
-        <a
-          :href="documentationExample.source.application"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Application
-        </a>
-      </span>
-    </header>
+    </figcaption>
 
     <div class="static-app__viewport" :data-kind="selected.key" :aria-busy="!loaded">
       <div v-if="!loaded" class="static-app__loading" role="status">
@@ -206,147 +194,131 @@ onBeforeUnmount(() => {
         @load="markLoaded"
       />
     </div>
+
+    <p v-if="!props.compact" class="static-app__sources">
+      <span>Source</span>
+      <a :href="documentationExample.source.notebook" target="_blank" rel="noopener noreferrer">
+        Notebook
+      </a>
+      <a :href="documentationExample.source.plan" target="_blank" rel="noopener noreferrer">
+        Recording plan
+      </a>
+      <a :href="documentationExample.source.application" target="_blank" rel="noopener noreferrer">
+        Application
+      </a>
+    </p>
   </figure>
 </template>
 
 <style scoped>
 .static-app {
   container-type: inline-size;
-  display: grid;
-  grid-template-rows: auto auto;
-  margin: 2rem 0 3rem;
+  margin: 2rem 0 2.5rem;
   overflow: hidden;
   border: 1px solid var(--vp-c-divider);
   border-radius: 8px;
-  background: var(--vp-c-bg-elv);
+  background: var(--vp-c-bg);
 }
 
-.static-app__controls {
+.static-app__header {
   display: grid;
-  grid-template-areas:
-    "tabs open"
-    "runtime source";
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.35rem 2rem;
-  align-items: baseline;
-  min-height: 4rem;
-  padding: 0.55rem 1rem 0.65rem;
-  color: var(--vp-c-text-3);
-  font-family: var(--vp-font-family-mono);
-  font-size: 0.64rem;
-}
-
-.static-app__controls--compact {
-  grid-template-areas: "tabs open";
-  min-height: 0;
-  padding-block: 0.65rem;
-}
-
-.static-app__controls nav {
-  grid-area: tabs;
-  display: inline-flex;
-  gap: 0.35rem;
+  grid-template-areas: "title tabs open";
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px 16px;
   align-items: center;
-  justify-self: start;
+  padding: 10px 14px;
 }
 
-.static-app__controls button {
-  border: 0;
-  border-radius: 4px;
-  padding: 0.28rem 0.42rem;
-  background: transparent;
-  color: var(--vp-c-text-2);
-  cursor: pointer;
-  font: inherit;
-  font-weight: 650;
-}
-
-.static-app__controls button:hover {
-  background: var(--vp-c-bg-soft);
-  color: var(--vp-c-text-1);
-}
-
-.static-app__controls button[aria-pressed="true"] {
-  background: var(--vp-c-brand-soft);
-  color: var(--vp-c-brand-1);
-}
-
-.static-app__flow {
-  color: var(--vp-c-text-3);
-  font-size: 0.72rem;
-}
-
-.static-app__runtime {
-  grid-area: runtime;
-  display: inline-flex;
-  gap: 0.65rem;
-  align-items: baseline;
+.static-app__title {
+  grid-area: title;
   min-width: 0;
 }
 
-.static-app__status {
+.static-app__name,
+.static-app__caption {
+  margin: 0;
+}
+
+.static-app__name {
+  color: var(--vp-c-text-1);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.static-app__caption {
+  color: var(--vp-c-text-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.static-app__tabs {
+  grid-area: tabs;
   display: inline-flex;
-  gap: 0.5rem;
-  align-items: center;
-  color: var(--vp-c-brand-1);
-  font-weight: 650;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 6px;
+}
+
+.static-app__tabs button {
+  border-radius: 4px;
+  padding: 3px 10px;
+  color: var(--vp-c-text-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
   white-space: nowrap;
+  touch-action: manipulation;
 }
 
-.static-app__status > span {
-  width: 0.42rem;
-  height: 0.42rem;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: currentcolor;
+.static-app__tabs button:hover {
+  color: var(--vp-c-text-1);
 }
 
-.static-app__runtime-boundary {
-  color: var(--vp-c-text-3);
-  font-size: 0.6rem;
-}
-
-.static-app__source-links {
-  grid-area: source;
-  display: inline-flex;
-  gap: 0.55rem;
-  align-items: baseline;
-  justify-self: end;
-}
-
-.static-app__source-links strong {
-  color: var(--vp-c-text-2);
-}
-
-.static-app__controls a {
-  color: var(--vp-c-text-2);
-  text-decoration: none;
+.static-app__tabs button[aria-pressed="true"] {
+  background: var(--vp-c-default-soft);
+  color: var(--vp-c-text-1);
 }
 
 .static-app__open {
   grid-area: open;
   display: inline-flex;
-  gap: 0.35rem;
-  align-items: baseline;
-  justify-self: end;
-  color: var(--vp-c-text-1) !important;
-  font-weight: 650;
+  gap: 4px;
+  align-items: center;
+  color: var(--vp-c-text-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  text-decoration: none;
 }
 
-.static-app__controls a:hover {
-  color: var(--vp-c-brand-1) !important;
+.static-app__open svg {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.4;
 }
 
-.static-app__controls a:focus-visible,
-.static-app__controls button:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--vp-c-brand-1) 45%, transparent);
-  outline-offset: 3px;
+.static-app__open:hover,
+.static-app__sources a:hover {
+  color: var(--vp-c-text-1);
 }
 
+.static-app__header :is(a, button):focus-visible,
+.static-app__sources a:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
+}
+
+/* The example applications paint a light page of their own. */
 .static-app__viewport {
   position: relative;
   border-top: 1px solid var(--vp-c-divider);
-  background: #f8fafc;
+  background: #ffffff;
   line-height: 0;
 }
 
@@ -354,7 +326,6 @@ onBeforeUnmount(() => {
   display: block;
   width: 100%;
   border: 0;
-  background: #f8fafc;
 }
 
 .static-app__loading {
@@ -363,61 +334,54 @@ onBeforeUnmount(() => {
   z-index: 1;
   display: grid;
   place-content: center;
-  background: var(--vp-c-bg-soft);
-  color: var(--vp-c-brand-1);
-  font-family: var(--vp-font-family-mono);
-  font-size: 0.68rem;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  line-height: 1.5;
-  text-transform: uppercase;
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-2);
+  font-size: 13px;
+  line-height: 20px;
 }
 
-@container (max-width: 48rem) {
-  .static-app__controls:not(.static-app__controls--compact) {
+.static-app__sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin: 0;
+  border-top: 1px solid var(--vp-c-divider);
+  padding: 8px 14px;
+  color: var(--vp-c-text-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.static-app__sources a {
+  color: var(--vp-c-text-2);
+  font-weight: 400;
+  text-decoration: none;
+}
+
+@container (max-width: 30rem) {
+  .static-app__header {
     grid-template-areas:
-      "tabs open"
-      "runtime runtime"
-      "source source";
-    gap: 0.35rem 0.75rem;
+      "title open"
+      "tabs tabs";
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .static-app__source-links {
+  .static-app__tabs {
     justify-self: start;
   }
 }
 
 @media (max-width: 639px) {
   .static-app {
-    margin-inline: -1rem;
+    margin-inline: -24px;
     border-right: 0;
     border-left: 0;
     border-radius: 0;
   }
 
-  .static-app__controls:not(.static-app__controls--compact) {
-    grid-template-areas:
-      "tabs open"
-      "runtime runtime";
-    gap: 0.35rem 0.75rem;
-    padding-inline: 1rem;
-  }
-
-  .static-app__runtime {
-    flex-wrap: wrap;
-    gap: 0.15rem 0.6rem;
-  }
-
-  .static-app__source-links {
-    display: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .static-app *,
-  .static-app *::before,
-  .static-app *::after {
-    scroll-behavior: auto !important;
+  .static-app__header,
+  .static-app__sources {
+    padding-inline: 24px;
   }
 }
 </style>
