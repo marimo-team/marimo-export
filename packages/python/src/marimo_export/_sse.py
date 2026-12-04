@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 _MAX_EVENT_NAME_BYTES = 128
 _MAX_DATA_LINES = 4096
+_LINE_END = re.compile(rb"\r\n|\r|\n")
 
 
 class SSEError(ValueError):
@@ -16,6 +18,12 @@ class SSESizeError(SSEError):
 
 @dataclass(frozen=True)
 class SSEEvent:
+    """One dispatched event. `id` is the event's own `id` field, or None.
+
+    Host events that carry no `id` are not resume points, so the recorder keeps
+    each event's cursor as sent instead of inheriting the previous one.
+    """
+
     event: str
     data: str
     id: str | None = None
@@ -49,44 +57,40 @@ class SSEParser:
         if b"\0" in chunk:
             raise SSEError("Kernel stream contains a NUL byte.")
         self._buffer.extend(chunk)
-        events: list[SSEEvent] = []
-        while True:
-            newline = self._buffer.find(b"\n", self._scanned)
-            if newline < 0:
-                self._scanned = len(self._buffer)
-                if self._event_wire_bytes + len(self._buffer) > self._maximum:
-                    raise SSESizeError("Kernel event exceeded the transport limit.")
-                return tuple(events)
-            self._scanned = 0
-            line = bytes(self._buffer[:newline])
-            del self._buffer[: newline + 1]
-            wire_bytes = len(line) + 1
-            if line.endswith(b"\r"):
-                line = line[:-1]
-            event = self._line(line, wire_bytes=wire_bytes)
-            if event is not None:
-                events.append(event)
+        events = self._lines(final=False)
+        if self._event_wire_bytes + len(self._buffer) > self._maximum:
+            raise SSESizeError("Kernel event exceeded the transport limit.")
+        return events
 
     def close(self) -> tuple[SSEEvent, ...]:
-        """Finish the stream and dispatch its final unterminated event."""
+        """Finish the stream and discard an event without its blank line."""
 
         if self._closed:
             return ()
         self._closed = True
+        events = self._lines(final=True)
+        self._buffer.clear()
+        self._reset()
+        return events
+
+    def _lines(self, *, final: bool) -> tuple[SSEEvent, ...]:
         events: list[SSEEvent] = []
-        if self._buffer:
-            line = bytes(self._buffer)
-            self._buffer.clear()
-            wire_bytes = len(line)
-            if line.endswith(b"\r"):
-                line = line[:-1]
-            event = self._line(line, wire_bytes=wire_bytes)
+        while True:
+            match = _LINE_END.search(self._buffer, self._scanned)
+            if match is None:
+                self._scanned = len(self._buffer)
+                return tuple(events)
+            end = match.end()
+            if match.group() == b"\r" and end == len(self._buffer) and not final:
+                # The next chunk may complete this CRLF.
+                self._scanned = match.start()
+                return tuple(events)
+            self._scanned = 0
+            line = bytes(self._buffer[: match.start()])
+            del self._buffer[:end]
+            event = self._line(line, wire_bytes=end)
             if event is not None:
                 events.append(event)
-        event = self._line(b"", wire_bytes=0)
-        if event is not None:
-            events.append(event)
-        return tuple(events)
 
     def _line(self, line: bytes, *, wire_bytes: int) -> SSEEvent | None:
         if not line:
