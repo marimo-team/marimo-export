@@ -239,6 +239,11 @@ footer {
     padding: 1.25rem;
   }
 
+  button,
+  summary {
+    min-height: 40px;
+  }
+
   .masthead,
   .report-card {
     grid-template-columns: 1fr;

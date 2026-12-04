@@ -176,4 +176,18 @@ const planLine = computed(() => {
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+@media (max-width: 639px), (pointer: coarse) {
+  .read-figure fieldset {
+    gap: 8px;
+  }
+
+  .read-figure fieldset label {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 14px;
+    font-size: 13px;
+  }
+}
 </style>

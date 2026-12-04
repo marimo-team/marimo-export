@@ -234,6 +234,53 @@ const summary = computed(() => {
   color: var(--vp-c-danger-1);
 }
 
+/* Touch controls take a 40px target. Rows indent by three characters there,
+   which a larger checkbox and its margin fill. */
+@media (max-width: 639px), (pointer: coarse) {
+  .states-figure__baseline input {
+    height: 40px;
+  }
+
+  .states-figure__row {
+    padding-left: 3ch;
+  }
+
+  .states-figure__toggle {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+  }
+
+  .states-figure__plan input {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-right: calc(3ch - 16px);
+  }
+
+  .states-figure__row:has(.states-figure__value) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1ch;
+    align-items: center;
+  }
+
+  .states-figure__value {
+    display: inline-flex;
+    align-items: center;
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .states-figure__value + .states-figure__value::before {
+    content: none;
+  }
+
+  .states-figure__value:not(:last-of-type)::after {
+    content: ",";
+  }
+}
+
 @media (max-width: 639px) {
   .states-figure__baseline {
     grid-template-columns: minmax(0, 1fr) 2ch;

@@ -200,6 +200,34 @@
   border-radius: 0;
 }
 
+/* Below the desktop layout the sidebar drawer, the "On this page" menu, and
+   the navigation screen open by touch, so their rows take 40px targets. */
+@media (max-width: 959px) {
+  .VPSidebar .VPSidebarItem .text {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .VPSidebar .VPSidebarItem .caret {
+    height: 40px;
+  }
+
+  .VPLocalNavOutlineDropdown .items .outline-link {
+    line-height: 40px;
+  }
+
+  .VPNavScreen .VPSocialLink {
+    width: 40px;
+    height: 40px;
+  }
+
+  .VPNavScreen .VPSwitch::after {
+    position: absolute;
+    inset: -10px 0;
+    content: "";
+  }
+}
+
 /* Home */
 
 .VPHome .VPHero {
@@ -376,6 +404,18 @@
   text-align: left;
 }
 
+/* A table wider than its column scrolls inside itself. A rule marks the side
+   that holds more, and the cover that travels with the content hides the rule
+   at that end. */
+.vp-doc table {
+  background:
+    linear-gradient(var(--vp-c-bg), var(--vp-c-bg)) left / 24px 100% no-repeat local,
+    linear-gradient(var(--vp-c-bg), var(--vp-c-bg)) right / 24px 100% no-repeat local,
+    linear-gradient(var(--vp-c-border), var(--vp-c-border)) left / 1px 100% no-repeat scroll,
+    linear-gradient(var(--vp-c-border), var(--vp-c-border)) right / 1px 100% no-repeat scroll;
+  overscroll-behavior-x: contain;
+}
+
 .vp-doc blockquote {
   border-left-color: var(--vp-c-border);
   color: var(--vp-c-text-2);
@@ -441,7 +481,34 @@
   outline-offset: 2px;
 }
 
+.VPDocFooter .edit-link-button {
+  min-height: 40px;
+}
+
 @media (max-width: 639px) {
+  /* A figure runs edge to edge on a phone, as a code block does. */
+  .vp-doc .docs-figure {
+    margin-right: -24px;
+    margin-left: -24px;
+    border-right: 0;
+    border-left: 0;
+    border-radius: 0;
+  }
+
+  .docs-figure__section,
+  .vp-doc .docs-figure figcaption {
+    padding-right: 24px;
+    padding-left: 24px;
+  }
+
+  /* Greedy wrapping keeps a hyphenated name such as marimo-export whole when
+     it fits on a line. Balancing would split it at the hyphen. */
+  .vp-doc h1 {
+    font-size: 26px;
+    line-height: 34px;
+    text-wrap: wrap;
+  }
+
   .VPHome .VPHero {
     padding-top: 88px;
     padding-bottom: 48px;

@@ -496,6 +496,11 @@ footer {
     font-size: 15px;
   }
 
+  .view-buttons button,
+  main .quote-detail select {
+    min-height: 40px;
+  }
+
   .chart-host {
     min-height: 180px;
   }

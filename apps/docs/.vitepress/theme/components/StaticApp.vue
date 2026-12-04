@@ -370,6 +370,7 @@ onBeforeUnmount(() => {
   text-decoration: none;
 }
 
+/* A narrow frame gives each control a row a thumb can reach. */
 @container (max-width: 30rem) {
   .static-app__header {
     grid-template-areas:
@@ -379,7 +380,33 @@ onBeforeUnmount(() => {
   }
 
   .static-app__tabs {
-    justify-self: start;
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+  }
+
+  .static-app__tabs button {
+    min-height: 40px;
+    font-size: 13px;
+  }
+
+  .static-app__open {
+    align-self: start;
+    min-height: 40px;
+    margin: -10px -8px 0 0;
+    padding: 0 8px;
+    font-size: 13px;
+  }
+
+  .static-app__sources {
+    gap: 0 20px;
+    padding-block: 2px;
+  }
+
+  .static-app__sources :is(a, span) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
   }
 }
 

@@ -81,11 +81,21 @@ export default defineConfig({
   sitemap: { hostname: siteUrl.href },
   srcDir: "../../docs",
   title: "marimo-export",
-  transformHead({ description: pageDescription, page, title }): Array<HeadConfig> {
+  transformHead({ assets, description: pageDescription, page, title }): Array<HeadConfig> {
     const canonical = canonicalUrl(page);
     const summary = pageDescription || description;
     const pageTitle = title || socialTitle;
+    // Headings are set in Rubik and inline code in Fira Mono. Fetching both
+    // with the document lets the first paint use them, so text keeps its line
+    // breaks.
+    const fonts = assets.filter((asset) =>
+      /\/(?:rubik-latin-500|fira-mono-latin-400)-normal\.[\w-]+\.woff2$/.test(asset),
+    );
     return [
+      ...fonts.map((href): HeadConfig => [
+        "link",
+        { as: "font", crossorigin: "", href, rel: "preload", type: "font/woff2" },
+      ]),
       ["link", { href: canonical, rel: "canonical" }],
       ["meta", { property: "og:type", content: "website" }],
       ["meta", { property: "og:site_name", content: "marimo-export" }],
