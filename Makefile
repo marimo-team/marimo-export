@@ -50,6 +50,7 @@ format: ## Format Python, TypeScript, and documentation source.
 bootstrap: ## Install the locked Python and TypeScript workspaces.
 	uv sync --all-packages --all-groups --locked
 	pnpm install --frozen-lockfile
+	pnpm --filter @marimo-team/marimo-export-docs exec playwright install --only-shell chromium
 
 lint: ## Check Python and TypeScript source.
 	$(VP) lint --deny-warnings $(LINT_PATHS)
