@@ -2,7 +2,7 @@
 
 import { runMain } from "@effect/platform-node/NodeRuntime";
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
-import { Config, Console, Effect, FileSystem, Path, Schema } from "effect";
+import { Config, Console, Effect, FileSystem, Option, Path, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
 import { artifactNames, sha256 } from "./lib/artifacts.ts";
@@ -10,7 +10,8 @@ import { capture, run } from "./lib/process.ts";
 
 const TAG = "preview";
 const RETAINED = 30;
-const PREVIEW_VERSION = String.raw`\d+\.\d+\.\d+\.dev\d+`;
+const PREVIEW_VERSION = String.raw`\d+\.\d+\.\d+(?:a[1-9]\d*)?\.dev\d+`;
+const MARKER = "<!-- marimo-export-preview -->";
 
 export class PreviewError extends Schema.TaggedError<PreviewError>()("PreviewError", {
   message: Schema.String,
@@ -22,9 +23,17 @@ const Release = Schema.Struct({
   ),
 });
 
+const PullRequest = Schema.Struct({
+  state: Schema.String,
+  head: Schema.Struct({ sha: Schema.String }),
+  merged: Schema.Boolean,
+  base: Schema.Struct({ ref: Schema.String }),
+});
+
 const PullRequests = Schema.Array(
   Schema.Struct({
     number: Schema.Number,
+    merge_commit_sha: Schema.NullOr(Schema.String),
     merged_at: Schema.NullOr(Schema.String),
     base: Schema.Struct({ ref: Schema.String }),
   }),
@@ -38,9 +47,14 @@ const assetVersion = (name: string): string | undefined => {
     ) ?? [];
   const [, checksums] =
     new RegExp(`^marimo-export-(${PREVIEW_VERSION})-SHA256SUMS$`).exec(name) ?? [];
-  const [, base, build] =
-    /^marimo-team-marimo-export-(\d+\.\d+\.\d+)-dev\.(\d+)\.tgz$/.exec(name) ?? [];
-  return python ?? checksums ?? (base === undefined ? undefined : `${base}.dev${build}`);
+  const npm = /^marimo-team-marimo-export-(\d+\.\d+\.\d+)-(?:pr\.([1-9]\d*)|dev)\.(\d+)\.tgz$/.exec(
+    name,
+  );
+  if (!npm) {
+    return python ?? checksums;
+  }
+  const [, base, pull, build] = npm;
+  return `${base}${pull ? `a${pull}` : ""}.dev${build}`;
 };
 
 const parts = (version: string) => version.replace(".dev", ".").split(".").map(Number);
@@ -57,19 +71,85 @@ const packageNames = (version: string): ReadonlyArray<string> => {
 
 const gh = (...args: ReadonlyArray<string>) => run("gh", args);
 
+const releaseAssets = (repository: string) =>
+  capture("gh", ["release", "view", TAG, "--repo", repository, "--json", "assets"])
+    .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Release))))
+    .pipe(
+      Effect.map(({ assets }) => ({
+        listing: new Set(assets.map((asset) => asset.name)),
+        published: new Set(
+          assets
+            .filter((asset) => asset.state === "uploaded" && asset.size > 0)
+            .map((asset) => asset.name),
+        ),
+        starters: new Set(
+          assets.filter((asset) => asset.state === "starter").map((asset) => asset.name),
+        ),
+      })),
+    );
+
+const prBuild = (version: string) => {
+  const match = /a(\d+)\.dev(\d+)$/.exec(version);
+  return match && { pull: Number(match[1]), run: Number(match[2]) };
+};
+
+const prune = Effect.fn(function* (
+  repository: string,
+  listing: ReadonlySet<string>,
+  stale: (version: string) => boolean,
+) {
+  for (const name of listing) {
+    const version = assetVersion(name);
+    if (version !== undefined && stale(version)) {
+      yield* gh("release", "delete-asset", TAG, name, "--repo", repository, "--yes");
+    }
+  }
+});
+
+const updateComment = Effect.fn(function* (repository: string, pull: number, body: string | null) {
+  const id = yield* capture("gh", [
+    "api",
+    "--paginate",
+    `repos/${repository}/issues/${pull}/comments`,
+    "--jq",
+    `.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("${MARKER}"))) | .id`,
+  ]);
+  if (!id && body === null) {
+    return;
+  }
+  const fs = yield* FileSystem.FileSystem;
+  const comment = yield* fs.makeTempFileScoped();
+  yield* fs.writeFileString(
+    comment,
+    `${MARKER}\n\n${body ?? "The preview for this pull request has expired."}\n`,
+  );
+  if (id) {
+    yield* gh(
+      "api",
+      "--method",
+      "PATCH",
+      `repos/${repository}/issues/comments/${id}`,
+      "--field",
+      `body=@${comment}`,
+      "--silent",
+    );
+  } else {
+    yield* gh("pr", "comment", String(pull), "--repo", repository, "--body-file", comment);
+  }
+});
+
 interface Preview {
+  readonly pullRequest: number | undefined;
+  readonly closed: boolean;
   readonly dist: string;
   readonly commit: string;
   readonly repository: string;
   readonly server: string;
 }
 
-/**
- * Adds one build to the rolling `preview` GitHub release, points the release
- * notes at the newest build, announces the build on its pull request, and
- * removes builds older than the newest thirty.
- */
-export const publishPreview = Effect.fn("publishPreview")(function* ({
+const publishPreview = Effect.fn("publishPreview")(function* ({
+  pullRequest,
+  closed,
   dist,
   commit,
   repository,
@@ -79,6 +159,27 @@ export const publishPreview = Effect.fn("publishPreview")(function* ({
   const path = yield* Path.Path;
   if (!/^[0-9a-f]{40}$/.test(commit)) {
     return yield* new PreviewError({ message: `Expected a 40-character commit SHA: ${commit}` });
+  }
+
+  if (closed && pullRequest === undefined) {
+    return yield* new PreviewError({ message: "--closed requires --pull-request" });
+  }
+  if (pullRequest !== undefined) {
+    // Events can wait for the release lock while the PR changes head or reopens.
+    const pull = yield* capture("gh", ["api", `repos/${repository}/pulls/${pullRequest}`]).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(PullRequest))),
+    );
+    if (closed) {
+      if (pull.state === "closed" && !(pull.merged && pull.base.ref === "main")) {
+        yield* updateComment(repository, pullRequest, null);
+        const { listing } = yield* releaseAssets(repository);
+        yield* prune(repository, listing, (version) => prBuild(version)?.pull === pullRequest);
+      }
+      return;
+    }
+    if (pull.state !== "open" || pull.head.sha !== commit) {
+      return;
+    }
   }
 
   const wheels = (yield* fs
@@ -91,6 +192,12 @@ export const publishPreview = Effect.fn("publishPreview")(function* ({
     [];
   if (wheels.length !== 1 || version === undefined) {
     return yield* new PreviewError({ message: "Expected one marimo-export preview wheel" });
+  }
+  const pr = prBuild(version);
+  if (pr?.pull !== pullRequest) {
+    return yield* new PreviewError({
+      message: `Preview ${version} belongs to a different publication`,
+    });
   }
   const names = artifactNames(version);
   const local = new Map([
@@ -126,45 +233,43 @@ export const publishPreview = Effect.fn("publishPreview")(function* ({
     }
   }
 
-  const release = capture("gh", ["release", "view", TAG, "--repo", repository, "--json", "assets"])
-    .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Release))))
-    .pipe(
-      Effect.map(({ assets }) => ({
-        listing: new Set(assets.map((asset) => asset.name)),
-        published: new Set(
-          assets
-            .filter((asset) => asset.state === "uploaded" && asset.size > 0)
-            .map((asset) => asset.name),
-        ),
-        starters: new Set(
-          assets.filter((asset) => asset.state === "starter").map((asset) => asset.name),
-        ),
-      })),
-    );
   // The tag stays on the first preview commit. Versioned asset URLs identify builds.
-  const before = yield* release.pipe(
-    Effect.catchTag("CommandError", () =>
-      gh(
-        "release",
-        "create",
-        TAG,
-        "--repo",
-        repository,
-        "--prerelease",
-        "--latest=false",
-        "--target",
-        commit,
-        "--title",
-        "Preview builds",
-        "--notes",
-        "Packages built from main.",
-      ).pipe(Effect.andThen(release)),
-    ),
-  );
+  const release = releaseAssets(repository);
+  const before = yield* pullRequest !== undefined
+    ? release
+    : release.pipe(
+        Effect.catchTag("CommandError", () =>
+          gh(
+            "release",
+            "create",
+            TAG,
+            "--repo",
+            repository,
+            "--prerelease",
+            "--latest=false",
+            "--target",
+            commit,
+            "--title",
+            "Preview builds",
+            "--notes",
+            "Packages built from main.",
+          ).pipe(Effect.andThen(release)),
+        ),
+      );
   // The checksum manifest is uploaded last, so its presence marks a finished build.
   if (before.published.has(names.checksums)) {
     yield* Console.log(`Preview ${version} is already published.`);
     return;
+  }
+
+  if (pr) {
+    // Reopening at the same head can queue a newer run for the same commit.
+    for (const asset of before.listing) {
+      const other = prBuild(assetVersion(asset) ?? "");
+      if (other?.pull === pr.pull && other.run > pr.run) {
+        return;
+      }
+    }
   }
 
   const temporary = yield* fs.makeTempDirectoryScoped({ prefix: "marimo-export-preview-" });
@@ -199,9 +304,9 @@ export const publishPreview = Effect.fn("publishPreview")(function* ({
 
   const { listing, published } = yield* release;
   // Interrupted builds count as versions, so their orphan assets age out too.
-  const versions = [...new Set([...listing].flatMap((name) => assetVersion(name) ?? []))].sort(
-    newestFirst,
-  );
+  const versions = [...new Set([...listing].flatMap((name) => assetVersion(name) ?? []))]
+    .filter((candidate) => !prBuild(candidate))
+    .sort(newestFirst);
   const builds = versions.filter((candidate) =>
     packageNames(candidate).every((name) => published.has(name)),
   );
@@ -211,7 +316,7 @@ export const publishPreview = Effect.fn("publishPreview")(function* ({
 
   // A build whose announcement failed still serves its packages, so it competes
   // for the newest links and counts toward the retention window.
-  if (builds[0] === version) {
+  if (pullRequest === undefined && builds[0] === version) {
     const notes = path.join(temporary, "notes.md");
     yield* fs.writeFileString(
       notes,
@@ -237,7 +342,7 @@ pnpm add "${npmUrl}"
 
 For a notebook with inline script metadata, declare \`marimo-export @ ${wheelUrl}\` alongside marimo. Downstream CI can pin these URLs to test this exact build.
 
-This release keeps the newest ${RETAINED} matching package builds. Install from PyPI and npm for released versions. The preview tag stays on its original commit. The versioned assets and their provenance identify each build.
+This release keeps the newest ${RETAINED} main builds. Install from PyPI and npm for released versions. The preview tag stays on its original commit. The versioned assets and their provenance identify each build.
 
 Check that the CI workflow built a downloaded wheel from this commit:
 
@@ -252,51 +357,39 @@ gh attestation verify ${names.wheel} -R ${repository} \\
   }
 
   const cutoff = builds.length >= RETAINED ? builds[RETAINED - 1] : undefined;
-  const stale = cutoff === undefined ? [] : versions.slice(versions.indexOf(cutoff) + 1);
-
-  // A run can finish after thirty newer builds. Its URLs are about to go, so it stays quiet.
-  if (!stale.includes(version)) {
+  const stale = new Set(cutoff === undefined ? [] : versions.slice(versions.indexOf(cutoff) + 1));
+  let pull = pullRequest;
+  if (pull === undefined) {
     const pulls = yield* capture("gh", ["api", `repos/${repository}/commits/${commit}/pulls`]).pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(PullRequests))),
     );
-    const pull = pulls.find(
-      (candidate) => candidate.merged_at !== null && candidate.base.ref === "main",
-    );
-    if (pull !== undefined) {
-      const comments = yield* capture("gh", [
-        "api",
-        "--paginate",
-        `repos/${repository}/issues/${pull.number}/comments`,
-        "--jq",
-        ".[].body",
-      ]);
-      if (!comments.includes(wheelUrl)) {
-        const comment = path.join(temporary, "comment.md");
-        yield* fs.writeFileString(
-          comment,
-          `marimo-export \`${version}\` from this pull request is available as a [preview build](${server}/${repository}/releases/tag/${TAG}):
+    pull = pulls.find(
+      (candidate) =>
+        candidate.merged_at !== null &&
+        candidate.base.ref === "main" &&
+        candidate.merge_commit_sha === commit,
+    )?.number;
+  }
+  if (pull !== undefined) {
+    const body = `marimo-export \`${version}\` at [\`${commit.slice(0, 7)}\`](${server}/${repository}/commit/${commit}).
 
 \`\`\`console
-uv pip install marimo "marimo-export @ ${wheelUrl}"
+uv pip install "marimo-export @ ${wheelUrl}"
 pnpm add "${npmUrl}"
-\`\`\`
-`,
-        );
-        yield* gh("pr", "comment", `${pull.number}`, "--repo", repository, "--body-file", comment);
-      }
-    }
+\`\`\`${pullRequest === undefined ? "" : "\n\nThis preview tracks the pull request head and expires when the pull request closes."}`;
+    yield* updateComment(repository, pull, stale.has(version) ? null : body);
   }
 
-  // Pruning follows the announcement, so a failed announcement keeps older builds.
-  for (const old of stale) {
-    for (const name of [...packageNames(old), artifactNames(old).checksums]) {
-      if (listing.has(name)) {
-        yield* gh("release", "delete-asset", TAG, name, "--repo", repository, "--yes");
-      }
-    }
-  }
+  // Keep the advertised URLs available until their replacement comment succeeds.
+  yield* prune(
+    repository,
+    listing,
+    (candidate) =>
+      (pullRequest === undefined && stale.has(candidate)) ||
+      (pull !== undefined && prBuild(candidate)?.pull === pull && candidate !== version),
+  );
 
-  if (stale.includes(version)) {
+  if (stale.has(version)) {
     yield* Console.log(
       `Preview ${version} is outside the newest ${RETAINED} builds, so its assets were removed.`,
     );
@@ -310,7 +403,15 @@ export const previewCommand = Command.make(
   "preview",
   {
     commit: Argument.String("commit").pipe(
-      Argument.withDescription("Full SHA of the main commit that the artifacts were built from."),
+      Argument.withDescription("Full SHA of the packaged commit."),
+    ),
+    pullRequest: Flag.Int("pull-request").pipe(
+      Flag.withDescription("Number of the pull request that owns the build."),
+      Flag.optional,
+    ),
+    closed: Flag.Boolean("closed").pipe(
+      Flag.withDescription("Expire a closed pull request preview."),
+      Flag.withDefault(false),
     ),
     dist: Flag.String("dist").pipe(
       Flag.withDescription("Directory that holds the preview artifacts."),
@@ -321,11 +422,18 @@ export const previewCommand = Command.make(
       Flag.withFallbackConfig(Config.String("GITHUB_REPOSITORY")),
     ),
   },
-  Effect.fn(function* ({ commit, dist, repository }) {
+  Effect.fn(function* ({ commit, dist, repository, pullRequest, closed }) {
     const server = yield* Config.String("GITHUB_SERVER_URL").pipe(
       Config.withDefault("https://github.com"),
     );
-    yield* publishPreview({ dist, commit, repository, server });
+    yield* publishPreview({
+      dist,
+      commit,
+      repository,
+      server,
+      pullRequest: Option.getOrUndefined(pullRequest),
+      closed,
+    });
   }),
 ).pipe(
   Command.withDescription(

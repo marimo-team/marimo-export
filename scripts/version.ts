@@ -8,18 +8,21 @@ import { readFileSync, writeFileSync } from "node:fs";
 const PYTHON_MANIFEST = "packages/python/pyproject.toml";
 const NPM_MANIFEST = "packages/js/package.json";
 const USAGE = `Usage: node scripts/version.ts
-       node scripts/version.ts set <X.Y.Z | X.Y.Z.devN>
-       node scripts/version.ts preview <40-character-commit-sha>`;
+       node scripts/version.ts set <version>
+       node scripts/version.ts preview <40-character-commit-sha> [<pull-request> <run-number>]`;
 
 class UsageError extends Error {}
 
-/** Maps a Python version to its npm form: `X.Y.Z.devN` becomes `X.Y.Z-dev.N`. */
+/** Maps a coordinated Python package version to its npm version. */
 export function npmVersion(version: string): string {
-  const match = /^(\d+\.\d+\.\d+)(?:\.dev(\d+))?$/.exec(version);
+  const match = /^(\d+\.\d+\.\d+)(?:(?:a([1-9]\d*))?\.dev(\d+))?$/.exec(version);
   if (match === null) {
-    throw new Error(`Package version must use X.Y.Z or X.Y.Z.devN form: ${version}`);
+    throw new Error(`Invalid release or preview version: ${version}`);
   }
-  const [, release, dev] = match;
+  const [, release, pull, dev] = match;
+  if (pull !== undefined) {
+    return `${release}-pr.${pull}.${dev}`;
+  }
   return dev === undefined ? `${release}` : `${release}-dev.${dev}`;
 }
 
@@ -71,7 +74,7 @@ function setVersion(version: string): void {
   );
 }
 
-function previewVersion(commit: string): string {
+function previewVersion(commit: string, pull?: string, run?: string): string {
   // The parent supplies the base, so tagging this commit later keeps its preview
   // version. The tag glob also matches suffixes such as -rc1, and only final
   // tags supply the base.
@@ -92,8 +95,12 @@ function previewVersion(commit: string): string {
     );
   }
   const [tag, major, minor, patch] = base;
+  const release = `${major}.${minor}.${Number(patch) + 1}`;
+  if (pull !== undefined) {
+    return `${release}a${pull}.dev${run}`;
+  }
   const count = capture("git", ["rev-list", "--count", `${tag}..${commit}`]);
-  return `${major}.${minor}.${Number(patch) + 1}.dev${count}`;
+  return `${release}.dev${count}`;
 }
 
 function main(args: ReadonlyArray<string>): void {
@@ -106,9 +113,9 @@ function main(args: ReadonlyArray<string>): void {
     command === "preview" &&
     value !== undefined &&
     /^[0-9a-f]{40}$/.test(value) &&
-    rest.length === 0
+    (rest.length === 0 || (rest.length === 2 && rest.every((part) => /^[1-9]\d*$/.test(part))))
   ) {
-    process.stdout.write(`${previewVersion(value)}\n`);
+    process.stdout.write(`${previewVersion(value, rest[0], rest[1])}\n`);
   } else {
     throw new UsageError(USAGE);
   }

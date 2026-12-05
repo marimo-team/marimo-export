@@ -1,0 +1,48 @@
+name: Close pull request preview
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  close-preview:
+    name: Expire preview
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (!github.event.pull_request.merged || github.event.pull_request.base.ref != 'main')
+    runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
+    timeout-minutes: 15
+    concurrency:
+      group: publish-preview-release
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # The default branch supplies the publisher, so a later broken push to the
+      # pull request cannot keep its preview alive.
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Install preview publisher
+        uses: voidzero-dev/setup-vp@3754dd7dbdb32bd8f6d28b6043de13ad3a75f21f # v1.21.1
+        with:
+          node-version-file: package.json
+          version-file: pnpm-workspace.yaml
+          sfw: true
+          cache: false
+          run-install: |
+            - args: ['--frozen-lockfile', '--filter', '@marimo-team/marimo-export-scripts...']
+
+      - name: Expire pull request preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/preview.ts "$HEAD_SHA" --pull-request "$PR_NUMBER" --closed

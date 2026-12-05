@@ -102,49 +102,54 @@ the next patch release in that case.
 
 ## Preview builds
 
-On a `main` push, the `package` job in `ci.yml` stamps a preview version on
-its checkout and runs the same `vp run package` gate. When the `Required` job
-passes, the `preview` job attests the artifacts and runs
-`node scripts/preview.ts`, which uploads them to the `preview` release.
+The [`preview` release](https://github.com/marimo-team/marimo-export/releases/tag/preview)
+serves public package archives. Open, update, or reopen a pull request in this
+repository to build it against any base branch. The build uses the pull
+request's merge ref, which holds the head merged into its base, so its packaging
+scripts match the workflow that runs them. Fork pull requests run the usual
+checks and skip preview publication.
 
-The latest final `vX.Y.Z` tag before the commit supplies the version base. Its
-next patch version and the number of commits since that tag give Python
-`X.Y.(Z+1).devN` and npm `X.Y.(Z+1)-dev.N`, so a preview sorts below the next
-patch release:
-
-```console
-$ node scripts/version.ts preview "$(git rev-parse HEAD)"
-0.2.3.dev70
-```
-
-Each build adds four assets:
-
-- `marimo_export-X.Y.Z.devN-py3-none-any.whl`
-- `marimo_export-X.Y.Z.devN.tar.gz`
-- `marimo-team-marimo-export-X.Y.Z-dev.N.tgz`
-- `marimo-export-X.Y.Z.devN-SHA256SUMS`
-
-The release notes name the newest build's commit and its installation
-commands, and the merged pull request receives one comment with the same
-URLs. Install the wheel and the tarball from the same build:
+After `Package` and `Required` pass, the bot adds the head commit, package
+versions, and install commands to a comment on the pull request. Run those
+commands in the dependent project.
 
 ```console
-uv add marimo "marimo-export @ WHEEL_URL"
+uv pip install "marimo-export @ WHEEL_URL"
 pnpm add "TARBALL_URL"
 ```
 
-The application scaffold of an installed preview uses those wheel and tarball
-URLs, so a generated application installs the same build.
+The version base is the next patch after the latest final release tag in the
+commit's parent history. For PR `P` and CI run number `R`, Python uses
+`X.Y.ZaP.devR` and npm uses `X.Y.Z-pr.P.R`. For example, PR 141 targets
+the next patch `0.2.3` in CI run 87.
 
-The release keeps the newest 30 builds and removes all four assets of an
-older one. Pin a tagged release for longer-lived dependencies. The `preview`
-tag stays on the commit that created the release, and the versioned asset
-names identify each build.
+```console
+$ node scripts/version.ts preview "$(git rev-parse HEAD)" 141 87
+0.2.3a141.dev87
+```
+
+The wheel carries `0.2.3a141.dev87` and the npm tarball carries
+`0.2.3-pr.141.87`. Each new CI run gets its own number, including after a
+force-push. The bot updates the same comment before pruning the previous
+wheel, source archive, tarball, and checksum manifest for that PR. Closing
+the PR expires its comment and prunes its archives with the publisher from
+`main`. A merge to `main` keeps
+the PR build available until the main build takes over the comment.
+
+Main builds use the commit count since the release tag, such as Python
+`0.2.3.dev70` and npm `0.2.3-dev.70`. The release notes link to the newest
+main build, and the release keeps the newest 30 main builds independently of
+open pull requests. The `preview` tag stays on its original commit. Pin a
+tagged release for longer-lived dependencies.
+
+An installed preview's application scaffold uses the matching wheel and
+tarball URLs for generated projects.
 
 ### Verify a preview
 
-`gh attestation verify` checks that the CI workflow built a downloaded file
-from a given commit:
+The main publish job attests each archive. The release notes include the
+[`gh attestation verify` command](https://cli.github.com/manual/gh_attestation_verify)
+with the newest main wheel's name and source commit.
 
 ```console
 gh attestation verify marimo_export-X.Y.Z.devN-py3-none-any.whl \
@@ -153,14 +158,11 @@ gh attestation verify marimo_export-X.Y.Z.devN-py3-none-any.whl \
   --source-digest COMMIT_SHA
 ```
 
-The release notes print this command with the newest build's file name and
-commit.
-
 ### Retry a preview
 
 The checksum manifest is uploaded last and marks a finished build. A re-run
 compares the assets that are already uploaded with its own bytes, uploads the
-missing ones, and comments once:
+missing ones, and updates the pull request comment.
 
 ```console
 gh run rerun RUN_ID --failed
@@ -177,6 +179,9 @@ The workflows use four GitHub
 | `npm`       | `publish-npm` in `release.yml`  | Allow `v*` tags                                            |
 | `pypi`      | `publish-pypi` in `release.yml` | Allow `v*` tags                                            |
 | `preview`   | `preview` in `ci.yml`           | Allow the `main` branch. It needs no registry credentials. |
+
+Pull request preview jobs use the workflow token directly and run outside the
+main branch's `preview` environment.
 
 Both registries accept the packages through trusted publishing, which
 exchanges the workflow's [OpenID Connect](https://openid.net/developers/how-connect-works/)
