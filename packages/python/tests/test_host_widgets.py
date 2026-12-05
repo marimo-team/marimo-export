@@ -11,6 +11,9 @@ import httpx
 import pytest
 from marimo_export.host import HostClient, HostError, WidgetState, discover_hosts, open_host
 
+# A host reports absolute native paths, which carry a drive on Windows.
+_ROOT = Path("/work").resolve()
+
 
 def _snapshot(records: Iterable[tuple[str, dict]]) -> httpx.Response:
     data = (
@@ -26,7 +29,7 @@ def _catalog(operations: tuple[str, ...], grants: tuple[str, ...]) -> httpx.Resp
     return _snapshot(
         (
             ("host", {"operations": operations}),
-            ("project", {"id": "project", "root": "/work"}),
+            ("project", {"id": "project", "root": str(_ROOT)}),
             (
                 "notebook",
                 {"id": "n", "project_id": "project", "path": "report.py", "operations": grants},

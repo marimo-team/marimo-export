@@ -10,6 +10,8 @@ import pytest
 from marimo_export.host import HostClient, HostError
 
 _URL = "http://127.0.0.1:2718/project/api/marimo/v1"
+# A host reports absolute native paths, which carry a drive on Windows.
+_ROOT = Path("/work").resolve()
 
 
 def event(kind: str, data: dict, cursor: str | None = None) -> bytes:
@@ -26,7 +28,7 @@ def stream(*chunks: bytes) -> httpx.Response:
 def catalog(offered: Sequence[str], served: Sequence[str]) -> httpx.Response:
     return stream(
         event("host", {"host": {"operations": offered}}),
-        event("project", {"project": {"id": "p", "root": "/work"}}),
+        event("project", {"project": {"id": "p", "root": str(_ROOT)}}),
         event(
             "notebook",
             {"notebook": {"id": "n", "project_id": "p", "path": "book.py", "operations": served}},
@@ -56,7 +58,7 @@ async def test_advertised_operation_denied_by_notebook_stays_denied() -> None:
         with pytest.raises(HostError, match="permit") as raised:
             await host.emit("n", "example.message", {"count": 1})
         assert raised.value.code == "forbidden"
-        assert await host.resolve(Path("/work/book.py")) == "n"
+        assert await host.resolve(_ROOT / "book.py") == "n"
 
 
 @pytest.mark.asyncio
