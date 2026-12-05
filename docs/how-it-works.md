@@ -248,8 +248,7 @@ Your app controls rendering. Python scripts open the same files with
 ## Try the exported app
 
 The app below reads the quickstart recording built with these docs, with no
-Python process running. Each button loads one state by alias and reads `summary`
-and `report` from static files.
+Python behind it.
 
 <StaticApp example="quickstart" />
 

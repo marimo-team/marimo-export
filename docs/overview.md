@@ -10,8 +10,8 @@ Python notebook in a website, dashboard, or script without running a Python
 server? marimo-export runs your notebook over the input values you choose and
 saves the results into a directory of static files called a **recording**.
 
-Try the quickstart below. Clicking **Weekly** or **Monthly** loads verified
-static files for `days = 7` and `days = 30` with zero Python behind the page.
+The app below reads a recording of the quickstart notebook, with no Python
+behind it.
 
 <StaticApp example="quickstart" />
 

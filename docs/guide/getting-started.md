@@ -135,7 +135,7 @@ print(monthly.read("summary").json())
 {'days': 30, 'label': 'Last 30 days'}
 ```
 
-The browser app below opens the exact same files with no Python process:
+The app below opens the same recording in a browser, with no Python behind it.
 
 <StaticApp example="quickstart" />
 

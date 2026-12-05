@@ -5,15 +5,15 @@ description: "Explore a five-state stock dashboard combining UI controls, ordina
 
 # Market dashboard
 
-What does a multi-format browser app look like in practice? This example records
-five watchlists from a [marimo](https://marimo.io/) financial notebook,
-combining a `symbols_selector` UI control and an `interval` ordinary input
-(overridden on a private copy for `weekly_view`). Switch tabs below to compare
-the notebook and the static app.
+This dashboard reads five watchlists exported from a
+[marimo](https://marimo.io/) financial notebook, with no Python behind it.
 
 <StaticApp />
 
-Each watchlist exposes four named reads across three media types:
+`baseline` keeps the notebook's starting selection. The other four watchlists
+set the `symbols_selector` control, and `weekly_view` also overrides the
+ordinary input `interval`. Every watchlist keeps four named reads in three
+media types:
 
 | Named read             | Media type                            | Content                                                                                                              |
 | ---------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |

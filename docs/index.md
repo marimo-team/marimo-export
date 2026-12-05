@@ -58,11 +58,10 @@ features:
     linkText: Browser apps
 ---
 
-## Compare the notebook and the static app
+## A static app on exported results
 
-Switch tabs below to compare the authored [marimo](https://marimo.io/) notebook
-with a static browser app reading five recorded states from disk. The browser
-runs zero Python and loads no WebAssembly runtime.
+marimo-export ran this [marimo](https://marimo.io/) notebook ahead of time. The
+dashboard reads the saved results, with no Python behind it.
 
 <StaticApp compact />
 
