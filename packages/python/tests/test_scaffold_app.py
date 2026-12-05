@@ -130,9 +130,12 @@ def test_scaffold_is_source_preserving_and_relocatable(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("package_version", ["0.1.4", "0.1.5.dev9"])
+@pytest.mark.parametrize(
+    ("package_version", "preview_tarball"),
+    [("0.1.4", None), ("0.1.5.dev9", "0.1.5-dev.9"), ("0.1.5a141.dev87", "0.1.5-pr.141.87")],
+)
 def test_installed_skill_scaffolds_with_matching_published_packages(
-    tmp_path: Path, package_version: str
+    tmp_path: Path, package_version: str, preview_tarball: str | None
 ) -> None:
     installed_skill = tmp_path / "marimo_export.agent-plugin/skills/notebook-to-static-app"
     shutil.copytree(_SKILL, installed_skill)
@@ -146,11 +149,11 @@ def test_installed_skill_scaffolds_with_matching_published_packages(
     )
     expected_python = f"marimo-export=={package_version}"
     expected_browser = package_version
-    if package_version == "0.1.5.dev9":
+    if preview_tarball:
         downloads = "https://github.com/marimo-team/marimo-export/releases/download/preview"
-        wheel = f"{downloads}/marimo_export-0.1.5.dev9-py3-none-any.whl"
+        wheel = f"{downloads}/marimo_export-{package_version}-py3-none-any.whl"
         expected_python = f"marimo-export @ {wheel}"
-        expected_browser = f"{downloads}/marimo-team-marimo-export-0.1.5-dev.9.tgz"
+        expected_browser = f"{downloads}/marimo-team-marimo-export-{preview_tarball}.tgz"
         metadata.joinpath("direct_url.json").write_text(
             json.dumps({"url": wheel}), encoding="utf-8"
         )

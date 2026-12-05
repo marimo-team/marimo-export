@@ -79,7 +79,8 @@ const commit = (root: string): string => {
   return execute(root, "git", ["rev-parse", "HEAD"]).stdout;
 };
 
-describe("release version", () => {
+// Each case launches uv or git, which take seconds on a cold CI runner.
+describe("release version", { timeout: 30_000 }, () => {
   it("prints the version that both manifests carry", () => {
     const result = version(workspace("1.2.3", "1.2.3"));
 
@@ -144,7 +145,7 @@ describe("release version", () => {
   );
 });
 
-describe("preview version", () => {
+describe("preview version", { timeout: 30_000 }, () => {
   it("counts commits after the latest release and keeps its number once tagged", () => {
     const root = repository();
     commit(root);
@@ -161,6 +162,25 @@ describe("preview version", () => {
       version(root, "preview", candidate).stdout,
       version(root, "preview", next).stdout,
     ]).toEqual(["0.1.5.dev1", "0.1.5.dev2", "0.1.5.dev2", "0.1.6.dev1"]);
+  });
+
+  it("names PR builds by their head's release base, PR number and CI run", () => {
+    const root = repository();
+    commit(root);
+    execute(root, "git", ["tag", "v0.2.2"]);
+    const head = commit(root);
+    execute(root, "git", ["tag", "v0.3.0", commit(root)]);
+    expect(version(root, "preview", head, "141", "87").stdout).toBe("0.2.3a141.dev87");
+    expect(version(root, "preview", head, "142", "88").stdout).toBe("0.2.3a142.dev88");
+  });
+
+  it("sets a PR build version in the form each registry expects", () => {
+    const root = workspace("0.2.2", "0.2.2");
+
+    expect(version(root, "set", "0.2.3a141.dev87").status).toBe(0);
+
+    expect(manifests(root).npm).toMatchObject({ version: "0.2.3-pr.141.87" });
+    expect(version(root).stdout).toBe('{"version":"0.2.3a141.dev87"}');
   });
 
   it("orders release tags by number", () => {

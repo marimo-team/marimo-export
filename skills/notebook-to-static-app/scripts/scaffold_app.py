@@ -390,10 +390,12 @@ def _write_package_json(
 
 
 def _published_packages(version: str) -> tuple[str, str]:
-    if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.dev[0-9]+", version):
+    preview = re.fullmatch(r"(\d+\.\d+\.\d+)(?:a(\d+))?\.dev(\d+)", version)
+    if preview:
+        release, pull, build = preview.groups()
         downloads = "https://github.com/marimo-team/marimo-export/releases/download/preview"
         wheel = f"{downloads}/marimo_export-{version}-py3-none-any.whl"
-        browser_version = version.replace(".dev", "-dev.")
+        browser_version = f"{release}-pr.{pull}.{build}" if pull else f"{release}-dev.{build}"
         return (
             f"marimo-export @ {wheel}",
             f"{downloads}/marimo-team-marimo-export-{browser_version}.tgz",
