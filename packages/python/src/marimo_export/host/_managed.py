@@ -1,4 +1,4 @@
-"""Launch a local marimo host over a private copy of a notebook folder."""
+"""Launch an owned Host Protocol v1 server over a private copy of a notebook folder."""
 
 from __future__ import annotations
 
@@ -14,10 +14,17 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import AsyncIterator, Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    Callable,
+    Collection,
+    Generator,
+    Iterable,
+    Mapping,
+)
 from contextlib import asynccontextmanager, contextmanager, suppress
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 from urllib.parse import urlsplit
 
 import anyio
@@ -26,13 +33,17 @@ import msgspec
 from marimo_export._diagnostics import record_cleanup_failure
 
 from ._copy import copy_notebook, link_cache
-from ._discovery import HostRecord, _directory, _read, _Record, owned_records
+from ._discovery import HostRecord, _read, _Record, hosts_directory, owned_records
 from ._startup_output import StartupOutput
 
 if TYPE_CHECKING:
+    from typing_extensions import Unpack
+
     from marimo_export.host._windows_job import WindowsJob
 
     from ._client import HostClient
+    from .adapters import HostAdapter, HostDrivers
+    from .launchers import HostLauncher
 
 
 def _port_number() -> int:
@@ -91,7 +102,7 @@ def _stop(
         try:
             job.terminate()
             if not job.wait(5):
-                raise TimeoutError("The owned marimo process tree did not stop.")
+                raise TimeoutError("The owned host process tree did not stop.")
         finally:
             job.close()
             process.wait(timeout=5)
@@ -139,11 +150,11 @@ def _stop(
     for child in survivors:
         with suppress(psutil.NoSuchProcess):
             if child.is_running() and child.status() != psutil.STATUS_ZOMBIE:
-                raise TimeoutError("A process started by the owned marimo host did not stop.")
+                raise TimeoutError("A process started by the owned host did not stop.")
 
 
 @contextmanager
-def _cleanup(operation: str) -> Iterator[None]:
+def _cleanup(operation: str) -> Generator[None, None, None]:
     primary = sys.exc_info()[1]
     try:
         with anyio.CancelScope(shield=True):
@@ -185,44 +196,70 @@ def _share_nested_caches(
                 link_cache(original, directory, source_prefix, target_prefix)
 
 
+class LaunchOptions(TypedDict, total=False):
+    """Options for the host process and private copy that `open_host` launches.
+
+    `open_host` and `record_notebook` accept each key as a keyword argument.
+    """
+
+    launcher: HostLauncher
+    """The host process to start. Defaults to `MarimoLauncher()`."""
+    environment: Mapping[str, str] | None
+    """The child's complete environment. Defaults to this process's environment."""
+    share_cache: bool
+    """Link the copy's computation cache to the author's cache. Defaults to `True`."""
+    copy_limit: int | None
+    """Bytes the copy may write on a filesystem that requires a full copy."""
+    exclude: Collection[str]
+    """Project-relative glob patterns that the copy omits."""
+    startup_timeout: float
+    """Seconds for the process to publish its record and catalog. Defaults to 60."""
+    timeout: float
+    """Seconds for each request on the yielded client. Defaults to 30."""
+
+
 @asynccontextmanager
 async def open_host(
     notebook: str | Path,
     *,
-    command: Sequence[str] = ("marimo",),
-    arguments: Sequence[str] = (),
-    environment: Mapping[str, str] | None = None,
     key_factory: Callable[[], str] | None = None,
     copy: bool = True,
-    share_cache: bool = True,
-    copy_limit: int | None = None,
-    exclude: Collection[str] = (),
-    startup_timeout: float = 60.0,
-    timeout: float = 30.0,
-    cache_cells: bool | None = None,
     required_operations: Collection[str] = ("runtime.start", "runtime.run"),
-) -> AsyncIterator[tuple[HostClient, tuple[str, ...]]]:
+    adapters: Iterable[HostAdapter] = (),
+    drivers: HostDrivers | None = None,
+    **options: Unpack[LaunchOptions],
+) -> AsyncGenerator[tuple[HostClient, tuple[str, ...]], None]:
     """Serve a notebook file or directory and yield the client and cataloged notebook IDs.
 
-    A private copy shares the author's computation cache by default. Pass
-    `share_cache=False` to give the copy a fresh cache for this launch.
-    Pass `copy=False` to edit the author's notebook in place, using its own
-    cache. `copy_limit` bounds bytes written on a filesystem that requires a
-    full copy. `arguments` follows the notebook path on the marimo edit command.
-    `environment` supplies the child's environment, including the executable
-    search path and state directory.
+    The launcher starts the host process. A private copy shares the author's
+    computation cache by default. When the author's folder refuses the cache
+    directory, the copy uses a private cache for this launch. Pass
+    `share_cache=False` to give the copy a fresh cache. Pass `copy=False` to
+    edit the author's notebook in place, using its own cache. `adapters` and
+    `drivers` configure the yielded client. `options` takes the keys of
+    `LaunchOptions`.
     """
 
-    from ._client import TESTED_HOST, HostClient, HostError
+    from ._client import TESTED_HOST, HostClient, HostError, ProjectCopy
+    from .launchers import HostLauncher
 
-    if (
-        isinstance(command, str)
-        or not command
-        or not all(isinstance(arg, str) and arg for arg in command)
-    ):
-        raise ValueError("command must be a nonempty sequence of executable arguments.")
-    if isinstance(arguments, str) or not all(isinstance(arg, str) for arg in arguments):
-        raise TypeError("arguments must be a sequence of edit arguments.")
+    unknown = options.keys() - LaunchOptions.__optional_keys__
+    if unknown:
+        raise TypeError(f"Unknown open_host options: {', '.join(sorted(unknown))}.")
+    from ._marimo_launch import MarimoLauncher
+
+    launcher = options.get("launcher")
+    if launcher is None:
+        launcher = MarimoLauncher()
+    environment = options.get("environment")
+    share_cache = options.get("share_cache", True)
+    copy_limit = options.get("copy_limit")
+    exclude = options.get("exclude", ())
+    startup_timeout = options.get("startup_timeout", 60.0)
+    timeout = options.get("timeout", 30.0)
+    if not isinstance(launcher, HostLauncher):
+        raise TypeError("launcher must be a HostLauncher.")
+    tested = f" {TESTED_HOST}" if isinstance(launcher, MarimoLauncher) else ""
     if not isinstance(copy, bool):
         raise TypeError("copy must be a boolean.")
     if not isinstance(share_cache, bool):
@@ -235,19 +272,7 @@ async def open_host(
         raise ValueError("exclude requires a private copy.")
     if key_factory is not None and not callable(key_factory):
         raise TypeError("key_factory must be callable.")
-    managed_options = {
-        "--",
-        "--host",
-        "--port",
-        "-p",
-        "--token-password",
-        "--token-password-file",
-        "--no-token",
-    }
-    if any(arg.partition("=")[0] in managed_options for arg in arguments):
-        raise ValueError("open_host manages the edit host, port, and access token.")
-    if cache_cells is not None and not isinstance(cache_cells, bool):
-        raise TypeError("cache_cells must be a boolean or None.")
+    adapters = tuple(adapters)
     if not math.isfinite(startup_timeout) or startup_timeout <= 0:
         raise ValueError("startup_timeout must be finite and positive.")
     if not math.isfinite(timeout) or timeout <= 0:
@@ -259,10 +284,6 @@ async def open_host(
     source = source.resolve(strict=True)
     project = source if directory else source.parent
     child_env = dict(os.environ if environment is None else environment)
-    executable = shutil.which(command[0], path=os.pathsep.join(os.get_exec_path(child_env)))
-    if executable is None:
-        raise FileNotFoundError(errno.ENOENT, "Executable not found", command[0])
-    executable = os.path.abspath(executable)
     temporary = tempfile.TemporaryDirectory(prefix="marimo-export-host-") if copy else None
     try:
         served = source
@@ -296,37 +317,24 @@ async def open_host(
                     link_cache, project, target, source_prefix, target_prefix
                 )
         working_directory = served if directory else served.parent
-        records = working_directory / _directory(child_env)
+        records = working_directory / hosts_directory(child_env)
         token = secrets.token_urlsafe(32)
-        cache_options = (
-            ()
-            if cache_cells is None
-            else ("--config", f"runtime.cache_cells={str(cache_cells).lower()}")
-        )
-        argv = (
-            executable,
-            *command[1:],
-            "edit",
-            str(served),
-            "--headless",
-            "--skip-update-check",
-            *arguments,
-            *cache_options,
-            "--host",
-            "127.0.0.1",
-            "--token",
-            "--token-password-file",
-            "-",
-        )
         deadline = anyio.current_time() + startup_timeout
         while True:
             port = _port_number()
             owner = secrets.token_hex(16)
+            launch = launcher.command(served, port=port, secret=token)
+            launch_env = {**child_env, **launch.environment}
+            executable = shutil.which(
+                launch.argv[0], path=os.pathsep.join(os.get_exec_path(launch_env))
+            )
+            if executable is None:
+                raise FileNotFoundError(errno.ENOENT, "Executable not found", launch.argv[0])
             launched = time.time()
             process = subprocess.Popen(
-                [*argv, "--port", str(port)],
+                [os.path.abspath(executable), *launch.argv[1:]],
                 cwd=working_directory,
-                env={**child_env, "MARIMO_ANCESTOR_PID": str(os.getpid()), _PROCESS_OWNER: owner},
+                env={**launch_env, _PROCESS_OWNER: owner},
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -349,7 +357,7 @@ async def open_host(
                 # A launcher that exits immediately may close stdin before the
                 # token write. Report its exit through discovery with its output.
                 with suppress(BrokenPipeError), process.stdin as stream:
-                    stream.write(token.encode("ascii") + b"\n")
+                    stream.write(launch.stdin)
                 with anyio.move_on_after(max(0, deadline - anyio.current_time())) as wait:
                     while record is None:
                         if process.poll() is not None:
@@ -357,8 +365,8 @@ async def open_host(
                                 break
                             raise HostError(
                                 "no-host-record",
-                                f"The marimo command exited ({process.returncode}) before "
-                                f"publishing its host protocol v1 record. {TESTED_HOST}",
+                                f"The {launcher.name} host exited ({process.returncode}) before "
+                                f"publishing its host protocol v1 record.{tested}",
                             )
                         record = await anyio.to_thread.run_sync(
                             _record_for_process, records, process.pid, port
@@ -369,16 +377,19 @@ async def open_host(
                     raise HostError(
                         "no-host-record",
                         f"The owned host did not publish a usable host protocol v1 record "
-                        f"within {startup_timeout:g} s. {TESTED_HOST}",
+                        f"within {startup_timeout:g} s.{tested}",
                     )
                 if record is None:
                     continue
                 client = HostClient(
                     record.url,
                     record.token,
-                    access_token=token,
+                    access_token=launch.access_token,
                     timeout=startup_timeout,
                     key_factory=key_factory,
+                    adapters=adapters,
+                    drivers=drivers,
+                    name=record.name,
                 )
                 try:
                     with anyio.fail_after(max(0, deadline - anyio.current_time())):
@@ -393,8 +404,7 @@ async def open_host(
                                 target_prefix,
                             )
                         if copy:
-                            client._copy_roots = project, working_directory
-                            client._opened_paths = files
+                            client._copy = ProjectCopy(project, working_directory, files)
                     client.timeout = timeout
                     started = True
                     output.discard()
@@ -421,8 +431,8 @@ async def open_host(
                 if isinstance(error, TimeoutError):
                     error = HostError(
                         "timeout",
-                        f"The owned host did not become ready within {startup_timeout:g} s. "
-                        f"{TESTED_HOST}",
+                        f"The owned host did not become ready within {startup_timeout:g} s."
+                        f"{tested}",
                     )
                 if not detail:
                     raise error

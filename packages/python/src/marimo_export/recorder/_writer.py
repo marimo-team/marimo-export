@@ -8,7 +8,7 @@ from pathlib import Path
 
 import msgspec
 
-from marimo_export.recording import (
+from marimo_export.recording._model import (
     BlobRef,
     Manifest,
     Media,
@@ -36,7 +36,9 @@ class RecordingWriter:
         if not isinstance(data, bytes):
             raise TypeError("A recording member must be bytes.")
         if len(data) > self.limits.member_bytes:
-            raise RecordingError("The recording member exceeds the size limit.")
+            raise RecordingError(
+                "The recording member exceeds the size limit.", code="limit_exceeded"
+            )
         digest = hashlib.sha256(data).hexdigest()
         path = self.root / directory / (digest + suffix)
         if not path.exists():
@@ -49,7 +51,9 @@ class RecordingWriter:
                 self._referenced_media.add(digest)
                 self._size += self._media.get(digest, 0)
         if self._size > self.limits.total_bytes:
-            raise RecordingError("The recording exceeds the total byte limit.")
+            raise RecordingError(
+                "The recording exceeds the total byte limit.", code="limit_exceeded"
+            )
 
     def add_media(
         self, data: bytes, mimetype: str, *, width: int | None = None, height: int | None = None
@@ -77,5 +81,7 @@ class RecordingWriter:
                 member.unlink()
         data = canonical_json_bytes(msgspec.to_builtins(manifest))
         if len(data) > self.limits.manifest_bytes:
-            raise RecordingError("The recording manifest exceeds its size limit.")
+            raise RecordingError(
+                "The recording manifest exceeds its size limit.", code="limit_exceeded"
+            )
         (self.root / "recording.json").write_bytes(data)

@@ -5,9 +5,12 @@ import sys
 from pathlib import Path
 
 import pytest
-from marimo_export import StateSpace, record
+from host_inputs import initial_values
+from marimo_export import StateSpace
 from marimo_export.delivery import DeliveryError
 from marimo_export.host import HostError, open_host
+from marimo_export.host.marimo import MarimoLauncher
+from marimo_export.recorder import record
 from marimo_export.recorder._states import drive_states
 
 _MARIMO = (sys.executable, "-m", "marimo")
@@ -46,7 +49,10 @@ async def test_project_host_lists_and_runs_root_and_nested_notebooks(
         draft = project / "draft.py"
         draft.write_text(_NOTEBOOK, encoding="utf-8")
         exclude = ("draft.py",)
-    async with open_host(project, command=_MARIMO, copy=copy, exclude=exclude) as (host, ids):
+    async with open_host(project, launcher=MarimoLauncher(_MARIMO), copy=copy, exclude=exclude) as (
+        host,
+        ids,
+    ):
         assert len(ids) == 2
         selected = [await host.resolve(book) for book in notebooks]
         assert set(selected) == set(ids)
@@ -55,8 +61,7 @@ async def test_project_host_lists_and_runs_root_and_nested_notebooks(
             await host.start(book)
             run = await host.run_cells(book)
             assert run["state"]["outcome"]["kind"] == "succeeded"
-            controls = await host.widgets.discover(book, names=("slider",))
-            assert [(control.name, control.initial) for control in controls] == [("slider", 4)]
+            assert await initial_values(host, book, ("slider",)) == {"slider": 4}
         if copy:
             assert selected[0] is not None
             with pytest.raises(DeliveryError, match="contains its source notebook"):
@@ -74,7 +79,7 @@ async def test_project_host_lists_and_runs_root_and_nested_notebooks(
 
 @pytest.mark.asyncio
 async def test_empty_project_host_yields_ready_catalog(tmp_path: Path) -> None:
-    async with open_host(tmp_path, command=_MARIMO, copy=False) as (host, ids):
+    async with open_host(tmp_path, launcher=MarimoLauncher(_MARIMO), copy=False) as (host, ids):
         assert ids == ()
         assert "notebook.create" in await host.operations()
 
@@ -88,7 +93,7 @@ async def test_rebinding_a_private_notebook_to_an_author_file_forbids_ordinary_e
     project.mkdir()
     source = project / "report.py"
     source.write_text(_NOTEBOOK, encoding="utf-8")
-    async with open_host(project, command=_MARIMO) as (host, (book,)):
+    async with open_host(project, launcher=MarimoLauncher(_MARIMO)) as (host, (book,)):
         snapshot = await host.snapshot(kinds=("project",))
         private = next(
             Path(event.data["project"]["root"]) for event in snapshot if event.kind == "project"
@@ -131,7 +136,9 @@ async def test_private_project_caches_are_fresh_on_each_launch(
 
     private_roots = []
     for launch in range(2):
-        async with open_host(project, command=_MARIMO, share_cache=False, cache_cells=True) as (
+        async with open_host(
+            project, launcher=MarimoLauncher(_MARIMO, cache_cells=True), share_cache=False
+        ) as (
             host,
             ids,
         ):
@@ -185,8 +192,11 @@ async def test_copied_project_reuses_author_caches_under_bytecode_prefix(
         )
         (folder / "analysis.py").write_text(source, encoding="utf-8")
 
+    author_output: set[Path] | None = None
     for copy in (False, True, True):
-        async with open_host(project, command=_MARIMO, copy=copy, cache_cells=True) as (host, ids):
+        async with open_host(
+            project, launcher=MarimoLauncher(_MARIMO, cache_cells=True), copy=copy
+        ) as (host, ids):
             assert len(ids) == 2
             for book in ids:
                 await host.start(book)

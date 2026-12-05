@@ -1,14 +1,9 @@
 import { fileURLToPath } from "node:url";
-import {
-  defineConfig,
-  type DefaultTheme,
-  type HeadConfig,
-  type Plugin,
-  type UserConfig,
-} from "vitepress";
+import { defineConfig } from "vitepress";
+import type { DefaultTheme, HeadConfig, UserConfig } from "vitepress";
 import llmstxt from "vitepress-plugin-llms";
 
-import { documentationSidebar, llmsSidebar, topNavigation } from "../navigation.ts";
+import { documentationSidebar, llmsSidebar, topNavigation } from "../navigation";
 
 const repository = "https://github.com/marimo-team/marimo-export";
 const siteUrl = new URL("https://marimo-team.github.io/marimo-export/");
@@ -17,12 +12,12 @@ const description =
 const socialTitle = "Record a marimo notebook.";
 const socialImageAlt = "marimo-export logo.";
 const socialImageUrl = new URL("brand/marimo-export-og.png", siteUrl).href;
-const baseName = process.env.BASE_PATH?.trim().replace(/^\/+|\/+$/g, "");
+const baseName = process.env.BASE_PATH?.trim().replaceAll(/^\/+|\/+$/g, "");
 const basePath = baseName ? `/${baseName}` : "";
 const publicDir = fileURLToPath(new URL("../public", import.meta.url));
 const publicPath = (path: string): string => `${basePath}${path}`;
 const llmsDomain = basePath ? siteUrl.origin : siteUrl.href.replace(/\/$/, "");
-const themeNavigation: DefaultTheme.NavItem[] = topNavigation;
+const themeNavigation: Array<DefaultTheme.NavItem> = topNavigation;
 const themeSidebar: DefaultTheme.Sidebar = documentationSidebar;
 const llmsNavigation: DefaultTheme.Sidebar = llmsSidebar;
 const canonicalUrl = (page: string): string => {
@@ -33,25 +28,16 @@ const canonicalUrl = (page: string): string => {
   return new URL(route, siteUrl).href;
 };
 
-const vitePlugins = <Value>(value: Value): [Plugin, Plugin] => {
-  // SAFETY: vitepress-plugin-llms returns two Vite plugins whose standard hooks
-  // are loaded by the pinned VitePress release during every documentation build.
-  return value as [Plugin, Plugin];
-};
-
-const llmsPlugins = vitePlugins(
-  llmstxt({
+const viteConfig: UserConfig["vite"] = {
+  plugins: llmstxt({
     domain: llmsDomain,
     excludeIndexPage: false,
     sidebar: llmsNavigation,
   }),
-);
-const viteConfig: UserConfig["vite"] = {
-  plugins: llmsPlugins,
   publicDir,
   server: {
     host: "127.0.0.1",
-    port: Number(process.env.PORT ?? 54173),
+    port: Number(process.env.PORT ?? 54_173),
     strictPort: true,
   },
 };
@@ -92,7 +78,7 @@ export default defineConfig({
   sitemap: { hostname: siteUrl.href },
   srcDir: "../../docs",
   title: "marimo-export",
-  transformHead({ description: pageDescription, page, title }): HeadConfig[] {
+  transformHead({ description: pageDescription, page, title }): Array<HeadConfig> {
     const canonical = canonicalUrl(page);
     const summary = pageDescription || description;
     const pageTitle = title || socialTitle;

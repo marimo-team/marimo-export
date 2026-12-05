@@ -52,3 +52,15 @@ class DeliveryError(MarimoExportError):
     """The recording directory could not be staged or published."""
 
     code = "delivery_failed"
+
+
+class ExportCancelled(MarimoExportError):
+    """`ExportOperation.cancel()` stopped the operation after its cleanup finished."""
+
+    code = "cancelled"
+
+    def __init__(self) -> None:
+        super().__init__("The export operation was cancelled.")
+
+
+__all__ = ["DeliveryError", "ExportCancelled", "MarimoExportError", "SpecError"]

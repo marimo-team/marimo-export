@@ -1,5 +1,5 @@
-import { portableJsonObject } from "@marimo-team/portable-json";
-import type { JsonObject, JsonValue } from "@marimo-team/portable-json";
+import { portableJsonObject } from "@marimo-team/marimo-export/portable-json";
+import type { JsonObject, JsonValue } from "@marimo-team/marimo-export/portable-json";
 
 interface PeriodReturn {
   readonly return: number;
@@ -14,15 +14,12 @@ export interface MarketSummary {
   readonly lastSession: number;
   readonly leader: PeriodReturn;
   readonly observationCount: number;
-  readonly periodReturns: readonly PeriodReturn[];
+  readonly periodReturns: ReadonlyArray<PeriodReturn>;
   readonly sessionCount: number;
 }
 
-export function parseMarketSummary(data: Uint8Array): MarketSummary {
-  const value = portableJsonObject(
-    JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data)),
-    "market summary",
-  );
+export function parseMarketSummary(data: JsonValue): MarketSummary {
+  const value = portableJsonObject(data, "market summary");
   const periodReturns = array(value.period_returns, "period_returns").map((item, index) => {
     const entry = record(item, `period_returns[${index}]`);
     return Object.freeze({
@@ -30,7 +27,9 @@ export function parseMarketSummary(data: Uint8Array): MarketSummary {
       symbol: string(entry.symbol, `period_returns[${index}].symbol`),
     });
   });
-  if (periodReturns.length === 0) throw new Error("The market summary has no companies.");
+  if (periodReturns.length === 0) {
+    throw new Error("The market summary has no companies.");
+  }
   const leader = record(value.leader, "leader");
   const result = Object.freeze({
     averageReturn: finiteNumber(value.average_return, "average_return"),
@@ -56,8 +55,10 @@ function record(value: JsonValue | undefined, name: string): JsonObject {
   return value;
 }
 
-function array(value: JsonValue | undefined, name: string): readonly JsonValue[] {
-  if (!Array.isArray(value)) throw new Error(`${name} must be an array.`);
+function array(value: JsonValue | undefined, name: string): ReadonlyArray<JsonValue> {
+  if (!isJsonArray(value)) {
+    throw new Error(`${name} must be an array.`);
+  }
   return value;
 }
 
@@ -77,14 +78,22 @@ function finiteNumber(value: JsonValue | undefined, name: string): number {
 
 function positiveInteger(value: JsonValue | undefined, name: string): number {
   const result = finiteNumber(value, name);
-  if (!Number.isInteger(result) || result < 1) throw new Error(`${name} must be positive.`);
+  if (!Number.isInteger(result) || result < 1) {
+    throw new Error(`${name} must be positive.`);
+  }
   return result;
 }
 
 function date(value: JsonValue | undefined, name: string): number {
   const result = Date.parse(string(value, name));
-  if (!Number.isFinite(result)) throw new Error(`${name} must be an ISO date.`);
+  if (!Number.isFinite(result)) {
+    throw new Error(`${name} must be an ISO date.`);
+  }
   return result;
+}
+
+function isJsonArray(value: JsonValue | undefined): value is ReadonlyArray<JsonValue> {
+  return Array.isArray(value);
 }
 
 function isJsonObject(value: JsonValue | undefined): value is JsonObject {

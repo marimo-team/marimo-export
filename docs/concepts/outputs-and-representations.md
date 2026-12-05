@@ -22,7 +22,19 @@ a binary format for columnar data. It also requests a chart as PNG. Each
 read records the variable revision, actual media type, digest, and byte
 length. A consumer can fetch the chart independently of the table.
 
-An empty list of accepted types requests marimo's native rendering of a
-variable. To consume JSON with a JSON parser, request `application/json`
-explicitly. A [read specification](../reference/recording-plan#named-reads)
-defines that choice per read.
+A concrete media type asks for data. `application/json` converts the value,
+including Pydantic models, dataclasses, dates, and tables, through data
+rules, so a type's own display stays out of the data. `*/*`, or an empty list
+of accepted types, asks for the display form marimo would show. A
+[read specification](../reference/recording-plan#named-reads) defines that
+choice per read.
+
+A read can also name a **transform**, Python source that turns the selected
+value into the value to represent, such as `lambda orders: orders[-5:]`.
+**Rules** say how types become plain data or bytes. A rules file adds
+`rules.data("shop.models:Owner", ...)` for a type the
+[default rules](../reference/python/values#json-data) leave out. A value with
+no representation in the accepted types answers `not-acceptable` (406),
+naming the item's path and the accept entry, rule, or transform that answers
+the read. A recording can keep that answer as the state's read problem. A
+transform or rule that raises or changes between runs fails the recording.

@@ -9,14 +9,22 @@ const outputDirectory = fileURLToPath(new URL("../.vitepress/dist/", import.meta
 const siteUrl = new URL("https://marimo-team.github.io/marimo-export/");
 
 const htmlForRoute = (route: string): string => {
-  if (route === "/") return "index.html";
-  if (route.endsWith("/")) return `${route.slice(1)}index.html`;
+  if (route === "/") {
+    return "index.html";
+  }
+  if (route.endsWith("/")) {
+    return `${route.slice(1)}index.html`;
+  }
   return `${route.slice(1)}.html`;
 };
 
 const markdownForRoute = (route: string): string => {
-  if (route === "/") return "index.md";
-  if (route.endsWith("/")) return `${route.slice(1, -1)}.md`;
+  if (route === "/") {
+    return "index.md";
+  }
+  if (route.endsWith("/")) {
+    return `${route.slice(1, -1)}.md`;
+  }
   return `${route.slice(1)}.md`;
 };
 
@@ -24,7 +32,7 @@ const canonicalForRoute = (route: string): string => new URL(route.slice(1), sit
 const markdownUrlForRoute = (route: string): string =>
   new URL(markdownForRoute(route), siteUrl).href;
 
-const missingFiles = async (files: readonly string[]): Promise<string[]> => {
+const missingFiles = async (files: ReadonlyArray<string>): Promise<Array<string>> => {
   const results = await Promise.all(
     files.map(async (file) => {
       try {
@@ -38,10 +46,12 @@ const missingFiles = async (files: readonly string[]): Promise<string[]> => {
   return results.filter((file): file is string => file !== undefined);
 };
 
-const duplicates = (values: readonly string[]): string[] => {
+const duplicates = (values: ReadonlyArray<string>): Array<string> => {
   const counts = new Map<string, number>();
-  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
-  return [...counts].filter(([, count]) => count > 1).map(([value]) => value);
+  for (const value of values) {
+    counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  return [...counts].flatMap(([value, count]) => (count > 1 ? [value] : []));
 };
 
 const compareSets = (expected: ReadonlySet<string>, actual: ReadonlySet<string>) => ({
@@ -49,10 +59,8 @@ const compareSets = (expected: ReadonlySet<string>, actual: ReadonlySet<string>)
   unexpected: [...actual].filter((value) => !expected.has(value)),
 });
 
-const formatList = (label: string, values: readonly string[]): string[] =>
+const formatList = (label: string, values: ReadonlyArray<string>): Array<string> =>
   values.length === 0 ? [] : [`${label}:`, ...values.map((value) => `  - ${value}`)];
-
-const isString = (value: string | undefined): value is string => value !== undefined;
 
 const files = documentationPages.flatMap(({ link }) => [
   htmlForRoute(link),
@@ -111,19 +119,17 @@ const renderedDocumentation = (
   )
 ).join("\n");
 
-const llmsLinks = [...llms.matchAll(/\]\((https?:\/\/[^)]+\.md)\)/g)]
-  .map((match) => match[1])
-  .filter(isString);
+const llmsLinks = [...llms.matchAll(/\]\((https?:\/\/[^)]+\.md)\)/g)].flatMap(
+  (match) => match[1] ?? [],
+);
 const llmsFullLinks = [
   ...llmsFull.matchAll(
     /^url:\s+(?:'(https?:\/\/[^']+\.md)'|(https?:\/\/\S+\.md)|>-\n\s+(https?:\/\/\S+\.md))$/gm,
   ),
-]
-  .map((match) => match[1] ?? match[2] ?? match[3])
-  .filter(isString);
-const sitemapLinks = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)]
-  .map((match) => match[1])
-  .filter(isString);
+].flatMap((match) => match[1] ?? match[2] ?? match[3] ?? []);
+const sitemapLinks = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].flatMap(
+  (match) => match[1] ?? [],
+);
 const expectedMarkdownLinks = new Set(
   documentationPages.map(({ link }) => markdownUrlForRoute(link)),
 );
@@ -134,9 +140,10 @@ const llmsDifference = compareSets(expectedMarkdownLinks, new Set(llmsLinks));
 const llmsFullDifference = compareSets(expectedMarkdownLinks, new Set(llmsFullLinks));
 const sitemapDifference = compareSets(expectedCanonicalLinks, new Set(sitemapLinks));
 const socialMetadata = new Map(
-  [...index.matchAll(/<meta (?:property|name)="([^"]+)" content="([^"]*)">/g)]
-    .map((match) => [match[1], match[2]] as const)
-    .filter((entry): entry is readonly [string, string] => entry[0] !== undefined),
+  [...index.matchAll(/<meta (?:property|name)="([^"]+)" content="([^"]*)">/g)].flatMap(
+    ([, name, content]) =>
+      name === undefined || content === undefined ? [] : [[name, content] as const],
+  ),
 );
 const expectedSocialMetadata = new Map([
   ["og:image", new URL(socialImagePath, siteUrl).href],
@@ -163,20 +170,22 @@ const incorrectSocialMetadata = [...expectedSocialMetadata].flatMap(([name, expe
     : [`${name}: expected ${expected}, received ${actual ?? "missing"}`];
 });
 
-const baseName = process.env.BASE_PATH?.trim().replace(/^\/+|\/+$/g, "");
+const baseName = process.env.BASE_PATH?.trim().replaceAll(/^\/+|\/+$/g, "");
 const assetPrefix = baseName ? `/${baseName}` : "";
 const firstNavigationLink = topNavigation.flatMap((item) =>
   "link" in item
     ? [item.link]
     : item.items.flatMap((child) => ("link" in child ? [child.link] : [])),
 )[0];
-if (firstNavigationLink === undefined) throw new Error("Top navigation has no linked item.");
+if (firstNavigationLink === undefined) {
+  throw new Error("Top navigation has no linked item.");
+}
 const navigationHref = `${assetPrefix}${firstNavigationLink}`;
 const escapedBaseReferences = baseName
-  ? [...renderedDocumentation.matchAll(/\b(?:href|src)="(\/(?!\/)[^"#?]+)"/g)]
-      .map((match) => match[1])
-      .filter(isString)
-      .filter((reference) => !reference.startsWith(`${assetPrefix}/`))
+  ? [...renderedDocumentation.matchAll(/\b(?:href|src)="(\/(?!\/)[^"#?]+)"/g)].flatMap((match) => {
+      const reference = match[1];
+      return reference === undefined || reference.startsWith(`${assetPrefix}/`) ? [] : [reference];
+    })
   : [];
 const marketApplication = await readFile(
   join(outputDirectory, marketApplicationPath),
@@ -193,10 +202,15 @@ const quickstartNotebook = await readFile(
   join(outputDirectory, quickstartNotebookPath),
   "utf8",
 ).catch(() => "");
-const quickstartManifest = await readFile(
-  join(outputDirectory, quickstartManifestPath),
-  "utf8",
-).catch(() => "");
+const quickstartManifest: unknown = JSON.parse(
+  (await readFile(join(outputDirectory, quickstartManifestPath), "utf8").catch(() => "")) || "null",
+);
+const quickstartDefault =
+  typeof quickstartManifest === "object" &&
+  quickstartManifest !== null &&
+  "default" in quickstartManifest
+    ? quickstartManifest.default
+    : undefined;
 const quickstartFiles = await readdir(join(outputDirectory, quickstartApplicationRoot), {
   recursive: true,
 }).catch(() => []);
@@ -250,7 +264,7 @@ const errors = [
   quickstartFiles.every((file) => !file.endsWith(".py"))
     ? []
     : ["Built quickstart application crosses the Python producer boundary."]),
-  ...(JSON.parse(quickstartManifest || "null")?.default === "weekly"
+  ...(quickstartDefault === "weekly"
     ? []
     : ["The quickstart recording needs its weekly default state."]),
   ...formatList("Root-absolute references outside the configured base path", [

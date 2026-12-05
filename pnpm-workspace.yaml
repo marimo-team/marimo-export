@@ -2,6 +2,7 @@ packages:
   - apps/*
   - packages/*
   - examples/*
+  - tests/model-check
 
 publicHoistPattern:
   - vue
@@ -12,16 +13,14 @@ publicHoistPattern:
 catalogMode: prefer
 
 catalog:
-  "@oxlint/plugins": 1.87.0
+  "@cloudflare/oxlint-config": 0.2.0
   "@uwdata/flechette": ^2.5.0
   "@types/node": ^24.13.6
-  oxlint: 1.87.0
-  oxlint-tsgolint: 7.0.2003
   portless: 0.15.6
   typescript: ^6.0.3
   vega-embed: ^7.2.0
-  vite: npm:@voidzero-dev/vite-plus-core@1.0.0
-  vite-plus: 1.0.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.3.8000
+  vite-plus: 1.7.0
   vitepress: 2.0.0-alpha.20
   vue: ^3.5.43
   vitepress-mermaid-renderer: 1.2.2
@@ -33,15 +32,18 @@ catalog:
 minimumReleaseAge: 20160
 minimumReleaseAgeStrict: true
 minimumReleaseAgeExclude:
+  - tla@0.0.10
+  # The Cloudflare Oxlint preset and the nkzw rules it extends.
+  - "@cloudflare/oxlint-config@0.2.0"
+  - "@nkzw/eslint-plugin@3.0.0"
+  - "@nkzw/oxlint-config@4.1.0"
   - "@marimo-team/*"
   - "@voidzero-dev/*"
   - "@oxc-project/*"
   - "@oxfmt/*"
   - "@oxlint/*"
-  - "@oxlint-tsgolint/*"
   - oxfmt
   - oxlint
-  - oxlint-tsgolint
   - vite-plus
 
 overrides:
@@ -65,4 +67,8 @@ allowBuilds:
 verifyDepsBeforeRun: install
 blockExoticSubdeps: true
 trustPolicy: no-downgrade
+trustPolicyExclude:
+  # Its staged 0.0.0-bootstrap.0 publish carries an approver. The trusted-publisher
+  # releases after it, including this Vite+ 1.7.0 pin, do not.
+  - tsrs@7.1.0-beta.tsrs2
 onlyBuiltDependencies: []

@@ -1,0 +1,302 @@
+{
+  "cases": [
+    {
+      "name": "unknown-version",
+      "line": 0,
+      "merge": {
+        "version": 2
+      }
+    },
+    {
+      "name": "unknown-kind",
+      "line": 2,
+      "merge": {
+        "kind": "paused"
+      }
+    },
+    {
+      "name": "missing-field",
+      "line": 0,
+      "merge": {},
+      "remove": ["read_failure_count"]
+    },
+    {
+      "name": "created-after-start",
+      "line": 2,
+      "merge": {
+        "kind": "created"
+      }
+    },
+    {
+      "name": "second-sequence-zero",
+      "line": 1,
+      "merge": {
+        "sequence": 0
+      }
+    },
+    {
+      "name": "pending-past-idle",
+      "line": 0,
+      "merge": {
+        "phase": "start"
+      }
+    },
+    {
+      "name": "started-in-another-phase",
+      "line": 1,
+      "merge": {
+        "phase": "launch"
+      }
+    },
+    {
+      "name": "running-finished",
+      "line": 18,
+      "merge": {
+        "kind": "finished"
+      }
+    },
+    {
+      "name": "terminal-transition-not-finished",
+      "line": -1,
+      "merge": {
+        "kind": "phase"
+      }
+    },
+    {
+      "name": "success-with-code",
+      "line": -1,
+      "merge": {
+        "code": "internal_error"
+      }
+    },
+    {
+      "name": "failure-without-code",
+      "line": -1,
+      "merge": {
+        "outcome": "failed",
+        "error": {
+          "code": "not-found"
+        }
+      },
+      "remove": ["result"]
+    },
+    {
+      "name": "terminal-publication-pending",
+      "line": -1,
+      "merge": {
+        "publication": "pending"
+      }
+    },
+    {
+      "name": "terminal-restoration-pending",
+      "line": -1,
+      "merge": {
+        "restoration": "pending"
+      }
+    },
+    {
+      "name": "success-without-result",
+      "line": -1,
+      "merge": {},
+      "remove": ["result"]
+    },
+    {
+      "name": "success-with-error",
+      "line": -1,
+      "merge": {
+        "error": {
+          "code": "not-found"
+        }
+      }
+    },
+    {
+      "name": "failure-with-result",
+      "line": -1,
+      "merge": {
+        "outcome": "failed",
+        "code": "not-found",
+        "error": {
+          "code": "not-found"
+        }
+      }
+    },
+    {
+      "name": "failure-without-error",
+      "line": -1,
+      "merge": {
+        "outcome": "failed",
+        "code": "not-found"
+      },
+      "remove": ["result"]
+    },
+    {
+      "name": "empty-error-code",
+      "line": -1,
+      "merge": {
+        "outcome": "failed",
+        "code": "not-found",
+        "error": {
+          "code": ""
+        }
+      },
+      "remove": ["result"]
+    },
+    {
+      "name": "running-with-result",
+      "line": 18,
+      "merge": {
+        "result": {
+          "path": "/work/dist/report",
+          "states": 2,
+          "default": "weekly"
+        }
+      }
+    },
+    {
+      "name": "state-outside-capture",
+      "line": 10,
+      "merge": {
+        "phase": "run"
+      }
+    },
+    {
+      "name": "state-without-alias",
+      "line": 10,
+      "merge": {
+        "state": null
+      }
+    },
+    {
+      "name": "completed-before-plan",
+      "line": 7,
+      "merge": {
+        "completed": 1
+      }
+    },
+    {
+      "name": "read-without-count",
+      "line": 10,
+      "merge": {
+        "kind": "read"
+      }
+    },
+    {
+      "name": "unknown-read-consequence",
+      "line": 11,
+      "merge": {
+        "read_failures": [
+          {
+            "state": "monthly",
+            "read": "summary",
+            "code": "not-found",
+            "consequence": "ignored"
+          }
+        ],
+        "read_failure_count": 1
+      }
+    },
+    {
+      "name": "restoration-transition-pending",
+      "line": 14,
+      "merge": {
+        "restoration": "pending"
+      }
+    },
+    {
+      "name": "publication-transition-pending",
+      "line": 17,
+      "merge": {
+        "publication": "pending"
+      }
+    },
+    {
+      "name": "cancel-without-request",
+      "line": 9,
+      "merge": {
+        "kind": "cancel"
+      }
+    },
+    {
+      "name": "host-without-run",
+      "line": 4,
+      "merge": {
+        "host": {
+          "notebook_id": "nb-gvcx6h6p180rzf33",
+          "runtime_id": null
+        }
+      }
+    }
+  ],
+  "valid": [
+    {
+      "name": "additive-field",
+      "line": -1,
+      "merge": {
+        "elapsed": 1.5
+      }
+    },
+    {
+      "name": "cancel-before-start",
+      "line": 0,
+      "merge": {
+        "sequence": 1,
+        "kind": "cancel",
+        "cancel_requested": true
+      }
+    },
+    {
+      "name": "cancelled-without-request",
+      "line": -1,
+      "merge": {
+        "outcome": "cancelled",
+        "code": "cancelled",
+        "error": {
+          "code": "cancelled"
+        }
+      },
+      "remove": ["result"]
+    },
+    {
+      "name": "read-transition",
+      "line": 10,
+      "merge": {
+        "kind": "read",
+        "read_failures": [
+          {
+            "state": "weekly",
+            "read": "report",
+            "code": "not-found",
+            "consequence": "omitted"
+          }
+        ],
+        "read_failure_count": 1
+      }
+    },
+    {
+      "name": "fatal-read-failure",
+      "line": -1,
+      "merge": {
+        "outcome": "failed",
+        "code": "not-found",
+        "error": {
+          "code": "not-found"
+        },
+        "phase": "restore",
+        "state": "monthly",
+        "completed": 1,
+        "restoration": "restored",
+        "publication": "unchanged",
+        "read_failures": [
+          {
+            "state": "monthly",
+            "read": "summary",
+            "code": "not-found",
+            "consequence": "fatal"
+          }
+        ],
+        "read_failure_count": 1
+      },
+      "remove": ["result"]
+    }
+  ]
+}

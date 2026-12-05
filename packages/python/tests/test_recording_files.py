@@ -2,11 +2,24 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Any
 
+import anyio
 import httpx
 import pytest
+from external_adapters import StudioStyleAdapter
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from marimo_export.host import HostClient, HostError, open_host
+from marimo_export.host.marimo import MarimoLauncher, MarimoResourceReader
 from marimo_export.recorder import record
+from marimo_export.recording import Event
+from marimo_export.recording._model import EventRecord, Media, RecordedState
+
+
+def _data(event: Event) -> Any:
+    """Return one recorded event's frozen row for nested assertions."""
+    return event.data
 
 
 @pytest.mark.asyncio
@@ -21,7 +34,7 @@ async def test_view_resource_uses_scoped_site_transport() -> None:
     async with HostClient(
         "http://localhost/view/api/marimo/v1", "host-secret", transport=httpx.MockTransport(serve)
     ) as host:
-        assert await host.read_file("notebook", "public/asset.svg") == (
+        assert await MarimoResourceReader(host).read_file("notebook", "public/asset.svg") == (
             "image/SVG+xml; charset=utf-8",
             b"<svg/>",
         )
@@ -32,7 +45,7 @@ async def test_view_resource_uses_scoped_site_transport() -> None:
             "https://outside.test/asset.svg",
         ):
             with pytest.raises(ValueError):
-                await host.read_file("notebook", path)
+                await MarimoResourceReader(host).read_file("notebook", path)
 
 
 @pytest.mark.asyncio
@@ -44,12 +57,73 @@ async def test_virtual_file_length_mismatch_is_distinct_from_byte_limit() -> Non
         "http://localhost/api/marimo/v1", "host-secret", transport=httpx.MockTransport(serve)
     ) as host:
         with pytest.raises(HostError) as mismatch:
-            await host.read_file(None, "@file/4-file.txt", max_bytes=10)
+            await MarimoResourceReader(host).read_file(None, "@file/4-file.txt", max_bytes=10)
         with pytest.raises(HostError) as too_large:
-            await host.read_file(None, "@file/4-file.txt", max_bytes=3)
+            await MarimoResourceReader(host).read_file(None, "@file/4-file.txt", max_bytes=3)
 
     assert mismatch.value.code == "invalid-response"
     assert too_large.value.code == "too-large"
+
+
+_member = st.lists(
+    st.sampled_from(
+        ["a", "é", ".", "-", "%", "%25", "%ff", "%0a", ":", "#", "?", "\\", "\x7f", "\t", "/"]
+    ),
+    min_size=1,
+    max_size=8,
+).map("".join)
+
+
+@st.composite
+def _references(draw: st.DrawFn) -> str:
+    root = draw(st.sampled_from(["public", "@file", "./public", "/@file"]))
+    if root.endswith("@file"):
+        member = draw(st.sampled_from(["", "4-", "x-"])) + draw(_member)
+    else:
+        member = draw(_member)
+    return f"{root}/{member}"
+
+
+@settings(max_examples=300, deadline=None)
+@given(_references())
+def test_referenced_local_files_are_readable_recordable_or_typed_errors(url: str) -> None:
+    html = f'<img src="{url}">'.encode()
+    length = 1
+
+    def serve(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"x" * length)
+
+    async def references() -> list[str]:
+        nonlocal length
+        async with HostClient(
+            "http://localhost/api/marimo/v1", "host", transport=httpx.MockTransport(serve)
+        ) as host:
+            reader = MarimoResourceReader(host)
+            paths = list(reader.references(html, "text/html"))
+            for path in paths:
+                length = int(path.split("/")[1].partition("-")[0]) if path[0] == "@" else 1
+                assert await reader.read_file("notebook", path) == (
+                    "application/octet-stream",
+                    b"x" * length,
+                )
+            return paths
+
+    try:
+        paths = anyio.run(references)
+    except HostError as error:
+        assert error.code == "invalid-file"
+        return
+    ready = EventRecord(kind="ready", data={}, id=None)
+    for path in paths:
+        size = int(path.split("/")[1].partition("-")[0]) if path[0] == "@" else 1
+        RecordedState(
+            notebook=(ready,),
+            controls={},
+            widgets=None,
+            reads={},
+            files={path: Media(sha256="0" * 64, size=size, mimetype="image/png")},
+            extensions={},
+        )
 
 
 @pytest.mark.application
@@ -94,18 +168,22 @@ if __name__ == "__main__":
         encoding="utf-8",
     )
     destination = tmp_path / "recording"
-    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (host, (book,)):
+    async with open_host(notebook, launcher=MarimoLauncher((sys.executable, "-m", "marimo"))) as (
+        host,
+        (book,),
+    ):
         await host.start(book)
         await host.run_cells(book)
         await record(host, book, destination)
 
     recording = open_recording(destination)
-    files = recording.default_state.files
-    assert files["public/css/plot.css"].mimetype == "text/css"
-    assert recording.media(files["public/css/plot.css"]) == stylesheet
-    assert recording.media(files["public/mark.svg"]) == b"<svg/>"
-    (image,) = (key for key in files if key.startswith("@file/"))
-    assert recording.media(files[image]) == b"image bytes"
+    state = recording.state()
+    stylesheet_file = state.file("public/css/plot.css")
+    assert stylesheet_file.mimetype == "text/css"
+    assert stylesheet_file.bytes == stylesheet
+    assert state.file("public/mark.svg").bytes == b"<svg/>"
+    (image,) = (path for path in state.file_paths if path.startswith("@file/"))
+    assert state.file(image).bytes == b"image bytes"
 
 
 @pytest.mark.application
@@ -123,7 +201,10 @@ async def test_recording_rejects_a_cell_that_reruns_during_application_capture(
         encoding="utf-8",
     )
     destination = tmp_path / "recording"
-    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (host, (book,)):
+    async with open_host(notebook, launcher=MarimoLauncher((sys.executable, "-m", "marimo"))) as (
+        host,
+        (book,),
+    ):
         await host.start(book)
         await host.run_cells(book)
 
@@ -141,8 +222,8 @@ async def test_recording_rejects_a_cell_that_reruns_during_application_capture(
 async def test_output_selection_keeps_cells_and_reads_with_their_selected_display_items(
     tmp_path: Path,
 ) -> None:
+    from marimo_export import ReadSpec
     from marimo_export.host import HostError
-    from marimo_export.recorder import ReadSpec
     from marimo_export.recording import RecordingLimits
 
     notebook = tmp_path / "report.py"
@@ -171,7 +252,10 @@ def other(mo):
 """,
         encoding="utf-8",
     )
-    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (host, (book,)):
+    async with open_host(notebook, launcher=MarimoLauncher((sys.executable, "-m", "marimo"))) as (
+        host,
+        (book,),
+    ):
         await host.start(book)
         await host.run_cells(book)
         cells = {
@@ -188,34 +272,35 @@ def other(mo):
             widgets=False,
             reads={"elsewhere": ReadSpec("extra", accept=("application/json",))},
         )
-        state = recorded.default_state
-        assert recorded.media(state.reads["elsewhere"].media) == b"23"
-        assert state.files == {}
+        state = recorded.state()
+        assert state.read("elsewhere").bytes == b"23"
+        assert state.file_paths == ()
+        events = state.snapshot().events
         executions = {
-            e.data["execution"]["id"]: e.data["execution"]["cell_id"]
-            for e in state.notebook
+            _data(e)["execution"]["id"]: _data(e)["execution"]["cell_id"]
+            for e in events
             if e.kind == "execution"
         }
         assert cells["other"] in executions.values()
         for kind in ("console", "output"):
             assert {
-                executions[e.data[kind]["execution_id"]] for e in state.notebook if e.kind == kind
+                executions[_data(e)[kind]["execution_id"]] for e in events if e.kind == kind
             } == {cells["shown"]}
 
         reads_only = await record(host, book, tmp_path / "structure", outputs=(), widgets=False)
-        events = reads_only.default_state.notebook
+        events = reads_only.state().snapshot().events
         assert {e.kind for e in events}.isdisjoint({"console", "output"})
         variable = next(
-            e.data["variable"]
+            _data(e)["variable"]
             for e in events
-            if e.kind == "variable" and e.data["variable"]["name"] == "extra"
+            if e.kind == "variable" and _data(e)["variable"]["name"] == "extra"
         )
         execution = next(
-            e.data["execution"]
+            _data(e)["execution"]
             for e in events
-            if e.kind == "execution" and e.data["execution"]["id"] == variable["execution_id"]
+            if e.kind == "execution" and _data(e)["execution"]["id"] == variable["execution_id"]
         )
-        runs = {e.data["run"]["id"]: e.data["run"] for e in events if e.kind == "run"}
+        runs = {_data(e)["run"]["id"]: _data(e)["run"] for e in events if e.kind == "run"}
         assert runs[execution["run_id"]]["origin"]["kind"] == "cells"
         assert all(run["origin"]["kind"] != "code" for run in runs.values())
         with pytest.raises(HostError, match="Unknown output cell"):
@@ -278,7 +363,12 @@ def _snapshot_surface(*, stale: bool = False) -> HostClient:
         "project_id": "p",
         "operations": ["studio.widget.read"],
     }
-    runtime = {"id": "kernel", "notebook_id": "n", "state": {"status": "ready"}}
+    runtime = {
+        "id": "kernel",
+        "notebook_id": "n",
+        "marimo_version": "0.26.0",
+        "state": {"status": "ready"},
+    }
     catalog = [
         ("host", {"operations": ["studio.widget.read"]}),
         ("project", {"id": "p", "root": None}),
@@ -323,7 +413,10 @@ def _snapshot_surface(*, stale: bool = False) -> HostClient:
         )
 
     return HostClient(
-        "http://localhost/api/marimo/v1", "grant", transport=httpx.MockTransport(serve)
+        "http://localhost/api/marimo/v1",
+        "grant",
+        transport=httpx.MockTransport(serve),
+        adapters=(StudioStyleAdapter(),),
     )
 
 
@@ -333,7 +426,7 @@ async def test_widget_replay_records_values_bound_to_retained_controls(tmp_path:
 
     async with _snapshot_surface() as host:
         recording = await record(host, "n", tmp_path / "public", outputs=("choice",), widgets=True)
-        widget = recording.default_state.widgets
+        widget = recording.state().snapshot().widgets
         assert widget is not None and widget.values == {"visible": 3}
         with pytest.raises(HostError, match="password control"):
             await record(host, "n", tmp_path / "password", outputs=("password",), widgets=True)
@@ -348,7 +441,7 @@ async def test_only_selected_results_and_their_dependencies_need_to_be_current(
     async with _snapshot_surface(stale=True) as host:
         recording = await record(host, "n", tmp_path / "valid", outputs=("choice",), widgets=False)
         assert {
-            e.data["cell"]["id"] for e in recording.default_state.notebook if e.kind == "cell"
+            _data(e)["cell"]["id"] for e in recording.state().snapshot().events if e.kind == "cell"
         } == {"choice", "password"}
         with pytest.raises(HostError, match="outdated results"):
             await record(host, "n", tmp_path / "stale", outputs=("password",), widgets=False)

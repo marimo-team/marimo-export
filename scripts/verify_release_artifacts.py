@@ -31,10 +31,10 @@ def _single(paths: list[Path], label: str) -> Path:
 def _public_versions(root: Path) -> dict[str, str]:
     with (root / "packages/python/pyproject.toml").open("rb") as stream:
         python = tomllib.load(stream)
-    browser = json.loads((root / "packages/browser/package.json").read_text(encoding="utf-8"))
+    js = json.loads((root / "packages/js/package.json").read_text(encoding="utf-8"))
     return {
         "marimo-export": python["project"]["version"],
-        "@marimo-team/marimo-export": browser["version"],
+        "@marimo-team/marimo-export": js["version"],
     }
 
 
@@ -262,8 +262,8 @@ def verify(root: Path) -> None:
         browser,
         name="@marimo-team/marimo-export",
         version=npm_version,
-        directory="packages/browser",
-        expected_readme=(root / "packages/browser/README.md").read_bytes(),
+        directory="packages/js",
+        expected_readme=(root / "packages/js/README.md").read_bytes(),
     )
     print(f"Verified coordinated marimo-export {version} release artifacts.")
 

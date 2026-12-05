@@ -15,6 +15,10 @@
       "entry": ["src/quote-detail.js"],
       "ignoreBinaries": ["uv"],
     },
+    "packages/js": {
+      // The read program test runs the generated Python through the locked uv environment.
+      "ignoreBinaries": ["uv"],
+    },
     "examples/quickstart": {
       // uv runs the Python notebook producer from package scripts.
       "ignoreBinaries": ["uv"],

@@ -18,15 +18,17 @@ const publicationFileSystem: ExamplePublicationFileSystem = {
 
 const isMissingPath = (error: Error): boolean => "code" in error && error.code === "ENOENT";
 
-const throwFailures = (failures: unknown[]): never => {
-  if (failures.length === 1) throw failures[0];
+const throwFailures = (failures: Array<unknown>): never => {
+  if (failures.length === 1) {
+    throw failures[0];
+  }
   throw new AggregateError(failures, "The documentation example could not be published.");
 };
 
 const removeStaging = async (
   staging: string,
   operations: ExamplePublicationFileSystem,
-  failures: unknown[],
+  failures: Array<unknown>,
 ): Promise<void> => {
   try {
     await operations.remove(staging);
@@ -74,5 +76,7 @@ export const publishExample = async (
     throwFailures(failures);
   }
 
-  if (movedPrevious) await operations.remove(paths.previous);
+  if (movedPrevious) {
+    await operations.remove(paths.previous);
+  }
 };

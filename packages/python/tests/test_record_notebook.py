@@ -2,19 +2,29 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
-from marimo_export import StateSpace
+from external_adapters import StudioStyleAdapter
+from marimo_export import ReadSpec, StateSpace, record_notebook
 from marimo_export.host import HostClient, HostError, ValueMedia, open_host
-from marimo_export.recorder import ExtensionContext, ReadSpec, RecordingPublicationWarning, record
+from marimo_export.host.marimo import MarimoLauncher
+from marimo_export.recorder import ExtensionContext, RecordingPublicationWarning, record
 from marimo_export.recording import (
+    Event,
     Extension,
     RecordingError,
     RecordingLimits,
     open_recording,
 )
+
+
+def _data(event: Event) -> Any:
+    """Return one recorded event's frozen row for nested assertions."""
+    return event.data
 
 
 def snapshot_host(*, failures: str | None = None) -> HostClient:
@@ -26,7 +36,7 @@ def snapshot_host(*, failures: str | None = None) -> HostClient:
         ("notebook", book),
     ]
     document = {"etag": "d1", "order": ["a"], "notebook_id": "book"}
-    notebook = [
+    notebook: list[tuple[str, Mapping[str, object]]] = [
         ("notebook", book),
         ("document", document),
         (
@@ -98,12 +108,37 @@ def snapshot_host(*, failures: str | None = None) -> HostClient:
                 )
             elif query.get("accept") == "image/png":
                 response = httpx.Response(
+                    406,
+                    headers={"content-type": "application/problem+json"},
+                    json={
+                        "type": "urn:example:problem:no-media",
+                        "title": "Not acceptable",
+                        "status": 406,
+                        "detail": "builtins:int has no representation as image/png.",
+                        "path": "",
+                        "fix": 'accept "application/json"',
+                    },
+                )
+            elif query.get("pointer") == "/failing":
+                response = httpx.Response(
+                    500,
+                    headers={"content-type": "application/problem+json"},
+                    json={
+                        "type": "urn:marimo:problem:read-failed",
+                        "title": "Read failed",
+                        "status": 500,
+                        "detail": "The host could not execute the value read.",
+                    },
+                )
+            elif query.get("pointer") == "/changing":
+                response = httpx.Response(
                     409,
                     headers={"content-type": "application/problem+json"},
                     json={
-                        "type": "urn:marimo:problem:conflict",
-                        "title": "Conflict",
+                        "type": "urn:marimo:problem:nondeterministic",
+                        "title": "Nondeterministic",
                         "status": 409,
+                        "detail": "The transform gave different bytes on two runs.",
                     },
                 )
             else:
@@ -149,7 +184,10 @@ def snapshot_host(*, failures: str | None = None) -> HostClient:
         )
 
     return HostClient(
-        "http://localhost/api/marimo/v1", "grant", transport=httpx.ASGITransport(app=app)
+        "http://localhost/api/marimo/v1",
+        "grant",
+        transport=httpx.ASGITransport(app=app),
+        adapters=(StudioStyleAdapter(),),
     )
 
 
@@ -157,14 +195,12 @@ def snapshot_host(*, failures: str | None = None) -> HostClient:
 async def test_record_a_book_page_from_an_injected_snapshot_host(tmp_path: Path) -> None:
     async with snapshot_host() as host:
         frozen = await record(host, "book", tmp_path / "book")
-    state = frozen.default_state
-    assert state.reads == {}
-    assert [e.data["run"]["id"] for e in state.notebook if e.kind == "run"] == ["earlier"]
-    assert (
-        next(e.data["output"]["media"]["data"] for e in state.notebook if e.kind == "output")
-        == "42"
-    )
-    assert next(e.data["cell"]["code"] for e in state.notebook if e.kind == "cell") is None
+    state = frozen.state()
+    assert state.read_names == ()
+    events = state.snapshot().events
+    assert [_data(e)["run"]["id"] for e in events if e.kind == "run"] == ["earlier"]
+    assert next(_data(e)["output"]["media"]["data"] for e in events if e.kind == "output") == "42"
+    assert next(_data(e)["cell"]["code"] for e in events if e.kind == "cell") is None
     frozen.verify()
 
 
@@ -172,8 +208,9 @@ async def test_record_a_book_page_from_an_injected_snapshot_host(tmp_path: Path)
 async def test_record_publishes_good_reads_alongside_read_problems(tmp_path: Path) -> None:
     reads = {
         "good": ReadSpec("total", accept=("application/json",)),
-        "pointer": ReadSpec("total", "/missing", ("application/json",)),
+        "pointer": ReadSpec("total", "/missing", accept=("application/json",)),
         "format": ReadSpec("total", accept=("image/png",)),
+        "large": ReadSpec("total", "/large"),
         "unbound": ReadSpec("missing"),
     }
     destination = tmp_path / "book"
@@ -185,18 +222,75 @@ async def test_record_publishes_good_reads_alongside_read_problems(tmp_path: Pat
 
     recording = open_recording(destination)
     recording.verify()
-    state = recording.default_state
-    assert set(state.reads) == {"good"}
-    assert recording.media(state.reads["good"].media) == b"42"
-    assert set(state.read_problems) == {"pointer", "format"}
-    pointer = state.read_problems["pointer"]
+    state = recording.state()
+    assert state.read_names == ("good",)
+    assert state.read("good").bytes == b"42"
+    assert set(state.read_problem_names) == {"pointer", "format", "large"}
+    pointer = state.read_problem("pointer")
+    good = state.read_meta("good")
+    assert pointer is not None and good is not None
     assert pointer.variable_id == "v1"
     assert pointer.pointer == "/missing"
     assert pointer.accept == ("application/json",)
-    assert pointer.revision == state.reads["good"].revision
+    assert pointer.revision == good.revision
     assert pointer.problem.status == 404
     assert pointer.problem.detail == "The pointer selects no value."
-    assert state.read_problems["format"].problem.status == 409
+    large = state.read_problem("large")
+    assert large is not None and large.problem.status == 413
+    with pytest.raises(RecordingError) as problem:
+        state.read("format")
+    assert problem.value.code == "read_problem"
+    assert problem.value.problem is not None
+    assert (problem.value.problem.type, problem.value.problem.status) == (
+        "urn:example:problem:no-media",
+        406,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_recorded_problem_keeps_the_fix_in_its_detail(tmp_path: Path) -> None:
+    destination = tmp_path / "book"
+    async with snapshot_host(failures="problem") as host:
+        await record(
+            host,
+            "book",
+            destination,
+            reads={"format": ReadSpec("total", accept=("image/png",))},
+            record_read_problems=True,
+        )
+
+    with pytest.raises(RecordingError) as problem:
+        open_recording(destination).state().read("format")
+
+    assert problem.value.problem is not None
+    assert problem.value.problem.detail == (
+        'builtins:int has no representation as image/png. Fix: accept "application/json".'
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("pointer", "code", "status"),
+    [("/changing", "nondeterministic", 409), ("/failing", "read-failed", 500)],
+)
+async def test_a_setup_failure_fails_the_capture_with_read_problems_recorded(
+    tmp_path: Path, pointer: str, code: str, status: int
+) -> None:
+    destination = tmp_path / "book"
+    async with snapshot_host(failures="problem") as host:
+        with pytest.raises(HostError) as failure:
+            await record(
+                host,
+                "book",
+                destination,
+                reads={
+                    "pointer": ReadSpec("total", "/missing"),
+                    "failing": ReadSpec("total", pointer),
+                },
+                record_read_problems=True,
+            )
+    assert (failure.value.code, failure.value.status) == (code, status)
+    assert not destination.exists()
 
 
 @pytest.mark.asyncio
@@ -215,23 +309,6 @@ async def test_record_read_problems_requires_a_structured_host_answer(tmp_path: 
 
 
 @pytest.mark.asyncio
-async def test_record_read_problems_still_enforces_byte_limits(tmp_path: Path) -> None:
-    destination = tmp_path / "book"
-    async with snapshot_host(failures="problem") as host:
-        with pytest.raises(HostError) as failure:
-            await record(
-                host,
-                "book",
-                destination,
-                reads={"large": ReadSpec("total", "/large")},
-                record_read_problems=True,
-            )
-    assert failure.value.code == "too-large"
-    assert failure.value.status == 413
-    assert not destination.exists()
-
-
-@pytest.mark.asyncio
 async def test_failed_extension_keeps_the_last_recording(tmp_path: Path) -> None:
     async def fail(context: ExtensionContext):
         context.media(b"unfinished", "text/plain")
@@ -239,10 +316,11 @@ async def test_failed_extension_keeps_the_last_recording(tmp_path: Path) -> None
 
     target = tmp_path / "book"
     async with snapshot_host() as host:
-        previous = await record(host, "book", target)
+        await record(host, "book", target)
+        previous = (target / "recording.json").read_bytes()
         with pytest.raises(RuntimeError, match="render failed"):
             await record(host, "book", target, extend_state=fail, replace=True)
-    assert open_recording(target).manifest == previous.manifest
+    assert (target / "recording.json").read_bytes() == previous
     assert not list((target / "media").iterdir())
 
 
@@ -272,7 +350,8 @@ async def test_closure_over_the_total_byte_limit_keeps_the_last_recording(tmp_pa
 
     target = tmp_path / "book"
     async with snapshot_host() as host:
-        previous = await record(host, "book", target)
+        await record(host, "book", target)
+        previous = (target / "recording.json").read_bytes()
         with pytest.raises(RecordingError, match="total byte limit"):
             await record(
                 host,
@@ -282,7 +361,7 @@ async def test_closure_over_the_total_byte_limit_keeps_the_last_recording(tmp_pa
                 limits=RecordingLimits(total_bytes=4096),
                 replace=True,
             )
-    assert open_recording(target).manifest == previous.manifest
+    assert (target / "recording.json").read_bytes() == previous
 
 
 @pytest.mark.asyncio
@@ -335,7 +414,10 @@ def _(count):
         poster = context.media(f"count {number}".encode(), "text/plain")
         return {"org.example.report": Extension(data={"count": number}, media={"poster": poster})}
 
-    async with open_host(source, command=(sys.executable, "-m", "marimo")) as (host, (notebook,)):
+    async with open_host(source, launcher=MarimoLauncher((sys.executable, "-m", "marimo"))) as (
+        host,
+        (notebook,),
+    ):
         await host.start(notebook)
         await host.run_cells(notebook)
         await record(
@@ -347,7 +429,7 @@ def _(count):
             ),
             reads={
                 "total": ReadSpec("total", accept=("application/json",)),
-                "conditional": ReadSpec("payload", "/result", ("application/json",)),
+                "conditional": ReadSpec("payload", "/result", accept=("application/json",)),
             },
             record_read_problems=True,
             extend_state=render,
@@ -362,16 +444,22 @@ def _(count):
         assert isinstance(restored.content, ValueMedia) and restored.content.data == "6"
     recording = open_recording(tmp_path / "recorded")
     recording.verify()
-    assert len(recording.manifest.states) == 2
-    assert recording.media(recording.default_state.reads["total"].media) == b"6"
-    assert recording.media(recording.default_state.reads["conditional"].media) == b"6"
-    changed = recording.resolve({"count": 4})
-    assert recording.media(changed.reads["total"].media) == b"12"
-    assert changed.read_problems["conditional"].problem.status == 404
-    assert changed.read_problems["conditional"].problem.type == "urn:marimo:problem:not-found"
-    assert (
-        recording.media(
-            recording.resolve({"count": 4}).extensions["org.example.report"].media["poster"]
-        )
-        == b"count 4"
-    )
+    assert len(recording.states) == 2
+    assert recording.state().read("total").bytes == b"6"
+    assert recording.state().read("conditional").bytes == b"6"
+    changed = recording.state({"count": 4})
+    assert changed.read("total").bytes == b"12"
+    conditional = changed.read_problem("conditional")
+    assert conditional is not None
+    assert conditional.problem.status == 404
+    assert conditional.problem.type == "urn:marimo:problem:not-found"
+    report = changed.extension("org.example.report")
+    assert report is not None and report.media("poster").bytes == b"count 4"
+
+
+@pytest.mark.asyncio
+async def test_record_notebook_rejects_an_in_place_host(tmp_path: Path) -> None:
+    notebook = tmp_path / "analysis.py"
+    notebook.touch()
+    with pytest.raises(TypeError):
+        await record_notebook(notebook, tmp_path / "recording", copy=False)  # pyrefly: ignore[unexpected-keyword]

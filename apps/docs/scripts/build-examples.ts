@@ -29,7 +29,7 @@ const marketRoot = join(repositoryRoot, "examples", "vite-vanilla");
 const marketNotebook = join(marketRoot, "finance.py");
 const marketDestination = join(packageRoot, "public", "examples", "market-dashboard");
 
-const run = (command: string, arguments_: readonly string[], environment = process.env) =>
+const run = (command: string, arguments_: ReadonlyArray<string>, environment = process.env) =>
   new Promise<void>((resolveCommand, rejectCommand) => {
     const child = spawn(command, arguments_, {
       cwd: repositoryRoot,
@@ -66,11 +66,10 @@ const verifyApplicationBundle = async (bundle: string, label: string): Promise<v
   if (/\b(?:href|src)="\/(?!\/)/.test(document)) {
     throw new Error(`${label} contains a root-absolute asset URL.`);
   }
-  const references = [...document.matchAll(/\b(?:href|src)="([^"#?]+)"/g)]
-    .map((match) => match[1])
-    .filter((reference): reference is string =>
-      Boolean(reference && !reference.startsWith("data:")),
-    );
+  const references = [...document.matchAll(/\b(?:href|src)="([^"#?]+)"/g)].flatMap((match) => {
+    const reference = match[1];
+    return reference && !reference.startsWith("data:") ? [reference] : [];
+  });
   const missingReference = (
     await Promise.all(
       references.map(async (reference) => ({
@@ -280,13 +279,15 @@ const sourceFingerprint = async (): Promise<string> => {
   });
   const files = await Promise.all(
     paths.map(async (path) => {
-      const entry = await lstat(join(repositoryRoot, path)).catch(
-        (error: NodeJS.ErrnoException) => {
-          if (error.code === "ENOENT") return undefined;
-          throw error;
-        },
-      );
-      if (entry === undefined) return [];
+      const entry = await lstat(join(repositoryRoot, path)).catch((error: unknown) => {
+        if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+          return undefined;
+        }
+        throw error;
+      });
+      if (entry === undefined) {
+        return [];
+      }
       if (!entry.isFile()) {
         throw new Error(`Documentation example source must be a regular file: ${path}`);
       }
@@ -296,7 +297,7 @@ const sourceFingerprint = async (): Promise<string> => {
   return fingerprint(files.flat(), repositoryRoot);
 };
 
-const fingerprint = async (files: readonly string[], root: string): Promise<string> => {
+const fingerprint = async (files: ReadonlyArray<string>, root: string): Promise<string> => {
   const hash = createHash("sha256");
   const entries = await Promise.all(
     [...files].sort().map(async (file) => ({
@@ -377,7 +378,9 @@ const main = async (): Promise<void> => {
   console.log("Built and published the quickstart and market dashboard documentation examples.");
 };
 
-main().catch((error: Error) => {
-  console.error(error.message);
+try {
+  await main();
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
-});
+}

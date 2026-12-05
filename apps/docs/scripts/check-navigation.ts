@@ -6,7 +6,7 @@ import { documentationPages, documentationSections, topNavigation } from "../nav
 
 const docsDirectory = fileURLToPath(new URL("../../../docs/", import.meta.url));
 
-const collectMarkdownFiles = async (directory: string, relative = ""): Promise<string[]> => {
+const collectMarkdownFiles = async (directory: string, relative = ""): Promise<Array<string>> => {
   const entries = await readdir(directory, { withFileTypes: true });
   const files = await Promise.all(
     entries.map(async (entry) => {
@@ -30,15 +30,15 @@ const markdownForRoute = (route: string): string => {
   return `${route.slice(1)}.md`;
 };
 
-const duplicates = (values: readonly string[]): string[] => {
+const duplicates = (values: ReadonlyArray<string>): Array<string> => {
   const counts = new Map<string, number>();
   for (const value of values) {
     counts.set(value, (counts.get(value) ?? 0) + 1);
   }
-  return [...counts].filter(([, count]) => count > 1).map(([value]) => value);
+  return [...counts].flatMap(([value, count]) => (count > 1 ? [value] : []));
 };
 
-const formatList = (label: string, values: readonly string[]): string[] =>
+const formatList = (label: string, values: ReadonlyArray<string>): Array<string> =>
   values.length === 0 ? [] : [`${label}:`, ...values.map((value) => `  - ${value}`)];
 
 const topNavigationRoutes = topNavigation.flatMap((item) => {
@@ -93,7 +93,7 @@ export const checkNavigation = async () => {
 };
 
 const invokedPath = process.argv[1] ? resolve(process.argv[1]) : undefined;
-if (invokedPath === fileURLToPath(import.meta.url)) {
+if (invokedPath === import.meta.filename) {
   try {
     const result = await checkNavigation();
     console.log(

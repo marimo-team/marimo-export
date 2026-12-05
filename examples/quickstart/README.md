@@ -25,11 +25,9 @@ reads a state by name, and fetches that state's media.
 Read the same result in Python after recording:
 
 ```python
-import json
-from marimo_export.recording import open_recording
+from marimo_export import open_recording
 
 recording = open_recording("public/recording")
-summary = recording.state("monthly").reads["summary"]
-print(json.loads(recording.media(summary.media)))
+print(recording.state("monthly").read("summary").json())
 # {'days': 30, 'label': 'Last 30 days'}
 ```
