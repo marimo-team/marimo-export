@@ -8,14 +8,24 @@ from contextlib import asynccontextmanager, contextmanager
 import anyio
 import httpx
 
+from marimo_export._json import JsonObject
+
 
 class HostError(Exception):
     """A host problem or a failure reading the protocol."""
 
-    def __init__(self, code: str, message: str, *, status: int | None = None):
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        status: int | None = None,
+        problem: JsonObject | None = None,
+    ):
         super().__init__(message)
         self.code = code
         self.status = status
+        self.problem = problem
 
 
 def closed() -> HostError:

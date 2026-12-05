@@ -10,8 +10,6 @@ import json
 import re
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
-from functools import cache
-from importlib.resources import files
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -19,6 +17,7 @@ import anyio
 import msgspec
 
 from marimo_export.host._client import DEFAULT_EVENT_BYTES, HostError, segment
+from marimo_export.host.program import build_read_code
 from marimo_export.values import (
     MAX_ACCEPTED_MEDIA_TYPES,
     MAX_SELECTOR_BYTES,
@@ -161,28 +160,6 @@ def _media(
     return ValueMedia(mime, data, width, height)
 
 
-@cache
-def _programs() -> tuple[str, str]:
-    return (
-        files("marimo_export").joinpath("values.py").read_text(encoding="utf-8"),
-        files("marimo_export.host").joinpath("_read_program.py").read_text(encoding="utf-8"),
-    )
-
-
-def _code(request: dict[str, Any]) -> str:
-    renderer, program = _programs()
-    encoded = json.dumps(request, ensure_ascii=True, allow_nan=False)
-    return (
-        "_export_inputs = globals().copy()\n"
-        "_export_render = {'__name__': '__main__'}\n"
-        "_export_read = {'__name__': '__main__'}\n"
-        f"exec({renderer!r}, _export_render)\n"
-        f"exec({program!r}, _export_read)\n"
-        f"_export_request = _export_read['json'].loads({encoded!r})\n"
-        "_export_read['answer'](_export_inputs, _export_request, _export_render)"
-    )
-
-
 class _Changed(Exception):
     pass
 
@@ -308,7 +285,7 @@ class ValueReader:
             if expected is not None and expected != seen:
                 raise _Changed
             nonce = uuid4().hex
-            code = _code({**request, "nonce": nonce, "name": row["name"]})
+            code = build_read_code({**request, "nonce": nonce, "name": row["name"]})
             key = self._host.new_key()
             run = await self._host.execute(notebook, code, key=key)
             run_id = run["id"]
@@ -383,7 +360,26 @@ class ValueReader:
                 else ValueMedia("text/plain", "")
             )
         if value.get("kind") == "error":
-            raise HostError(str(value["code"]), str(value["message"]))
+            code, message = value.get("code"), value.get("message")
+            if not isinstance(code, str) or not isinstance(message, str):
+                raise HostError("invalid-response", "The read program returned an invalid error.")
+            presentation = {
+                "not-found": (404, "Not found"),
+                "conflict": (409, "Conflict"),
+            }.get(code)
+            if presentation is None:
+                raise HostError(code, message)
+            status, title = presentation
+            raise HostError(
+                code,
+                message,
+                problem={
+                    "type": f"urn:marimo:problem:{code}",
+                    "title": title,
+                    "status": status,
+                    "detail": message,
+                },
+            )
         size, digest, start = value.get("size"), value.get("sha256"), value.get("start")
         if (
             value.get("kind") != "bytes"

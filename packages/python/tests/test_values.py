@@ -199,7 +199,7 @@ def test_a_size_draws_a_laid_out_figure_at_that_size_and_keeps_the_original() ->
 
 def test_a_height_draws_a_figure_at_that_height_and_keeps_its_aspect_ratio() -> None:
     figure_module = pytest.importorskip("matplotlib.figure")
-    figure = figure_module.Figure(figsize=(6, 2), layout="constrained")
+    figure = figure_module.Figure(figsize=(6, 2), dpi=144, layout="constrained")
     figure.subplots().set_xlabel("Light (lux)")
 
     pdf = represent(figure, ["application/pdf"], size=Size(height=120)).data
@@ -208,6 +208,7 @@ def test_a_height_draws_a_figure_at_that_height_and_keeps_its_aspect_ratio() -> 
     assert _media_box(pdf) == pytest.approx((360, 120), abs=0.01)
     # marimo displays 72 points as 100 CSS pixels.
     assert (png.width, png.height) == (600, 200)
+    assert _png_size(png.data) == (1_728, 576)
     assert tuple(figure.get_size_inches()) == (6, 2)
 
 
@@ -342,8 +343,8 @@ def test_sizes_are_finite_point_lengths(
 def test_matplotlib_png_scale_adds_pixels_and_keeps_the_display_size() -> None:
     axes = _figure().axes[0]
 
-    standard = represent(axes, ["image/png"])
-    dense = represent(axes, ["image/png"], scale=2)
+    standard = represent(axes, ["image/png"], scale=1)
+    dense = represent(axes, ["image/png"])
 
     assert standard.data.startswith(_PNG)
     assert (standard.width, standard.height) == _png_size(standard.data)
@@ -493,13 +494,21 @@ def test_data_values_represent_as_json() -> None:
     }
 
 
+def test_json_representation_keeps_integer_digits_in_arrays_and_table_rows() -> None:
+    import pyarrow as pa
+
+    value = {"ids": [2**63 + 1, -(2**63 + 1)], "rows": pa.table({"id": [2**63 - 1]})}
+    assert represent(value, ["application/json"]).data == (
+        b'{"ids":[9223372036854775809,-9223372036854775809],"rows":[{"id":9223372036854775807}]}'
+    )
+
+
 @pytest.mark.parametrize(
     ("value", "reason"),
     [
         (object(), "The value is a builtins.object, which has no JSON form."),
         ({1: "one"}, "The value has a key that is not text: 1."),
         ({"rows": [{"total": float("inf")}]}, 'The item at ["rows"][0]["total"] is infinite.'),
-        (2**53, "The value is an integer beyond 2**53 - 1."),
         (decimal.Decimal("1e400"), "The value is beyond the range of a float."),
     ],
 )
@@ -570,6 +579,31 @@ def test_display_methods_supply_other_values_and_their_display_size() -> None:
     assert represent(Methods(), ["image/png"]) == Representation("image/png", _PNG, 10, None)
     assert represent(Methods(), ["text/html"]).data == b"data:text/html,<b>total</b>"
     assert represent(Marimo(), ["image/png", "image/svg+xml"]).data == b"<svg/>"
+
+
+@pytest.mark.parametrize(
+    ("metadata", "display_size"),
+    [
+        ({"width": 300}, (300, 150)),
+        ({"height": 50}, (100, 50)),
+        ({"width": 300, "height": 100}, (300, 100)),
+    ],
+)
+def test_png_display_metadata_sets_the_display_size(
+    metadata: dict[str, int], display_size: tuple[int, int]
+) -> None:
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAM0lEQVR4nO3NQQEAMAwC"
+        "MYrySe8bA9fHiIGMnk74plVjjsErNMaYq1JjjLkqNcaYq/R5vH/PAKgwtWkMAAAAAElFTkSuQmCC"
+    )
+
+    class Image:
+        def _repr_png_(self) -> tuple[bytes, dict[str, int]]:
+            return png, metadata
+
+    read = represent(Image(), ["image/png"])
+    assert read.data == png
+    assert (read.width, read.height) == display_size
 
 
 def test_mimebundle_methods_receive_include_and_exclude_only_when_they_take_them() -> None:

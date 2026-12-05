@@ -5,7 +5,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from marimo_export.host import HostClient, open_host
+from marimo_export.host import HostClient, HostError, open_host
 from marimo_export.recorder import record
 
 
@@ -14,12 +14,17 @@ async def test_view_resource_uses_scoped_site_transport() -> None:
     def serve(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/view/public/asset.svg"
         assert "Authorization" not in request.headers
-        return httpx.Response(200, content=b"<svg/>", headers={"Content-Type": "image/svg+xml"})
+        return httpx.Response(
+            200, content=b"<svg/>", headers={"Content-Type": "image/SVG+xml; charset=utf-8"}
+        )
 
     async with HostClient(
         "http://localhost/view/api/marimo/v1", "host-secret", transport=httpx.MockTransport(serve)
     ) as host:
-        assert await host.read_file("notebook", "public/asset.svg") == ("image/svg+xml", b"<svg/>")
+        assert await host.read_file("notebook", "public/asset.svg") == (
+            "image/SVG+xml; charset=utf-8",
+            b"<svg/>",
+        )
         for path in (
             "public/../hidden",
             "@file/4-a/b",
@@ -28,6 +33,23 @@ async def test_view_resource_uses_scoped_site_transport() -> None:
         ):
             with pytest.raises(ValueError):
                 await host.read_file("notebook", path)
+
+
+@pytest.mark.asyncio
+async def test_virtual_file_length_mismatch_is_distinct_from_byte_limit() -> None:
+    def serve(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"five!")
+
+    async with HostClient(
+        "http://localhost/api/marimo/v1", "host-secret", transport=httpx.MockTransport(serve)
+    ) as host:
+        with pytest.raises(HostError) as mismatch:
+            await host.read_file(None, "@file/4-file.txt", max_bytes=10)
+        with pytest.raises(HostError) as too_large:
+            await host.read_file(None, "@file/4-file.txt", max_bytes=3)
+
+    assert mismatch.value.code == "invalid-response"
+    assert too_large.value.code == "too-large"
 
 
 @pytest.mark.application
@@ -72,13 +94,14 @@ if __name__ == "__main__":
         encoding="utf-8",
     )
     destination = tmp_path / "recording"
-    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (host, book):
+    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (host, (book,)):
         await host.start(book)
         await host.run_cells(book)
         await record(host, book, destination)
 
     recording = open_recording(destination)
     files = recording.default_state.files
+    assert files["public/css/plot.css"].mimetype == "text/css"
     assert recording.media(files["public/css/plot.css"]) == stylesheet
     assert recording.media(files["public/mark.svg"]) == b"<svg/>"
     (image,) = (key for key in files if key.startswith("@file/"))
@@ -100,7 +123,7 @@ async def test_recording_rejects_a_cell_that_reruns_during_application_capture(
         encoding="utf-8",
     )
     destination = tmp_path / "recording"
-    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (host, book):
+    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (host, (book,)):
         await host.start(book)
         await host.run_cells(book)
 
@@ -148,7 +171,7 @@ def other(mo):
 """,
         encoding="utf-8",
     )
-    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (host, book):
+    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (host, (book,)):
         await host.start(book)
         await host.run_cells(book)
         cells = {

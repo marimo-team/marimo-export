@@ -32,10 +32,11 @@ evidence.
 ## Trust boundaries
 
 A marimo host executes cells, scratch requests, widget callbacks, and value
-formatters with the privileges of its notebook process. An owned host uses a
-private copy of the notebook folder. Code can still use the process's
-credentials, network connections, shared computation cache, and filesystem
-permissions. Run untrusted notebooks in an appropriately isolated environment.
+formatters with the privileges of its notebook process. An owned host uses a private project copy by
+default. The copy shares its computation cache, project environments, and
+external link targets with the author. Notebook code can write to them
+with the process's filesystem permissions and can use its credentials and
+network connections. Run untrusted notebooks in an appropriately isolated environment.
 Treat the host discovery record and its editor access token as credentials.
 
 A recording can contain notebook outputs, variable values, widget models,

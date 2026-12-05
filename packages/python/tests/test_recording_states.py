@@ -80,7 +80,7 @@ async def test_ordinary_and_widget_states_restore_after_failure(tmp_path: Path) 
         default_state="base",
         states={"base": {}, "sale": {"count": 1, "scale": 7}, "same": {"count": 1, "scale": 7}},
     )
-    async with open_host(source, command=(sys.executable, "-m", "marimo")) as (host, n):
+    async with open_host(source, command=(sys.executable, "-m", "marimo")) as (host, (n,)):
         await host.start(n)
         await host.run_cells(n)
         owner = await _owner(host, n)
@@ -104,7 +104,7 @@ async def test_cancelling_capture_restores_inputs(tmp_path: Path) -> None:
     source = tmp_path / "report.py"
     source.write_text(_NOTEBOOK, encoding="utf-8")
     states = StateSpace(default_state="high", states={"high": {"scale": 9}})
-    async with open_host(source, command=(sys.executable, "-m", "marimo")) as (host, n):
+    async with open_host(source, command=(sys.executable, "-m", "marimo")) as (host, (n,)):
         await host.start(n)
         await host.run_cells(n)
         with anyio.CancelScope() as cancel:
@@ -120,7 +120,7 @@ async def test_cancelling_capture_restores_inputs(tmp_path: Path) -> None:
 async def test_discover_states_selects_current_row_and_bounds_the_matrix(tmp_path: Path) -> None:
     source = tmp_path / "report.py"
     source.write_text(_NOTEBOOK, encoding="utf-8")
-    async with open_host(source, command=(sys.executable, "-m", "marimo")) as (host, n):
+    async with open_host(source, command=(sys.executable, "-m", "marimo")) as (host, (n,)):
         await host.start(n)
         await host.run_cells(n)
         await host.widgets.set_values(n, {"count": 3}, key=host.new_key())
@@ -139,7 +139,7 @@ async def test_recording_failure_preserves_a_concurrent_edit_and_its_primary_err
     source = tmp_path / "report.py"
     source.write_text(_NOTEBOOK, encoding="utf-8")
     states = StateSpace(default_state="high", states={"high": {"scale": 9}})
-    async with open_host(source, command=(sys.executable, "-m", "marimo")) as (host, n):
+    async with open_host(source, command=(sys.executable, "-m", "marimo")) as (host, (n,)):
         await host.start(n)
         await host.run_cells(n)
         original = await _owner(host, n)
@@ -188,7 +188,7 @@ async def test_author_change_during_recording_survives_restoration(tmp_path: Pat
         ),
         encoding="utf-8",
     )
-    async with open_host(source, command=(sys.executable, "-m", "marimo")) as (host, n):
+    async with open_host(source, command=(sys.executable, "-m", "marimo")) as (host, (n,)):
         await host.start(n)
         await host.run_cells(n)
 
@@ -259,7 +259,7 @@ def _(selected, step, level, changes):
 
     async with open_host(source, command=(sys.executable, "-m", "marimo"), cache_cells=False) as (
         host,
-        n,
+        (n,),
     ):
         await host.start(n)
         await host.run_cells(n)

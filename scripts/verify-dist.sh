@@ -24,7 +24,8 @@ uv run python scripts/verify_release_artifacts.py --write-checksums
 export UV_NO_CONFIG=1
 for wheel in "${wheels[@]}"; do
 	uv run --no-project --isolated --no-cache --with "$wheel" \
-		python scripts/smoke_python_package.py --expected-version "$version"
+		python scripts/smoke_python_package.py --expected-version "$version" \
+		--browser-package "$npm_dist/marimo-team-marimo-export-$npm_version.tgz"
 done
 
 node scripts/smoke_npm_packages.mjs \

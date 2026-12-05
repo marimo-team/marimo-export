@@ -69,6 +69,13 @@ def parser() -> ArgumentParser:
         )
     for command in (record, inspect):
         command.add_argument(
+            "--startup-timeout",
+            metavar="SECONDS",
+            type=_timeout,
+            default=60.0,
+            help="seconds to wait for the launched host to become ready (default: 60)",
+        )
+        command.add_argument(
             "--cache-cells",
             action=argparse.BooleanOptionalAction,
             default=None,

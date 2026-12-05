@@ -55,7 +55,7 @@ if __name__ == "__main__":
 """,
         encoding="utf-8",
     )
-    async with open_host(source, command=(sys.executable, "-m", "marimo")) as (host, notebook):
+    async with open_host(source, command=(sys.executable, "-m", "marimo")) as (host, (notebook,)):
         await host.start(notebook)
         await host.run_cells(notebook)
         assert await _total(host, notebook) == 21

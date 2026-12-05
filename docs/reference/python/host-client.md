@@ -22,7 +22,7 @@ from marimo_export.host import MediaHandle, open_host
 
 
 async def main():
-    async with open_host("report.py") as (host, notebook):
+    async with open_host("report.py") as (host, (notebook,)):
         await host.start(notebook)
         await host.run_cells(notebook)
         snapshot = await host.snapshot(notebook, kinds=("variable",))
@@ -43,15 +43,86 @@ asyncio.run(main())
 ```
 
 The quickstart's slider starts at 7, so the program prints `7`.
-`open_host` copies the notebook folder to a private temporary directory,
-links `__marimo__/cache` to the source folder's cache, and starts a marimo editor. Reads and edits address the
-copy. The context closes the client, reaps the processes it started, and
-removes the temporary directory on exit. Keep the notebook's relative file
-dependencies inside its folder. A symlink that points outside the copy
-raises `ValueError`. Pass the executable as
-`command=("/path/to/venv/bin/marimo",)` to select a particular notebook
-environment. Notebook code retains the host process's access to the
-filesystem and network.
+
+### Files and directories
+
+`open_host(path)` yields `(host, notebook_ids)`. A file yields one ID. A
+directory yields the IDs in marimo's startup catalog, including notebooks
+in subdirectories. An indexed empty directory yields an empty tuple. If
+marimo marks the project index as partial, the tuple contains the notebooks
+it discovered. Use the catalog stream to observe subsequent changes.
+
+```python
+from pathlib import Path
+from marimo_export.host import open_host
+
+async with open_host("reports") as (host, notebook_ids):
+    selected = await host.resolve(Path("reports/monthly/revenue.py"))
+    if selected in notebook_ids:
+        await host.start(selected)
+```
+
+By default, the process serves a private copy of the project. For a file,
+the project root is its parent directory. The context closes the client,
+stops the processes it launched, and removes the copy on exit.
+Use `copy=False` to open the author's project for interactive editing.
+Edits in that editor reach the authored files. Recording ordinary input
+overrides requires a notebook in a private copy.
+
+### Copy policy and preflight
+
+A private copy links marimo's default computation cache to the author's cache.
+Set `share_cache=False` to start with a fresh cache for every notebook in the copy.
+The host removes these caches on exit. This option requires `copy=True`.
+
+The copy links Python virtual environments (identified by `pyvenv.cfg`) and
+conda environments (identified by `conda-meta/`). A launcher such as
+`command=("uv", "run", "marimo")`
+can use the project's existing environment. Links to external data retain
+their targets. Writes through those links reach the original files.
+
+```python
+from marimo_export.host import measure_copy, open_host
+
+exclude = (".artifacts", "results/**/*.tmp")
+budget = 128 * 1024**2
+required_bytes = measure_copy("reports", exclude=exclude, limit=budget)
+
+async with open_host("reports", exclude=exclude, copy_limit=budget) as (host, notebooks):
+    for notebook in notebooks:
+        await host.start(notebook)
+```
+
+`measure_copy(project, *, exclude=(), limit=None)` measures the bytes that
+require a full copy on the host's temporary filesystem. Links and
+copy-on-write clones consume zero budget. A pattern with no slash matches names at any depth. A pattern with a
+slash matches a path relative to the project root. For example,
+`./draft.md` excludes the root draft and `**` matches zero or more
+directory components.
+Excluded directories are skipped with their contents.
+
+Preflight raises `CopyLimitError` as soon as the running total exceeds
+`limit`. Its `path` is the project root, `size` is the bytes required
+through the file that crossed the budget, and `limit` is the budget.
+`open_host` enforces `copy_limit` while copying, including changes since
+preflight. Notebook code retains the host process's filesystem and network
+access.
+
+### Launch options
+
+`arguments` supplies additional `marimo edit` arguments, such as
+`("--sandbox",)` to use marimo's [sandbox](https://docs.marimo.io/guides/package_management/environments/).
+The launcher supplies the loopback address, port and access token.
+`environment` supplies the complete child environment. Its `PATH`
+selects the command executable, and its state directory supplies the host's
+discovery record. Pass `key_factory` to identify the yielded client's
+requests and attachments. `startup_timeout` allows 60 seconds by default for the
+launched process to publish its record and serve its catalog. The yielded client
+uses `timeout` for host calls (30 seconds by default). Raise it for value reads
+queued behind long cell runs. Startup failures include a bounded tail of the
+child's stdout and stderr, with credentials redacted. A child exit before
+discovery or a discovery deadline raises `HostError` with code
+`no-host-record`. A catalog deadline after discovery uses code `timeout`.
 
 ### Cell caching
 
@@ -67,10 +138,11 @@ hosts, add the following to its [inline script metadata](https://peps.python.org
 # ///
 ```
 
-With the standard cache location, later hosts reuse computations through the
-linked cache directory. When the host inherits `PYTHONPYCACHEPREFIX`, marimo
-mirrors each private notebook path under that prefix. Unset it in the
-launch environment to share entries across owned hosts.
+Later hosts reuse computations through the linked cache directory. When
+`PYTHONPYCACHEPREFIX` is set, the launcher uses the author's mirrored cache
+directory and resolves a relative prefix from the authored project root.
+The copy's bytecode and session state stay in the temporary directory for
+that launch.
 
 In marimo 0.26.0, restoring a cached matplotlib figure can leave later
 cells with a missing `marimo._output.mpl` error. A slider defined by one
@@ -138,6 +210,8 @@ Use `response()` when a failed HTTP status should raise `HostError`.
 Use `request()` for a checked request that decodes a JSON object.
 
 ## Values, media and controls
+
+Browser notebook hosts can use the same [runtime value read program](../read-program).
 
 `await host.capabilities(notebook)` distinguishes operations the host offers,
 operations it serves for this notebook, and operations the client can emulate.

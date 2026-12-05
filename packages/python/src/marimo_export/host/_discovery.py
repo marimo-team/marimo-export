@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -41,12 +41,26 @@ class _Record(_Header):
     token: str
 
 
-def _directory() -> Path:
+def _directory(environment: Mapping[str, str] | None = None) -> Path:
+    env = os.environ if environment is None else environment
     if os.name == "posix":
-        state_home = os.environ.get("XDG_STATE_HOME", "").strip()
-        state = Path(state_home) if state_home else Path.home() / ".local" / "state"
+        import pwd
+
+        state_home = env.get("XDG_STATE_HOME", "")
+        if state_home.strip():
+            state = Path(state_home)
+        else:
+            home = env.get("HOME")
+            if not home:
+                try:
+                    home = pwd.getpwuid(os.getuid()).pw_dir
+                except KeyError:
+                    home = "/tmp"
+            state = Path(home) / ".local" / "state"
         return state / "marimo" / "hosts-v1"
-    return Path.home() / ".marimo" / "hosts-v1"
+    windows = {key.upper(): value for key, value in env.items()}
+    home = windows.get("USERPROFILE") or windows.get("HOMEDRIVE", "") + windows.get("HOMEPATH", "")
+    return Path(home or "/tmp") / ".marimo" / "hosts-v1"
 
 
 def _private(info: os.stat_result) -> bool:

@@ -10,6 +10,8 @@ import pytest
 from marimo_export.host import HostClient, HostError
 
 _URL = "http://127.0.0.1:2718/project/api/marimo/v1"
+# A host reports absolute native paths, which carry a drive on Windows.
+_ROOT = Path("/work").resolve()
 
 
 def event(kind: str, data: dict, cursor: str | None = None) -> bytes:
@@ -26,7 +28,7 @@ def stream(*chunks: bytes) -> httpx.Response:
 def catalog(offered: Sequence[str], served: Sequence[str]) -> httpx.Response:
     return stream(
         event("host", {"host": {"operations": offered}}),
-        event("project", {"project": {"id": "p", "root": "/work"}}),
+        event("project", {"project": {"id": "p", "root": str(_ROOT)}}),
         event(
             "notebook",
             {"notebook": {"id": "n", "project_id": "p", "path": "book.py", "operations": served}},
@@ -56,7 +58,7 @@ async def test_advertised_operation_denied_by_notebook_stays_denied() -> None:
         with pytest.raises(HostError, match="permit") as raised:
             await host.emit("n", "example.message", {"count": 1})
         assert raised.value.code == "forbidden"
-        assert await host.resolve(Path("/work/book.py")) == "n"
+        assert await host.resolve(_ROOT / "book.py") == "n"
 
 
 @pytest.mark.asyncio
@@ -334,3 +336,46 @@ async def test_close_discards_a_buffered_event_of_a_snapshot_stream() -> None:
         with pytest.raises(HostError) as failure:
             await anext(stream)
         assert failure.value.code == "closed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("directory", [False, True], ids=["file", "directory"])
+async def test_owned_startup_matches_catalog_project_through_canonical_root(
+    tmp_path: Path, directory: bool
+) -> None:
+    root = (tmp_path / "project").resolve()
+    root.mkdir()
+    alias = tmp_path / "alias"
+    try:
+        alias.symlink_to(root, target_is_directory=True)
+    except OSError:
+        pytest.skip("Creating directory symlinks requires privileges on this host.")
+    book = root / "book.py"
+    book.touch()
+    notebook_id = "notebook/opaque%20id"
+    response = (
+        event("host", {"host": {"operations": []}}),
+        event(
+            "project", {"project": {"id": "project:key", "root": str(alias), "status": "indexed"}}
+        ),
+        event(
+            "notebook",
+            {
+                "notebook": {
+                    "id": notebook_id,
+                    "project_id": "project:key",
+                    "path": "book.py",
+                    "operations": [],
+                }
+            },
+        ),
+        event("ready", {}, "r"),
+    )
+    async with HostClient(
+        _URL, "host", transport=httpx.MockTransport(lambda _: stream(*response))
+    ) as host:
+        with anyio.fail_after(1):
+            assert await host._opened_files(root if directory else book, directory, ()) == {
+                notebook_id: book,
+            }
+        assert await host.resolve(book) == notebook_id
