@@ -18,7 +18,7 @@ catalog:
   "@effect/platform-node": 4.1.4
   "@effect/vitest": 4.1.4
   "@uwdata/flechette": ^2.5.0
-  "@types/node": ^24.19.2
+  "@types/node": ^26.6.6
   effect: 4.1.4
   fflate: 0.8.3
   nanotar: 0.3.0
