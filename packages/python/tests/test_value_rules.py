@@ -6,6 +6,7 @@ import decimal
 import io
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import uuid
@@ -187,7 +188,7 @@ def test_a_failing_rules_source_names_its_file_and_line(tmp_path: pathlib.Path) 
     source = tmp_path / "rules.py"
     source.write_text("def register(rules):\n    raise RuntimeError('no rules')\n", "utf-8")
 
-    with pytest.raises(ValueError, match=rf"RuntimeError: no rules \({source}, line 2\)"):
+    with pytest.raises(ValueError, match=re.escape(f"RuntimeError: no rules ({source}, line 2)")):
         represent(1, ["application/json"], rules=[Rules.from_file(source)])
 
 
