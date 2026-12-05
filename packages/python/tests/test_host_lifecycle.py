@@ -425,12 +425,17 @@ async def test_catalog_timeout_after_discovery_uses_client_timeout_code(
 @pytest.mark.asyncio
 async def test_host_readiness_and_client_calls_have_independent_deadlines(tmp_path: Path) -> None:
     source = tmp_path / "report.py"
-    source.write_text("import marimo\napp = marimo.App()\n", encoding="utf-8")
+    source.write_text(
+        "import marimo\napp = marimo.App()\n\n"
+        "@app.cell\ndef _():\n    import time\n\n    time.sleep(1)\n    return\n",
+        encoding="utf-8",
+    )
     async with open_host(
         source, command=(sys.executable, "-m", "marimo"), startup_timeout=30.0, timeout=0.000001
-    ) as (host, _):
+    ) as (host, (notebook_id,)):
+        # The run outlasts the deadline even on a clock that ticks every 15 ms.
         with pytest.raises(HostError) as caught:
-            await host.snapshot()
+            await host.run_cells(notebook_id)
         assert caught.value.code == "timeout"
 
 
