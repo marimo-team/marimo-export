@@ -1,160 +1,76 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import EntityRef from "./EntityRef.vue";
 
-import Bytes from "./Bytes.vue";
-import { useBeats } from "./context";
-import type { FigureProps } from "./context";
-import FileRow from "./FileRow.vue";
-
-const props = defineProps<FigureProps>();
-const { at } = useBeats(props);
+defineProps<{
+  /** Shows the recording verified and installed at its destination. */
+  installed?: boolean;
+}>();
 
 // The manifest lists `monthly` first. The verifier checks each state document
-// and then its media before it opens the next document.
-const verified = {
-  manifest: 1,
-  monthly: { document: 2, media: 3 },
-  weekly: { document: 4, media: 5 },
-};
-const installed = computed(() => at(2, 6));
-const status = computed(() => {
-  if (at(2, 7)) {
-    return "committed, 7 files";
-  }
-  return installed.value ? "installed" : "staging";
-});
+// and then its media before it opens the next document, so the rows keep that
+// order.
+const states = [
+  {
+    alias: "monthly",
+    inputs: '{"days":30}',
+    path: "states/20cf08b9d5d3….json",
+    size: "7,489 B",
+    media: [
+      { read: "summary", path: "media/6c2c651db6d5…", type: "application/json", size: "34 B" },
+      { read: "report", path: "media/6ed7e61c366c…", type: "text/markdown", size: "175 B" },
+    ],
+  },
+  {
+    alias: "weekly",
+    inputs: '{"days":7}',
+    path: "states/3660c7f1c3b0….json",
+    size: "7,077 B",
+    media: [
+      { read: "summary", path: "media/b6054216cad7…", type: "application/json", size: "32 B" },
+      { read: "report", path: "media/62d4a3e0b52a…", type: "text/markdown", size: "172 B" },
+    ],
+  },
+];
 </script>
 
 <template>
   <div class="hw-disk">
     <div class="hw-disk__path">
-      <span :key="String(installed)" class="hw-tick">
-        {{ installed ? "dist/report/" : "dist/.report.staging-j1dlpzt8/" }}
-      </span>
-      <span :key="status" class="hw-badge" :class="{ 'hw-badge--accent': at(2, 7) }">
-        {{ status }}
-      </span>
+      <span>{{ installed ? "dist/report/" : "dist/.report.staging-j1dlpzt8/" }}</span>
+      <span class="hw-dim">{{ installed ? "installed, 7 files" : "staging" }}</span>
     </div>
-
-    <dl class="hw-hash" :class="{ 'hw-wide-only': state > 0 }">
-      <div>
-        <dt>bytes</dt>
-        <dd data-e="summary" data-s="weekly">
-          <Bytes text='{"days":7,"label":"Last 7 days"}' :on="at(0, 1)" />
-          <span class="hw-dim hw-nowrap"> 32 B</span>
-        </dd>
-      </div>
-      <div>
-        <dt>SHA-256</dt>
-        <dd>
-          <span class="hw-digest" :class="{ 'is-on': at(0, 2) }">
-            <b class="hw-e" data-e="summary" data-s="weekly">b6054216cad7</b
-            >53d83c559bf898044c15f252250f0bd650930002660cc5b35579
-          </span>
-        </dd>
-      </div>
-      <div class="hw-in" :class="{ 'is-on': at(0, 3) }">
-        <dt>file name</dt>
-        <dd>
-          media/<b class="hw-e" data-e="summary" data-s="weekly">b6054216cad7</b
-          ><span class="hw-dim">53d8…5579</span>
-        </dd>
-      </div>
-    </dl>
-
-    <ul class="hw-tree" :class="{ 'is-linked': at(1, 2) }">
+    <ul class="hw-tree">
       <li>
-        <FileRow
-          path="recording.json"
-          size="981 B"
-          ghost="recording.json is written last"
-          check="validated"
-          :on="at(1, 1)"
-          :fresh="state === 1"
-          :checked="at(2, verified.manifest)"
-        >
-          default "weekly"
-        </FileRow>
+        <div class="hw-file">
+          <span class="hw-file__path">recording.json</span>
+          <span class="hw-file__role">default "weekly"</span>
+          <span class="hw-file__size">981 B</span>
+          <span class="hw-check" :class="{ 'hw-later': !installed }">
+            <span aria-hidden="true">✓</span><span class="visually-hidden">validated</span>
+          </span>
+        </div>
         <ul>
-          <li>
-            <FileRow
-              path="states/3660c7f1c3b0….json"
-              size="7,077 B"
-              s="weekly"
-              :on="at(0, 3)"
-              :fresh="state === 0"
-              :checked="at(2, verified.weekly.document)"
-            >
-              <span class="hw-e" data-s="weekly">weekly</span>{{ " " }}
-              <span class="hw-e" data-e="days" data-s="weekly">{"days":7}</span>
-            </FileRow>
+          <li v-for="state in states" :key="state.alias">
+            <div class="hw-file">
+              <span class="hw-file__path">{{ state.path }}</span>
+              <span class="hw-file__role">{{ state.alias }} {{ state.inputs }}</span>
+              <span class="hw-file__size">{{ state.size }}</span>
+              <span class="hw-check" :class="{ 'hw-later': !installed }">
+                <span aria-hidden="true">✓</span><span class="visually-hidden">verified</span>
+              </span>
+            </div>
             <ul>
-              <li>
-                <FileRow
-                  path="media/b6054216cad7…"
-                  size="32 B"
-                  e="summary"
-                  s="weekly"
-                  :on="at(0, 3)"
-                  :fresh="state === 0"
-                  :checked="at(2, verified.weekly.media)"
-                >
-                  summary, application/json
-                </FileRow>
-              </li>
-              <li>
-                <FileRow
-                  path="media/62d4a3e0b52a…"
-                  size="172 B"
-                  e="report"
-                  s="weekly"
-                  :on="at(0, 3)"
-                  :fresh="state === 0"
-                  :checked="at(2, verified.weekly.media)"
-                >
-                  report, text/markdown
-                </FileRow>
-              </li>
-            </ul>
-          </li>
-          <li>
-            <FileRow
-              path="states/20cf08b9d5d3….json"
-              size="7,489 B"
-              s="monthly"
-              :on="at(0, 4)"
-              :fresh="state === 0"
-              :checked="at(2, verified.monthly.document)"
-            >
-              <span class="hw-e" data-s="monthly">monthly</span>{{ " " }}
-              <span class="hw-e" data-e="days" data-s="monthly">{"days":30}</span>
-            </FileRow>
-            <ul>
-              <li>
-                <FileRow
-                  path="media/6c2c651db6d5…"
-                  size="34 B"
-                  e="summary"
-                  s="monthly"
-                  :on="at(0, 4)"
-                  :fresh="state === 0"
-                  :checked="at(2, verified.monthly.media)"
-                >
-                  summary, application/json
-                </FileRow>
-              </li>
-              <li>
-                <FileRow
-                  path="media/6ed7e61c366c…"
-                  size="175 B"
-                  e="report"
-                  s="monthly"
-                  :on="at(0, 4)"
-                  :fresh="state === 0"
-                  :checked="at(2, verified.monthly.media)"
-                >
-                  report, text/markdown
-                </FileRow>
+              <li v-for="file in state.media" :key="file.path">
+                <div class="hw-file">
+                  <span class="hw-file__path">{{ file.path }}</span>
+                  <span class="hw-file__role">
+                    <EntityRef :e="file.read">{{ file.read }}</EntityRef> {{ file.type }}
+                  </span>
+                  <span class="hw-file__size">{{ file.size }}</span>
+                  <span class="hw-check" :class="{ 'hw-later': !installed }">
+                    <span aria-hidden="true">✓</span><span class="visually-hidden">verified</span>
+                  </span>
+                </div>
               </li>
             </ul>
           </li>

@@ -93,7 +93,7 @@ cache directory with a permission or read-only filesystem error, that
 notebook keeps a private cache inside the temporary directory.
 `share_cache=False` gives each copy a fresh cache.
 
-See [Computation cache](../../docs/concepts/caching.md) for the marimo
+See [Cell caching](../../docs/concepts/hosts-and-adapters.md#cell-caching) for the marimo
 0.26.0 matplotlib cell-cache caveat and cache policy options.
 
 After startup, the caller explicitly starts the runtime and chooses cells

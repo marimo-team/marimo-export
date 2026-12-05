@@ -1,6 +1,6 @@
-# Record a report window
+# Export a report window
 
-This example records one notebook at two `days` control values, `weekly` (7)
+This example exports one notebook's results at two `days` control values, `weekly` (7)
 and `monthly` (30). Each state stores a JSON `summary` named read and a
 `report` named read in marimo's display form.
 

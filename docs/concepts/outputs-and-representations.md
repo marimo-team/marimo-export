@@ -1,11 +1,13 @@
 ---
 title: "Reads and representations"
-description: "Choose between capturing cell outputs and reading typed notebook variables with transforms and rules."
+description: "When to keep cell outputs or named reads, what accept changes about the stored bytes, and how transforms, rules, and read problems fit in."
 ---
 
 # Reads and representations
 
-A recording can keep **cell output** (what the notebook displays) alongside **named reads** (variables extracted in a chosen **media type**). A cell can display a Markdown summary while a named read extracts the underlying Python dictionary as JSON or a table as an [Apache Arrow IPC stream](https://arrow.apache.org/docs/format/Columnar.html#ipc-streaming-format) (a binary columnar format for dataframes).
+A recording can keep **cell output** (what a cell renders, plus its printed
+**console**), **named reads** (one variable each, in a format an app can parse),
+or both.
 
 ```yaml
 outputs: []
@@ -15,34 +17,54 @@ reads:
   report: { variable: report }
 ```
 
-This plan skips cell output and console items, records `summary["metrics"]` as JSON data, records `frame` as an Arrow IPC stream, and records `report` in its **display form**.
+## Should I keep cell output or add named reads?
 
-## Cell output vs named reads
+| Goal                        | Plan setting              | What each state keeps                                    |
+| --------------------------- | ------------------------- | -------------------------------------------------------- |
+| Publish the whole notebook  | `outputs: all`            | Every cell's output and console in the notebook snapshot |
+| Publish selected cells      | `outputs: [cell_id, ...]` | Structure plus output and console for listed cells       |
+| Power a custom app or chart | `outputs: []` + `reads`   | Independent hash-named media files fetched on demand     |
 
-A **cell output** captures the visual output a cell displays, paired with its **console** (text and media printed while that cell executed). A **named read** selects a bound variable by name, applies an optional [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) (a `/`-delimited path such as `/metrics/0` into a nested structure), applies an optional **transform**, and encodes the result in an accepted media type.
+A named read takes one variable, follows an optional
+[JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) into it, runs an optional
+transform, and encodes the result in one accepted **media type**. Each read is
+its own file, so an app loads only the reads it uses.
 
-| Consumer                      | Recording plan                        | Result                                                                       |
-| ----------------------------- | ------------------------------------- | ---------------------------------------------------------------------------- |
-| Book showing a notebook       | Keep `outputs: all` and omit `reads`  | Each state's notebook snapshot keeps every cell's output and console         |
-| Report showing selected cells | List cell IDs in `outputs`            | Each state keeps notebook structure and the listed cells' output and console |
-| Chart or data application     | Set `outputs: []` and declare `reads` | Each state stores typed media files that consumers fetch independently       |
+## What does `accept` change?
 
-Each named read records the variable revision, actual media type, SHA-256 digest, and byte length. A consumer can fetch one read's bytes without downloading any other read in the state.
+A media type in `accept` asks for data. No `accept` asks for **display form**,
+the rendering the notebook itself shows.
 
-## Data media types vs display form
+<ReadFigure />
 
-Requesting a concrete media type asks for data:
+- `application/json` goes through data rules. Display methods such as
+  `_repr_json_()` stay unused.
+- `application/vnd.apache.arrow.stream` stores a table as an
+  [Apache Arrow IPC stream](https://arrow.apache.org/docs/format/Columnar.html#ipc-streaming-format).
+- `image/svg+xml`, `image/png`, and `application/pdf` render charts and figures.
+- `[]` and `*/*` also ask for display form: the **representation** that marimo
+  or `represent()` picks (`_mime_()`, IPython `_repr_*_()`, a matplotlib PNG, or
+  `text/plain`).
 
-- `application/json` converts values (including Pydantic models, dataclasses, dates, enums, NumPy arrays, and dataframes) through data **rules**, ignoring display methods such as `_repr_json_()`.
-- `application/vnd.apache.arrow.stream` encodes tables or lists of records as an Arrow IPC stream.
-- `image/svg+xml`, `image/png`, and `application/pdf` render figures and charts through their library renderers or media rules.
+## What can reshape a value before it is stored?
 
-Omitting `accept`, passing an empty list, or requesting `*/*` asks for the **display form**: the visual **representation** the host or `represent()` chooses for the value (such as marimo's `_mime_()`, an IPython `_repr_*_()` bundle, a matplotlib PNG, or `text/plain`).
+A **transform** is deterministic Python that runs after the JSON Pointer. It
+returns a new value and leaves the notebook's object unchanged.
 
-## Transforms, rules, and read problems
+**Rules** convert your own types. A `Rules` file or a `RuleSet` registers
+type-to-data converters (`rules.data`) and type-to-media converters
+(`rules.media`), checked ahead of `DEFAULT_RULES`.
 
-A **transform** is deterministic Python source applied after the JSON Pointer to derive the value to represent, such as `lambda orders: orders[-5:]`, without mutating the notebook's live object. **Rules** (`Rules` files or `RuleSet` objects) define deterministic type-to-data (`rules.data`) and type-to-media (`rules.media`) converters that run ahead of `DEFAULT_RULES`.
+## What happens when a read fails?
 
-When a value has no representation in the accepted types, the read fails with `not-acceptable` (status 406) naming the failing path, type, available media types, and the exact `rules.data(...)`, `rules.media(...)`, or `accept` fix. With `record(..., record_read_problems=True)`, the recorder stores three value-specific host errors as **read problems** beside successful reads: missing pointer target (404), no acceptable representation (406), and representation exceeding the member budget (413). Errors caused by caller code or host failures, including `nondeterministic` (409) and `read-failed` (500), always fail the recording.
+When the value supports none of the accepted types, the read fails with
+`not-acceptable` (406) and names the failing path, its type, the available
+types, and a fix. The recording stops.
 
-Next: try pointers, transforms, and custom rules in [Read values with transforms and rules](../guide/read-values), or look up the full contract in [Values, transforms, and rules](../reference/python/values).
+With `record(..., record_read_problems=True)`, three failures that depend on the
+value are saved as **read problems** beside the successful reads: missing
+pointer target (404), no acceptable format (406), and size budget exceeded
+(413). Caller-code and host errors, including `nondeterministic` (409) and
+`read-failed` (500), always stop the recording.
+
+Next: [Recordings](./recordings).

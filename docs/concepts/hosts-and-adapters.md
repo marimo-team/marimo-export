@@ -1,11 +1,15 @@
 ---
-title: "Hosts and adapters"
-description: "How marimo-export connects to owned and borrowed Host Protocol v1 servers and binds capability drivers."
+title: "Hosts, caching, and adapters"
+description: "How marimo-export runs owned or borrowed Host Protocol v1 servers, shares marimo's cell cache, and binds capability drivers."
 ---
 
-# Hosts and adapters
+# Hosts, caching, and adapters
 
-marimo-export runs notebooks through a **host**: a local server that speaks [Host Protocol v1](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md), marimo's HTTP API for starting a notebook runtime, running cells, and reading results. The client talks to it over authenticated loopback HTTP and [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html) (SSE, a one-way HTTP stream that delivers snapshots and live updates). `open_host()` launches one:
+marimo-export runs a notebook through a **host**, a notebook server speaking
+[Host Protocol v1](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md).
+The client sends authenticated loopback HTTP requests and follows results on
+[server-sent event](https://html.spec.whatwg.org/multipage/server-sent-events.html)
+streams, so the installed package imports nothing from marimo.
 
 ```python
 from marimo_export.host import open_host
@@ -16,39 +20,74 @@ async with open_host("report.py") as (host, (notebook_id,)):
     print(await host.operations(notebook_id))
 ```
 
-Leaving the `async with` block cancels unfinished runs started by the client, terminates the launched process tree, and deletes the temporary private notebook copy.
+Exiting `async with` cancels client-started runs, stops the launched process
+tree, and removes the temporary private copy.
 
 ## Owned hosts vs borrowed hosts
 
-A host serves one or more notebooks. marimo-export either launches the host itself or attaches to one that another process started:
+|                 | Owned host                                                                    | Borrowed host                                                                                                 |
+| --------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Started by      | `open_host()`, `record_notebook()`, or `marimo-export record`                 | Another process, found with `discover_hosts()` and opened with `HostClient.from_record()` or `connect_host()` |
+| Notebook files  | A private copy of the folder (`copy=True`), so authored files stay untouched  | The live notebook                                                                                             |
+| Ordinary inputs | Allowed (`host.owns(notebook_id)` is `True`)                                  | Rejected with `HostError("forbidden")`                                                                        |
+| On exit         | Stops the process and deletes the copy (`restore=False` in `record_notebook`) | Keeps running and restores changed controls (`restore=True`)                                                  |
 
-| Aspect                  | Owned host                                                                                 | Borrowed host                                                                                                                   |
-| ----------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| How started             | Launched by `open_host()`, `record_notebook()`, or `marimo-export record`                  | Already running in another process, listed by `discover_hosts()` and opened with `HostClient.from_record()` or `connect_host()` |
-| Private copy            | Copies the project folder by default (`copy=True`) so authored files stay untouched        | Uses the host's live notebook directly                                                                                          |
-| Ordinary inputs         | Allowed on the private copy (`host.owns(notebook_id)` is `True`)                           | Rejected with `HostError("forbidden")`                                                                                          |
-| Cleanup and restoration | Stops the process tree and deletes the copy on exit (`restore=False` in `record_notebook`) | Leaves the host running and restores changed controls to the baseline (`restore=True`)                                          |
+## Cell caching
+
+Owned hosts can enable marimo's native
+[cell cache](https://docs.marimo.io/api/caching/) to reuse unchanged cells across
+recordings:
+
+```bash
+uv run marimo-export record report.py --cache-cells --plan report.plan.yaml --output dist/report
+```
+
+On marimo 0.26.0, automatic caching is off by default. Turn it on per run with
+`--cache-cells` / `--no-cache-cells` (or `MarimoLauncher(cache_cells=...)`), or
+per notebook in
+[PEP 723 inline script metadata](https://peps.python.org/pep-0723/):
+
+```python
+# /// script
+# [tool.marimo.runtime]
+# cache_cells = true
+# ///
+```
+
+A private copy links `__marimo__/cache` to the author folder's cache and mirrors
+`PYTHONPYCACHEPREFIX` when set. On a read-only folder it uses a temporary cache.
+Pass `--no-share-cache` or `share_cache=False` to isolate the cache on a
+writable folder.
+
+Two marimo 0.26.0 caveats:
+
+- **Matplotlib figures**: cached matplotlib figures can break cleanup in later
+  cells. Pass `--no-cache-cells` for affected notebooks.
+- **Console output**: cells restored from cache can have empty console output.
+  Disable caching if printed text is part of your recording.
 
 ## Adapters and driver slots
 
-Host Protocol v1 defines runtime lifecycle, cell runs, document edits, and event streams. Capabilities beyond the core protocol bind through **adapters** (`HostAdapter`) into four narrow **driver** slots on `HostDrivers`:
+Changing inputs and reading values go beyond core Host Protocol v1. An
+**adapter** (`HostAdapter`) binds a **driver** to each of four slots on
+`HostDrivers`:
 
-| Slot        | Driver protocol        | Responsibility                                                                     |
-| ----------- | ---------------------- | ---------------------------------------------------------------------------------- |
-| `inputs`    | `InputDriver`          | Discover controls, read their current values, and write frontend control values    |
-| `overrides` | `SourceOverrideDriver` | Plan and rewrite defining cell source for ordinary inputs                          |
-| `values`    | `ValueReader`          | Validate read requests and read revision-stamped variable values and media handles |
-| `resources` | `ResourceReader`       | Find and fetch files referenced by cell outputs and reads                          |
+| Slot        | Driver protocol        | Responsibility                                                    |
+| ----------- | ---------------------- | ----------------------------------------------------------------- |
+| `inputs`    | `InputDriver`          | Discover controls, read current values, and write frontend values |
+| `overrides` | `SourceOverrideDriver` | Rewrite defining cell source for ordinary inputs                  |
+| `values`    | `ValueReader`          | Validate read requests and read revision-stamped values and media |
+| `resources` | `ResourceReader`       | Find and fetch local files referenced by cell outputs and reads   |
 
-`resolve_drivers()` resolves each slot independently in priority order:
+Each slot resolves on its own: explicit `drivers` first, then registered
+adapters from highest `priority` down, then the built-in `MarimoAdapter`
+(priority `0`), which binds only on marimo hosts.
 
-1. Explicit `drivers` passed to the call or `HostClient` win first.
-2. Registered adapters (per call, on the client, via `register_adapter()`, and from the `marimo_export.adapters` Python entry-point group) run in descending `priority` order.
-3. The built-in `MarimoAdapter` (priority `0`) runs last. It binds only when the notebook runtime reports a `marimo_version` or the host discovery record names it `marimo`, so non-marimo hosts never receive marimo Python code.
+A `ClosedDriver` keeps a slot closed, so no adapter of lower priority fills it.
+`DeniedDriver(operation)` raises `forbidden` (403) when the notebook withholds an
+operation the host offers. `UnsupportedDriver(operation)` raises
+`unsupported-operation` (501) when the host lacks the capability. See
+[Host client and adapters](../reference/python/host-client#capability-adapters-and-drivers)
+to register an adapter.
 
-A closed slot stays closed. When a higher-priority adapter binds a `ClosedDriver` into a slot, lower-priority adapters cannot claim it:
-
-- `DeniedDriver(operation)` closes a slot that the host offers in `capabilities.offered` while the notebook withholds it from `capabilities.permitted`. Every operation raises `HostError("forbidden", status=403)`.
-- `UnsupportedDriver(operation)` closes a slot the host cannot serve at all. Every operation raises `HostError("unsupported-operation", status=501)`.
-
-Next: work with a live session in [Use a running notebook](../guide/live-notebooks) or look up every method and adapter protocol in [Host client and adapters](../reference/python/host-client).
+Next: [Verification and trust](./integrity-and-trust).
