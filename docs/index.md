@@ -1,11 +1,11 @@
 ---
 layout: home
-title: "marimo-export: Record a marimo notebook."
+title: "marimo-export: Export marimo notebook results."
 titleTemplate: false
 description: Run a marimo notebook over chosen inputs once and save the results as static files. Python and browser apps open them later with no notebook server.
 
 hero:
-  text: Record a marimo notebook.
+  text: Export marimo notebook results.
   tagline: Run a marimo notebook over chosen inputs once and save the results as static files. Python and browser apps open them later with no notebook server.
   image:
     light: /brand/marimo-export-lockup-stacked-light.svg

@@ -5,7 +5,7 @@ build-backend = "agent_plugins.build.uv_build"
 [project]
 name = "marimo-export"
 version = "0.2.2"
-description = "Record notebook states over the marimo host protocol and read their verified results."
+description = "Export marimo notebook states as verified static files and read their results."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]

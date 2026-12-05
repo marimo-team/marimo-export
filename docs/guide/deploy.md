@@ -1,9 +1,9 @@
 ---
-title: "Record in CI and deploy"
+title: "Export in CI and deploy"
 description: "Automate recording and verification in CI, upload static files in safe rollout order, and set HTTP cache headers."
 ---
 
-# Record in CI and deploy
+# Export in CI and deploy
 
 How do you rebuild recordings in CI and deploy them without breaking active
 visitors? Run `record --replace` and `verify` before building your site, then

@@ -45,4 +45,4 @@ host.
 | `marimo-export`              | Python (PyPI)             | CLI (`record`, `inspect`, `read`, `hosts`, `capture`, `verify`), host client, recorder, and reader. |
 | `@marimo-team/marimo-export` | Browser and Node.js (npm) | Zero-dependency recording reader, portable JSON helpers, and runtime read program.                  |
 
-Next: record your first notebook in [Get started](guide/getting-started).
+Next: export your first results in [Get started](guide/getting-started).

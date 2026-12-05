@@ -45,4 +45,4 @@ and
 [app](https://github.com/marimo-team/marimo-export/blob/main/examples/vite-vanilla/src/main.ts).
 
 Next: automate recording and static hosting in
-[Record in CI and deploy](deploy).
+[Export in CI and deploy](deploy).

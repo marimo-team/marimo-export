@@ -24,13 +24,13 @@
 
 marimo-export captures chosen states of a [marimo](https://marimo.io/) reactive
 Python notebook into a verified **recording** of cell outputs, named reads, and
-content-addressed media. Record selected states once so static Python and
+content-addressed media. Export selected states once so static Python and
 browser applications can open them after the host exits, or query one typed
 value directly from a live notebook with `marimo-export read`.
 
 [Try the notebook and dashboard](https://marimo-team.github.io/marimo-export/guide/market-dashboard).
 
-## Record a notebook
+## Export a notebook
 
 Install the CLI with [uv](https://docs.astral.sh/uv/) and make `marimo`
 available on `PATH`. To run the bundled quickstart, install both packages in the

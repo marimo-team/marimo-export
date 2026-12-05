@@ -8,8 +8,8 @@ import { documentationSidebar, llmsSidebar, topNavigation } from "../navigation"
 const repository = "https://github.com/marimo-team/marimo-export";
 const siteUrl = new URL("https://marimo-team.github.io/marimo-export/");
 const description =
-  "Record selected notebook states, cell outputs, and named values for Python and browser applications.";
-const socialTitle = "Record a marimo notebook.";
+  "Export chosen notebook states, cell outputs, and named values as static files for Python and browser applications.";
+const socialTitle = "Export marimo notebook results.";
 const socialImageAlt = "marimo-export logo.";
 const socialImageUrl = new URL("brand/marimo-export-og.png", siteUrl).href;
 const baseName = process.env.BASE_PATH?.trim().replaceAll(/^\/+|\/+$/g, "");

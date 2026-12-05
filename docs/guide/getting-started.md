@@ -1,11 +1,11 @@
 ---
 title: "Get started"
-description: "Record two states of a marimo notebook, verify the static files, and read the monthly summary in Python."
+description: "Export two states of a marimo notebook as static files, verify them, and read the monthly summary in Python."
 ---
 
 # Get started
 
-Record a seven-day and a thirty-day report from a local
+Export a seven-day and a thirty-day report from a local
 [marimo](https://marimo.io/) notebook, verify the files, and read the monthly
 summary in Python with no server running.
 

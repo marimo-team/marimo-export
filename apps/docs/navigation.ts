@@ -30,7 +30,7 @@ const guideItems = [
   { text: "Use a running notebook", link: "/guide/live-notebooks" },
   { text: "Use a recording in a browser app", link: "/guide/browser-applications" },
   { text: "Market dashboard", link: "/guide/market-dashboard" },
-  { text: "Record in CI and deploy", link: "/guide/deploy" },
+  { text: "Export in CI and deploy", link: "/guide/deploy" },
   { text: "Troubleshooting", link: "/guide/troubleshooting" },
 ] satisfies ReadonlyArray<NavigationItem>;
 
@@ -119,7 +119,7 @@ export const topNavigation = [
       { text: "Use a running notebook", link: page("/guide/live-notebooks").link },
       { text: "Use a recording in a browser app", link: page("/guide/browser-applications").link },
       { text: "Market dashboard", link: page("/guide/market-dashboard").link },
-      { text: "Record in CI and deploy", link: page("/guide/deploy").link },
+      { text: "Export in CI and deploy", link: page("/guide/deploy").link },
       { text: "Troubleshooting", link: page("/guide/troubleshooting").link },
     ],
   },
