@@ -6,18 +6,21 @@ Python and browser clients open the same recording after the host exits.
 ## Commands
 
 Use the Python version in `.python-version` and the Node.js and pnpm versions
-declared in `package.json`. Install the locked workspaces with `make bootstrap`.
-Run focused checks while developing and finish with `make check`.
+declared in `package.json`. Install the locked workspaces with `pnpm install`
+and `uv sync`. [Vite+](https://viteplus.dev/guide) runs the tasks in the root
+`vite.config.ts` through `vp run <task>` and replays a task from its cache
+while the files it reads stay the same. Run focused checks while developing
+and finish with `vp run ready`.
 
-| Task                                  | Command                              |
-| ------------------------------------- | ------------------------------------ |
-| Format authored files                 | `make format`                        |
-| Lint and check unused TypeScript code | `make lint`                          |
-| Type-check Python and TypeScript      | `make typecheck`                     |
-| Run tests                             | `make test`                          |
-| Build packages and docs               | `make build`                         |
-| Build or serve documentation          | `make docs-build`, `make docs-serve` |
-| Verify installed release artifacts    | `make package`                       |
+| Task                                  | Command                                |
+| ------------------------------------- | -------------------------------------- |
+| Format authored files                 | `vp run format`                        |
+| Lint and check unused TypeScript code | `vp run lint`                          |
+| Type-check Python and TypeScript      | `vp run typecheck`                     |
+| Run tests                             | `vp run test`                          |
+| Build packages and docs               | `vp run build`                         |
+| Build or serve documentation          | `vp run docs:build`, `vp run docs:dev` |
+| Verify installed release artifacts    | `vp run package`                       |
 
 ## Ownership
 
@@ -50,6 +53,9 @@ Run focused checks while developing and finish with `make check`.
 - `docs/` owns public workflows and reference. `development_docs/` owns
   contributor guidance. Add dependencies to the workspace member that uses
   them.
+- `scripts/` owns the version, packaging, registry, and preview commands that
+  the tasks and workflows run. Each top-level TypeScript file is one command
+  with its tests beside it, and `scripts/lib/` holds what they share.
 
 ## Recording contracts
 

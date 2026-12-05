@@ -1,6 +1,6 @@
 # Validation
 
-Run `make check` for the local gate. It includes Python and TypeScript
+Run `vp run ready` for the local gate. It includes Python and TypeScript
 checks, example and documentation builds, and isolated package consumers.
 Use a narrower check while developing each recording boundary.
 
@@ -17,7 +17,7 @@ implementations against the same wire mutations. The same file pins
 transformed, display, and problem reads that replay tests negotiate against.
 
 ```sh
-uv run --group test pytest -q packages/python/tests/test_recording_reader.py
+uv run pytest -q packages/python/tests/test_recording_reader.py
 pnpm --filter @marimo-team/marimo-export test
 ```
 
@@ -173,9 +173,9 @@ the counterexample beside the Python regression test.
 ## Live hosts and recording
 
 ```sh
-uv run --group test pytest -q packages/python/tests/test_host_wire.py packages/python/tests/test_host_lifecycle.py packages/python/tests/test_external_adapters.py
-uv run --group test pytest -q packages/python/tests/test_host_values.py packages/python/tests/test_host_widgets.py packages/python/tests/test_value_reads.py
-uv run --group test pytest -q packages/python/tests/test_recording_states.py packages/python/tests/test_recording_files.py packages/python/tests/test_record_notebook.py
+uv run pytest -q packages/python/tests/test_host_wire.py packages/python/tests/test_host_lifecycle.py packages/python/tests/test_external_adapters.py
+uv run pytest -q packages/python/tests/test_host_values.py packages/python/tests/test_host_widgets.py packages/python/tests/test_value_reads.py
+uv run pytest -q packages/python/tests/test_recording_states.py packages/python/tests/test_recording_files.py packages/python/tests/test_record_notebook.py
 ```
 
 - For discovery, adapter, and lifecycle changes, exercise a separate host
@@ -209,20 +209,20 @@ filesystem replacement, directory junctions, or process-tree cleanup.
 
 ## Delivery checks
 
-`make docs-build` builds and checks the documented examples and the static
+`vp run docs:build` builds and checks the documented examples and the static
 site. For UI changes inspect desktop and narrow layouts, console errors,
 state changes, and failed asset requests in a browser.
 
-`make docs-examples-test` serves the built `apps/docs/public/examples/`
-output and opens each application tab listed in `apps/docs/example.ts` in
-headless Chromium through [Playwright](https://playwright.dev/), a browser
-automation library. It selects every saved market view and quickstart report
-window and fails on a page or console error, a failed request, a visible
-`role="alert"` error panel, or missing recorded content such as the market
-chart, its metrics, and the quickstart summary. Run `make docs-examples`
-first. `make bootstrap` installs the browser.
+`vp run docs:smoke` builds the examples, serves the
+`apps/docs/public/examples/` output, and opens each application tab listed in
+`apps/docs/example.ts` in headless Chromium through
+[Playwright](https://playwright.dev/), a browser automation library. The task
+downloads the browser on its first run. It selects every saved market view and
+quickstart report window and fails on a page or console error, a failed
+request, a visible `role="alert"` error panel, or missing recorded content
+such as the market chart, its metrics, and the quickstart summary.
 
-`make package` installs built artifacts in isolated consumers. Confirm the
+`vp run package` installs built artifacts in isolated consumers. Confirm the
 installed Python CLI and SDK can open a recording and the packed npm
 consumer can select a state and read its verified media. Changes to host
 integration should also run with the client and the marimo executable in

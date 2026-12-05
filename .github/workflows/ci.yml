@@ -6,9 +6,11 @@ on:
     branches:
       - main
 
+# Each main commit keeps its own run, so the preview build and the release tag
+# check for that commit always finish.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -17,18 +19,18 @@ jobs:
   changes:
     name: Changes
     runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
     outputs:
-      distribution: ${{ steps.filter.outputs.distribution }}
-      frontend_contracts: ${{ steps.filter.outputs.frontend_contracts }}
-      python_contracts: ${{ steps.filter.outputs.python_contracts }}
-      quality: ${{ steps.filter.outputs.quality }}
-      release_contracts: ${{ steps.filter.outputs.release_contracts }}
+      docs: ${{ steps.filter.outputs.docs }}
+      javascript: ${{ steps.filter.outputs.javascript }}
+      python: ${{ steps.filter.outputs.python }}
+      release: ${{ steps.filter.outputs.release }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -39,298 +41,305 @@ jobs:
         with:
           token: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.token || '' }}
           filters: .github/filters.yml
-          predicate-quantifier: some-with-excludes
 
-  quality:
-    name: Quality
-    needs: changes
-    if: needs.changes.outputs.quality == 'true'
+  check:
+    name: Check
     runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
     timeout-minutes: 20
     steps:
       - name: Check out repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - name: Set up JavaScript workspace
-        uses: ./.github/actions/setup-js
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+      - name: Set up workspace
+        uses: ./.github/actions/setup
         with:
-          enable-cache: true
+          uv: "true"
 
       - name: Install Python workspace
-        run: uv sync --all-packages --locked
+        run: uv sync --locked
 
       - name: Check formatting
-        run: |
-          make format
-          git diff --exit-code
+        run: vp run format:check
 
       - name: Lint
-        run: make lint
+        run: vp run lint
 
       - name: Type-check
-        run: make typecheck
+        run: vp run typecheck
 
-      - name: Check the export lifecycle model
-        run: pnpm --filter ./tests/model-check --fail-if-no-match test
-
-  test-python:
+  python:
     name: Python ${{ matrix.python-version }} / ${{ matrix.os }}
     needs: changes
-    if: needs.changes.outputs.python_contracts == 'true'
-    runs-on: "${{ matrix.os == 'windows-latest' && (vars.CI_RUNNER_WINDOWS || 'windows-latest') || (matrix.os) }}"
+    if: needs.changes.outputs.python == 'true'
+    runs-on: "${{ matrix.os == 'windows-latest' && (vars.CI_RUNNER_WINDOWS || 'windows-latest') || matrix.os }}"
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
-
+        include:
+          - os: windows-latest
+            python-version: "3.11"
+          - os: windows-latest
+            python-version: "3.14"
     steps:
       - name: Check out repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - name: Set up uv and Python
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      # The Python 3.12 run on Linux also compares the Python reader with the
+      # JavaScript reader, which needs the JavaScript workspace.
+      - name: Set up workspace
+        uses: ./.github/actions/setup
         with:
-          enable-cache: true
+          node: ${{ matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12' }}
+          uv: "true"
           python-version: ${{ matrix.python-version }}
 
       - name: Check the reader installation on Python 3.10
         if: matrix.python-version == '3.10'
         run: >-
           uv run --no-project --isolated --python 3.10 --with ./packages/python
-          python scripts/smoke_python_package.py
+          python packages/python/tests/smoke_installed.py
 
       - name: Run Python contracts
-        if: matrix.os != 'windows-latest' && matrix.python-version != '3.10'
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version != '3.10'
         run: >-
-          uv run
-          --frozen
-          --isolated
-          --no-dev
-          --group test
-          --python "${{ matrix.python-version }}"
-          pytest -q -n 4
-          --dist worksteal --max-worker-restart=0
-          -m "not application"
-          --ignore=packages/python/tests/test_release.py
-          --ignore=packages/python/tests/test_preview_release.py
-          --durations=50 packages/python/tests
+          uv run --frozen --isolated --no-dev --python "${{ matrix.python-version }}"
+          pytest -q -n 4 --dist worksteal --max-worker-restart=0
+          -m "not application" --durations=50 packages/python/tests
 
       - name: Run Python contracts on Windows
-        if: matrix.os == 'windows-latest' && matrix.python-version != '3.10'
+        if: matrix.os == 'windows-latest'
         run: >-
-          uv run
-          --frozen
-          --isolated
-          --no-dev
-          --group test
-          --python "${{ matrix.python-version }}"
-          pytest -q -m "not application"
-          --ignore=packages/python/tests/test_release.py
-          --ignore=packages/python/tests/test_preview_release.py
-          --durations=50 packages/python/tests
+          uv run --frozen --isolated --no-dev --python "${{ matrix.python-version }}"
+          pytest -q -m "not application" --durations=50 packages/python/tests
 
       - name: Run application and skill contracts
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
         run: |
-          make test-application \
-            APPLICATION_UV_FLAGS="--frozen --isolated --python ${{ matrix.python-version }}"
-          uv run \
-            --frozen \
-            --isolated \
-            --group test \
-            --python "${{ matrix.python-version }}" \
-            pytest -q packages/python/tests/test_scaffold_app.py
+          uv run --frozen --isolated --python 3.12 pytest -q -m application packages/python/tests
+          uv run --frozen --isolated --python 3.12 pytest -q packages/python/tests/test_scaffold_app.py
 
-  test-frontend:
-    name: Frontend
+  web:
+    name: Web
     needs: changes
-    if: needs.changes.outputs.frontend_contracts == 'true'
+    if: needs.changes.outputs.javascript == 'true'
     runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
     timeout-minutes: 30
-
     steps:
       - name: Check out repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - name: Set up JavaScript workspace
-        uses: ./.github/actions/setup-js
-
-      # The read program tests run the packaged program in the locked Python environment.
-      - name: Set up uv
-        uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+      # The reader tests run the generated read program in the locked Python environment.
+      - name: Set up workspace
+        uses: ./.github/actions/setup
         with:
-          enable-cache: true
+          uv: "true"
 
-      - name: Test frontend
-        run: >-
-          ./node_modules/.bin/vp run
-          --filter './packages/**'
-          --filter './examples/**'
-          --fail-if-no-match
-          test
+      - name: Check a clean copy of the workspace
+        run: vp run test:workspace
 
-      - name: Build frontend
-        run: >-
-          ./node_modules/.bin/vp run
-          --filter './packages/**'
-          --filter './examples/**'
-          --fail-if-no-match
-          build
+      - name: Test packages, scripts, and the export model
+        run: vp run --filter '!@marimo-team/marimo-export-workspace' test
+
+      - name: Build packages and examples
+        run: vp run --filter './packages/**' --filter './examples/**' --fail-if-no-match build
+
+  docs:
+    name: Docs
+    needs: changes
+    if: >-
+      needs.changes.outputs.docs == 'true' ||
+      needs.changes.outputs.javascript == 'true' ||
+      needs.changes.outputs.python == 'true'
+    runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pages: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+        with:
+          uv: "true"
+
+      - name: Install Python workspace
+        run: uv sync --locked
+
+      - name: Configure GitHub Pages
+        if: github.event_name == 'push'
+        id: pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+
+      - name: Build docs
+        env:
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}
+        run: vp run docs:build
+
+      # The smoke test installs the browser. This step adds its system libraries.
+      - name: Install headless Chromium
+        run: pnpm --filter @marimo-team/marimo-export-docs exec playwright install --with-deps --only-shell chromium
+
+      - name: Smoke-test the documentation example applications
+        run: vp run docs:smoke
+
+      - name: Upload GitHub Pages artifact
+        if: github.event_name == 'push'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        with:
+          path: apps/docs/.vitepress/dist
 
   package:
     name: Package
     needs: changes
-    if: needs.changes.outputs.distribution == 'true'
+    if: >-
+      github.event_name == 'push' ||
+      needs.changes.outputs.javascript == 'true' ||
+      needs.changes.outputs.python == 'true' ||
+      needs.changes.outputs.release == 'true'
     runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
     timeout-minutes: 30
     steps:
+      # The preview version counts commits since the latest release tag.
       - name: Check out repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
           persist-credentials: false
 
-      - name: Set up JavaScript workspace
-        uses: ./.github/actions/setup-js
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - name: Set up workspace
+        uses: ./.github/actions/setup
         with:
-          enable-cache: true
+          uv: "true"
+
+      - name: Set the preview version
+        if: github.event_name == 'push'
+        run: node scripts/version.ts set "$(node scripts/version.ts preview "$GITHUB_SHA")"
 
       - name: Install Python workspace
-        run: uv sync --all-packages --locked
+        run: uv sync --locked
 
       - name: Build and verify packages
-        run: make package
+        run: vp run package
 
-  release-contracts:
-    name: Release contracts
-    needs: changes
-    if: needs.changes.outputs.release_contracts == 'true'
-    runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
-    timeout-minutes: 10
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+      - name: Upload preview artifacts
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          persist-credentials: false
-      - name: Set up uv and Python
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d
-        with:
-          enable-cache: true
-          python-version: "3.12"
-      - name: Test release source and publication evidence
-        run: uv run --frozen --isolated --no-dev --group test --python 3.12 pytest -q
-          packages/python/tests/test_release.py
-          packages/python/tests/test_preview_release.py
-  preview-provenance:
-    name: Preview provenance
-    needs: [changes, release-contracts]
-    if: >-
-      needs.changes.outputs.release_contracts == 'true' &&
-      (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      attestations: write
-      artifact-metadata: write
-      id-token: write
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
-        with:
-          persist-credentials: false
-      - name: Set up JavaScript workspace
-        uses: ./.github/actions/setup-js
-      - name: Create preview provenance probe
-        id: preview_provenance
-        run: |
-          printf 'Preview provenance API probe for %s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/preview-provenance-probe.txt"
-          node scripts/preview-provenance.mjs "$GITHUB_SHA" "$RUNNER_TEMP/preview-provenance.json"
-      - name: Attest preview provenance probe
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          predicate-type: ${{ steps.preview_provenance.outputs.predicate_type }}
-          predicate-path: ${{ runner.temp }}/preview-provenance.json
-          subject-path: ${{ runner.temp }}/preview-provenance-probe.txt
-      - name: Verify stored preview provenance probe
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PREVIEW_PREDICATE_TYPE: ${{ steps.preview_provenance.outputs.predicate_type }}
-        run: |
-          cd "$RUNNER_TEMP"
-          for attempt in 1 2 3 4 5; do
-            if gh attestation download preview-provenance-probe.txt --repo "$GITHUB_REPOSITORY"; then
-              break
-            fi
-            if [ "$attempt" = 5 ]; then
-              exit 1
-            fi
-            printf 'Attestation download attempt %s failed; retrying in 2s\n' "$attempt" >&2
-            sleep 2
-          done
-          digest="$(sha256sum preview-provenance-probe.txt)"
-          gh attestation verify preview-provenance-probe.txt \
-            --repo "$GITHUB_REPOSITORY" \
-            --bundle "sha256:${digest%% *}.jsonl" \
-            --predicate-type "$PREVIEW_PREDICATE_TYPE" \
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
-            --format=json > "$RUNNER_TEMP/preview-provenance-verified.json"
-          jq -e --arg commit "$GITHUB_SHA" \
-            'any(.[].verificationResult.statement.predicate; .buildDefinition.externalParameters.checkoutCommit == $commit)' \
-            "$RUNNER_TEMP/preview-provenance-verified.json"
+          name: preview-artifacts
+          path: |
+            dist/*SHA256SUMS
+            dist/npm/*.tgz
+            dist/python/*.whl
+            dist/python/*.tar.gz
+          retention-days: 30
+          if-no-files-found: error
 
   required:
     name: Required
     if: always()
-    needs:
-      [changes, quality, test-python, test-frontend, package, release-contracts, preview-provenance]
+    needs: [changes, check, python, web, docs, package]
     runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
     timeout-minutes: 5
+    permissions: {}
     steps:
-      - name: Verify required jobs
+      - name: Require every selected job to pass
         env:
-          CHANGES: ${{ needs.changes.result }}
-          PACKAGE: ${{ needs.package.result }}
-          PACKAGE_REQUIRED: ${{ needs.changes.outputs.distribution }}
-          QUALITY: ${{ needs.quality.result }}
-          QUALITY_REQUIRED: ${{ needs.changes.outputs.quality }}
-          TEST_FRONTEND: ${{ needs.test-frontend.result }}
-          TEST_FRONTEND_REQUIRED: ${{ needs.changes.outputs.frontend_contracts }}
-          TEST_PYTHON: ${{ needs.test-python.result }}
-          TEST_PYTHON_REQUIRED: ${{ needs.changes.outputs.python_contracts }}
-          RELEASE_CONTRACTS: ${{ needs.release-contracts.result }}
-          RELEASE_CONTRACTS_REQUIRED: ${{ needs.changes.outputs.release_contracts }}
-          PREVIEW_PROVENANCE: ${{ needs.preview-provenance.result }}
-          PREVIEW_PROVENANCE_REQUIRED: >-
-            ${{ needs.changes.outputs.release_contracts == 'true' &&
-            (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          if [ "$CHANGES" != success ]; then
-            printf 'Change classification failed: %s\n' "$CHANGES" >&2
-            exit 1
-          fi
-          for stage in QUALITY TEST_PYTHON TEST_FRONTEND PACKAGE RELEASE_CONTRACTS PREVIEW_PROVENANCE; do
-            required="${stage}_REQUIRED"
-            case "${!required}" in
-              true) expected=success ;;
-              false) expected=skipped ;;
-              *) printf 'Missing change classification for %s\n' "$stage" >&2; exit 1 ;;
-            esac
-            if [ "${!stage}" != "$expected" ]; then
-              printf '%s returned %s, expected %s\n' "$stage" "${!stage}" "$expected" >&2
-              exit 1
-            fi
-          done
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e '
+            .changes.result == "success" and
+            .check.result == "success" and
+            all(.[]; .result == "success" or .result == "skipped")
+          ' <<<"$NEEDS" >/dev/null
+
+  # A skipped job upstream makes the default success() check false, so the two
+  # publishing jobs name the results they need.
+  deploy-docs:
+    name: Deploy docs
+    needs: [required, docs]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'push' &&
+      needs.required.result == 'success' &&
+      needs.docs.result == 'success'
+    runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
+    timeout-minutes: 10
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@cd2ce8fcbc39b97be8ca5fce6e763baed58fa128 # v5
+
+  preview:
+    name: Publish preview
+    needs: [required, package]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'push' &&
+      needs.required.result == 'success' &&
+      needs.package.result == 'success'
+    runs-on: "${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}"
+    timeout-minutes: 15
+    concurrency:
+      group: publish-preview-release
+      cancel-in-progress: false
+      queue: max
+    environment:
+      name: preview
+      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/preview
+    permissions:
+      artifact-metadata: write
+      attestations: write
+      contents: write
+      id-token: write
+      pull-requests: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+
+      - name: Download preview artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: preview-artifacts
+          path: dist
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*SHA256SUMS
+            dist/npm/*.tgz
+            dist/python/*.whl
+            dist/python/*.tar.gz
+
+      - name: Publish preview packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/preview.ts "$GITHUB_SHA"

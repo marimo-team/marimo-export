@@ -2,7 +2,6 @@
   "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
   "workspaces": {
     ".": {
-      "entry": ["scripts/smoke_npm_packages.mjs"],
       "includeEntryExports": true,
       // The Python scaffolder copies this Vite application into generated projects.
       "vite": {
@@ -17,6 +16,11 @@
     },
     "packages/js": {
       // The read program test runs the generated Python through the locked uv environment.
+      "ignoreBinaries": ["uv"],
+    },
+    "scripts": {
+      // Each top-level file is a command that Node.js runs directly.
+      "entry": ["*.ts"],
       "ignoreBinaries": ["uv"],
     },
     "examples/quickstart": {
