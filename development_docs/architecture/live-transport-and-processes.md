@@ -1,11 +1,13 @@
 # Host communication
 
-`HostClient` communicates with a loopback notebook host through
-[Host Protocol v1](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md).
-It can attach to a running host or launch a separate host over a private
-notebook copy through a `HostLauncher`. The
-[Python reference](../../docs/reference/python/host-client.md) covers both
-connection paths and the adapter SPI.
+`HostClient` communicates with a loopback host through
+[Host Protocol v1](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md),
+an authenticated HTTP and
+[server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html)
+protocol for local notebooks. It can attach to a borrowed host or launch an
+owned host over a private notebook copy through a `HostLauncher`. The
+[Host client and adapters reference](../../docs/reference/python/host-client.md)
+covers both connection paths and the adapter SPI.
 
 ## Discovery, capabilities, and adapters
 
@@ -14,7 +16,7 @@ its bearer token. The client checks the record before trusting its
 credentials. For an owned host, startup matches the process identity and
 listener before connecting. An incompatible protocol or missing required
 operation fails acquisition. The pinned workspace release exercises these
-contracts in CI; live clients negotiate the host protocol at runtime.
+contracts in CI. Live clients negotiate Host Protocol v1 at runtime.
 
 Permissions belong to the target notebook. `HostClient.capabilities(notebook)`
 returns `HostCapabilities(offered, permitted)`: the operations the host
@@ -24,7 +26,7 @@ record.
 Capabilities beyond the core protocol are bound per notebook through four
 driver slots in `HostDrivers` (`inputs`, `overrides`, `values`, `resources`).
 `resolve_drivers()` evaluates explicit drivers, client drivers, and candidate
-`HostAdapter`s (explicit, client-scoped, process-registered via
+`HostAdapter` instances (explicit, client-scoped, process-registered via
 `register_adapter()`, and `marimo_export.adapters` entry points) in
 descending `priority` order, with the built-in priority-0 `MarimoAdapter`
 last.
@@ -64,7 +66,7 @@ closes connection-scoped objects stored via `client.shared()`, and releases
 acquired HTTP responses and pending requests, including those owned by an
 injected streaming transport.
 
-Value reads name a variable binding and return its revision. Media handles
+Reads name a variable binding and return its revision. Media handles
 refer to bytes while the corresponding value is available. The recorder
 copies each selected representation before changing states, then checks
 the notebook's retained results again. Applications serving restricted
@@ -80,21 +82,19 @@ paths to notebook IDs. Only notebook files in the private copy
 (`client.owns(notebook_id)`) qualify for ordinary input edits.
 
 `MarimoLauncher()` inherits the notebook environment's marimo cache
-settings; `MarimoLauncher(cache_cells=True)` or `False` explicitly overrides
-the setting for an owned host. The private copy links `__marimo__/cache` to
-the source folder's cache, creating the source directory when absent, so
-native cell caching reuses computations across launches. With
-`PYTHONPYCACHEPREFIX` set, the launcher rehomes the prefix in the temporary
-directory and links the copy's mirrored cache to the author's mirrored cache.
-When the source folder refuses the cache directory with a permission or
-read-only filesystem error, that notebook keeps a private cache inside the
-temporary directory. `share_cache=False` gives each copy a fresh cache.
+settings. Passing `MarimoLauncher(cache_cells=True)` or
+`MarimoLauncher(cache_cells=False)` overrides the setting for an owned host.
+The private copy links `__marimo__/cache` to the source folder's cache,
+creating the source directory when absent, so native cell caching reuses
+computations across launches. With `PYTHONPYCACHEPREFIX` set, the launcher
+rehomes the prefix in the temporary directory and links the copy's mirrored
+cache to the author's mirrored cache. When the source folder refuses the
+cache directory with a permission or read-only filesystem error, that
+notebook keeps a private cache inside the temporary directory.
+`share_cache=False` gives each copy a fresh cache.
 
-On marimo 0.26.0, a cached rerun of a notebook containing a matplotlib
-figure can fail in later cells during matplotlib cleanup. Run that
-notebook with `MarimoLauncher(cache_cells=False)` (or CLI `--no-cache-cells`)
-until its warm execution succeeds on the chosen host release. The upstream
-host owns the stored computations and their restoration behavior.
+See [Computation cache](../../docs/concepts/caching.md) for the marimo
+0.26.0 matplotlib cell-cache caveat and cache policy options.
 
 After startup, the caller explicitly starts the runtime and chooses cells
 to run. Starting a host and obtaining permission to run a notebook are
@@ -105,7 +105,7 @@ ownership cleanup extends beyond the HTTP shutdown request.
 
 ## Borrowed hosts and compare-and-set
 
-A borrowed notebook stays under its owner's lifetime. `StateDriver` passes
+A borrowed host stays under its owner's lifetime. `StateDriver` passes
 an expected `InputSnapshot` (controls, values, revisions, runtime ID) to
 `InputDriver.set_values()` when applying and restoring permitted controls.
 
@@ -120,4 +120,4 @@ an expected `InputSnapshot` (controls, values, revisions, runtime ID) to
   variable records as recreated by its own run or write.
   [Restoring inputs](../../docs/reference/recorder.md#restoring-inputs)
   states the resulting interval. An application that requires exclusive
-  input control without server-side CAS should record on an owned copy.
+  input control without server-side CAS should record on an owned host.

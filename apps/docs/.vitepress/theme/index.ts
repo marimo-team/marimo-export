@@ -7,6 +7,10 @@ import type { Theme } from "vitepress";
 import { createMermaidRenderer } from "vitepress-mermaid-renderer";
 
 import { installAccessibilityEnhancements } from "./accessibility";
+import EntityRef from "./components/explainer/EntityRef.vue";
+import FlowMap from "./components/explainer/FlowMap.vue";
+import Scrolly from "./components/Scrolly.vue";
+import ScrollyStep from "./components/ScrollyStep.vue";
 import StaticApp from "./components/StaticApp.vue";
 import "vitepress-mermaid-renderer/css";
 import "./custom.css";
@@ -55,6 +59,10 @@ export default {
     return h(DefaultTheme.Layout);
   },
   enhanceApp({ app }) {
+    app.component("EntityRef", EntityRef);
+    app.component("FlowMap", FlowMap);
+    app.component("Scrolly", Scrolly);
+    app.component("ScrollyStep", ScrollyStep);
     app.component("StaticApp", StaticApp);
     if (inBrowser) {
       installAccessibilityEnhancements();

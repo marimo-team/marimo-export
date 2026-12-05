@@ -1,6 +1,6 @@
 # AGENTS.md
 
-marimo-export records selected notebook states through the marimo host protocol.
+marimo-export records selected notebook states through marimo's Host Protocol v1.
 Python and browser clients open the same recording after the host exits.
 
 ## Commands
@@ -28,7 +28,7 @@ Run focused checks while developing and finish with `make check`.
   in the root `pyproject.toml`.
 - `packages/python/src/marimo_export/host/` owns discovery, connections,
   the core Host Protocol v1 client (`HostClient`), launcher protocols
-  (`HostLauncher`, `SubprocessLauncher`), capability driver resolution
+  (`HostLauncher`, `SubprocessLauncher`), driver resolution
   (`HostAdapter`, `HostDrivers`: `inputs`, `overrides`, `values`, `resources`),
   private notebook copies, and the built-in `MarimoAdapter`
   (`marimo_export.host.marimo`), which binds only on a marimo host. Check
@@ -36,41 +36,41 @@ Run focused checks while developing and finish with `make check`.
   drivers. A slot the notebook denies binds a `DeniedDriver`, and a slot the
   host cannot serve binds an `UnsupportedDriver`. Either stays closed. The
   bound `ResourceReader` owns the host's file reference conventions.
-- `recorder/` resolves named states and matrices against a baseline, applies
+- `recorder/` resolves state rows and matrices against a baseline, applies
   inputs, captures settled results, restores inputs, and stages publication.
-  Ordinary input edits require a notebook copy owned by the client.
+  Ordinary input edits require a private notebook copy owned by the client.
 - `recording/` owns the Python records and reader. `packages/js`
   (`@marimo-team/marimo-export`) owns the JavaScript/browser reader and the
   `./portable-json` value contract shared with Python. The
   [recording specification](protocols/recording/README.md) owns the wire shape
   and its shared fixtures.
 - Applications own their displays, host grants, view configuration, and
-  render services. Application data belongs in a dotted extension namespace
-  on a manifest or state. Referenced extension media join the verified
-  recording.
+  render services. Extension data belongs in a dotted namespace on a manifest
+  or state. Referenced extension media join the verified recording.
 - `docs/` owns public workflows and reference. `development_docs/` owns
   contributor guidance. Add dependencies to the workspace member that uses
   them.
 
 ## Recording contracts
 
-1. Record complete input vectors. Named rows and Cartesian matrix rows that
-   resolve to the same vector share a state and preserve their aliases.
+1. Record complete input vectors. State rows and Cartesian matrix rows that
+   resolve to the same input vector share a state and preserve their aliases.
 2. Bind reads to a variable revision. Validate the selected notebook results
-   again after fetching media and running application extensions.
+   again after fetching media and running extensions.
 3. Preserve the structural notebook snapshot. `outputs` selects cell output
    and console items by the authored cell that owns their execution. Named
-   reads select variable representations independently.
+   reads select variable representations independently, in concrete media types
+   or display form.
 4. Write one `recording.json` manifest. Address state documents and media by
    the SHA-256 of their exact bytes. Verify the referenced closure before
    installing the destination directory. Preserve the prior recording on a
    failed capture.
-5. Keep the host lifetime with its owner. A borrowed connection can change
+5. Keep the host lifetime with its owner. A borrowed host can change
    permitted controls. Guard restoration against concurrent author edits.
    An owned host uses a private notebook-folder copy and cleans up its
    processes and temporary files when the context exits.
 6. Give an owner whose phase crosses an await, a timer, or a retry one
-   state field with its transitions in one place, not extra flags. Check
+   state field with its transitions in one place instead of extra flags. Check
    it with a state-machine test, as
    [validation](development_docs/validation.md#property-and-state-machine-tests)
    describes.

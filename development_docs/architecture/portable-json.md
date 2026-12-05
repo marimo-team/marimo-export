@@ -1,10 +1,10 @@
 # Portable JSON
 
-A state alias resolves directly to an entry in `recording.json`. To resolve
-a complete input vector instead, the Python and browser readers compare
+An alias resolves directly to an entry in `recording.json`. To resolve a
+complete input vector instead, the Python and browser readers compare
 canonical portable JSON. Different object key orders identify the same state.
 
-Portable input trees contain nulls, booleans, Unicode scalar strings, finite
+Portable JSON values contain nulls, booleans, Unicode scalar strings, finite
 numbers, arrays, and objects with string keys. Integers must fit inside
 JavaScript's safe range. Negative zero normalizes to zero. The Python and
 TypeScript readers reject duplicate decoded keys, invalid Unicode, and

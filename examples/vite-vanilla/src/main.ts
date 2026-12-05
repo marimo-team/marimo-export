@@ -175,7 +175,8 @@ async function renderView(alias: string, copy: ViewCopy, signal: AbortSignal): P
   const chartWidth = () => Math.max(180, Math.floor(chartHost.clientWidth) - 58);
   let previousWidth = chartWidth();
   const spec: VisualizationSpec = {
-    ...parseChartSpec(chart.json()),
+    // Vega-Embed tags each data row, and json() returns frozen values.
+    ...parseChartSpec(structuredClone(chart.json())),
     height: previousWidth < 500 ? 215 : 340,
     width: previousWidth,
   };
