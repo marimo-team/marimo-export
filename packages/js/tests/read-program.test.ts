@@ -72,7 +72,8 @@ function text(envelope: ReadProgramEnvelope): string {
   return Buffer.from(envelope.data, "base64").toString("utf8");
 }
 
-describe("read program", () => {
+// The first `uv run` installs the locked Python environment.
+describe("read program", { timeout: 120_000 }, () => {
   test("applies a transform after the pointer and represents with caller rules", () => {
     const envelope = run(
       { tokens: ["days"] },
