@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { access, copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, cp, copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -73,27 +73,30 @@ export async function createConsumer(root, browserSpec) {
       new URL("./fixtures/npm-consumer/pnpm-workspace.yaml", import.meta.url),
       resolve(root, "pnpm-workspace.yaml"),
     ),
+    cp(
+      new URL("../protocols/recording/fixtures/report/", import.meta.url),
+      resolve(root, "report"),
+      {
+        recursive: true,
+      },
+    ),
     writeFile(
       resolve(root, "smoke.mjs"),
       `import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { openExport } from "@marimo-team/marimo-export";
-import {
-  PreparedStateController,
-  parsePreparedExportManifest,
-} from "@marimo-team/marimo-export/prepared";
-import { jsonLoader } from "@marimo-team/marimo-export/loader/json";
+import { openRecording } from "@marimo-team/marimo-export";
+import { openRecording as openSubpath } from "@marimo-team/marimo-export/recording";
 
 const require = createRequire(import.meta.url);
-const expectedVersion = process.argv[2];
-const browser = require("@marimo-team/marimo-export/package.json");
-
-assert.equal(browser.version, expectedVersion);
-assert.equal(browser.dependencies?.["@marimo-team/portable-json"], undefined);
-assert.equal(typeof openExport, "function");
-assert.equal(typeof PreparedStateController, "function");
-assert.equal(typeof parsePreparedExportManifest, "function");
-assert.equal(typeof jsonLoader, "function");
+assert.equal(require("@marimo-team/marimo-export/package.json").version, process.argv[2]);
+assert.equal(openSubpath, openRecording);
+const recording = await openRecording("https://example.test/report/", {
+  fetch: async url => new Response(await readFile(new URL("." + new URL(url).pathname, import.meta.url))),
+});
+await recording.verify();
+const state = await recording.state("weekly");
+assert.equal(new TextDecoder().decode(await recording.media(state.reads.total.media)), "42");
 `,
     ),
   ]);

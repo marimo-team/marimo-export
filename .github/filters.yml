@@ -8,7 +8,6 @@ pages_control: &pages_control
 
 javascript_workspace: &javascript_workspace
   - ".github/actions/setup-js/**"
-  - ".pnpmfile.mjs"
   - "package.json"
   - "pnpm-lock.yaml"
   - "pnpm-workspace.yaml"
@@ -32,6 +31,7 @@ python_inputs: &python_inputs
   - "examples/vite-vanilla/*.toml"
   - "examples/vite-vanilla/*.yaml"
   - "tests/fixtures/**"
+  - "protocols/recording/**"
   - "!packages/python/tests/test_release.py"
   - "!packages/python/tests/test_preview_release.py"
 
@@ -57,6 +57,7 @@ frontend_inputs: &frontend_inputs
   - "examples/quickstart/tsconfig.json"
   - "examples/quickstart/vite.config.ts"
   - "tests/fixtures/**"
+  - "protocols/recording/**"
   - "tools/oxlint/**"
   - .github/workflows/publish.yml
   - scripts/recover-release.mjs
@@ -69,6 +70,7 @@ frontend_inputs: &frontend_inputs
   - scripts/fixtures/npm-consumer/**
 
 documentation:
+  - "protocols/recording/README.md"
   - "README.md"
   - "CONTRIBUTING.md"
   - "SECURITY.md"
@@ -85,6 +87,7 @@ documentation:
   - "skills/**/*.yaml"
 
 pages:
+  - "protocols/recording/**"
   - *pages_control
   - *javascript_workspace
   - "apps/docs/**"
@@ -96,7 +99,6 @@ pages:
   - "packages/python/**"
   - "packages/browser/**"
   - "packages/portable-json/**"
-  - "packages/loader-*/**"
   - "examples/vite-vanilla/**"
   - "examples/quickstart/**"
   - "!packages/python/tests/test_release.py"
@@ -125,6 +127,7 @@ frontend_contracts:
   - *frontend_inputs
 
 distribution:
+  - "protocols/recording/**"
   - *ci_control
   - *javascript_workspace
   - ".github/workflows/publish.yml"
@@ -140,10 +143,6 @@ distribution:
   - "packages/browser/tests/*.mjs"
   - "packages/browser/tsconfig.json"
   - "packages/browser/vite.config.ts"
-  - "packages/loader-*/package.json"
-  - "packages/loader-*/src/**"
-  - "packages/loader-*/tsconfig.json"
-  - "packages/loader-*/vite.config.ts"
   - "packages/portable-json/LICENSE"
   - "packages/portable-json/README.md"
   - "packages/portable-json/package.json"

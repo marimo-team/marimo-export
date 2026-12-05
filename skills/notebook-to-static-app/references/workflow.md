@@ -1,164 +1,78 @@
-# Workspace workflow
+# Create the app workspace
 
-Resolve the scaffold from the installed marimo-export Agent Skill:
-
-```bash
-NOTEBOOK_PATH=/absolute/path/to/notebook.py
-STATIC_APP_DIR=/absolute/path/to/static-app
-SCAFFOLD_PATH="$(
-  python -c 'import marimo_export.agent as agent; print(agent.agent_skill() / "scripts" / "scaffold_app.py")'
-)"
-
-python "$SCAFFOLD_PATH" \
-  --notebook "$NOTEBOOK_PATH" \
-  --output "$STATIC_APP_DIR" \
-  --loader parquet \
-  --loader vegalite
-```
-
-From an installed release, the scaffold pins the generated Python and browser
-projects to that marimo-export version. An installed preview uses the matching
-wheel and browser tarball URLs from the rolling GitHub prerelease. From a
-marimo-export checkout, it builds
-and vendors the current Python wheel and browser package. Pass
-`--marimo-export-root` to select a checkout explicitly, or pass
-`--python-package` and `--browser-package` to vendor existing artifacts.
-
-The scaffold reads the notebook's PEP 723 metadata and creates one uv and Vite
-workspace. Loader choices include `anywidget`, `arrow`, `html`, `json`,
-`marimo-cell`, `marimo-output`, `numpy`, `parquet`, `text`, and `vegalite`.
-
-Install the generated environments:
+Use the installed skill's scaffold to create a Python project and a static
+browser application. Point `NOTEBOOK_PATH` at the notebook and choose an empty
+app directory outside its folder. The recording host makes a private copy of
+the notebook folder when it starts.
 
 ```bash
-uv sync --project "$STATIC_APP_DIR"
-pnpm --dir "$STATIC_APP_DIR" install
+NOTEBOOK_PATH=/absolute/path/to/report.py
+STATIC_APP_DIR=/absolute/path/to/report-app
+SCAFFOLD_PATH="$(python -c 'from marimo_export.agent import agent_skill; print(agent_skill() / "scripts" / "scaffold_app.py")')"
+python "$SCAFFOLD_PATH" --notebook "$NOTEBOOK_PATH" --output "$STATIC_APP_DIR"
+cd "$STATIC_APP_DIR"
+uv sync
+pnpm install
 ```
 
-## Inspect the notebook
+[uv](https://docs.astral.sh/uv/) installs the Python environment and
+[pnpm](https://pnpm.io/) installs the browser project's dependencies. The
+scaffold copies the notebook's [inline script dependencies](https://peps.python.org/pep-0723/)
+into `pyproject.toml`. Declare additional packages there for representations
+your plan requests, such as `vl-convert-python` for a Vega-Lite image. Keep
+the generated lockfiles with the app.
+
+A published marimo-export installation selects its matching Python and
+browser releases. A preview uses the corresponding GitHub release assets.
+Inside a marimo-export checkout the scaffold packages the current sources
+and copies the artifacts under `vendor/`. To use an existing wheel and
+browser tarball, pass `--python-package PATH` and `--browser-package PATH`.
+
+## Record a notebook
+
+Inspect the running results, then record with the generated `plan.yaml`.
+The initial plan selects all cell outputs in the current notebook state.
 
 ```bash
-uv run --project "$STATIC_APP_DIR" marimo-export inspect \
-  "$NOTEBOOK_PATH" \
-  --json
+uv run marimo-export inspect "$NOTEBOOK_PATH" --json
+uv run marimo-export record "$NOTEBOOK_PATH" --output public/recording --plan plan.yaml
+uv run marimo-export verify public/recording
 ```
 
-Inspection executes the initial autorun. Use the returned definitions, cells,
-input modes, dependencies, portability, and sensitivity to author
-`$STATIC_APP_DIR/app.export.yaml`.
+For example, a notebook with a slider named `days` and a dictionary named
+`summary` can supply a report with a JSON value for each slider position.
+Write this `plan.yaml`:
 
 ```yaml
-schema: marimo-export.spec.v2
-default_state: baseline
+default_state: weekly
 states:
-  baseline: {}
-outputs:
-  summary:
-    source: { kind: json, selector: summary }
+  weekly: { days: 7 }
+  monthly: { days: 30 }
+outputs: []
+reads:
+  days:
+    variable: summary
+    pointer: /days
+    accept: [application/json]
 ```
 
-## Plan and build
+Run `record` again with `--replace` to publish the new recording. Choose
+`outputs: all` for every cell's output and console, or a list of cell IDs
+to retain selected displays. Named reads are available independently of
+the selected cell outputs.
+
+The static page opens `public/recording/recording.json` through the
+[browser reader](contracts.md). Keep its referenced state documents and
+media files beside it.
+
+## Serve the app
 
 ```bash
-uv run --project "$STATIC_APP_DIR" marimo-export plan \
-  "$NOTEBOOK_PATH" \
-  --spec "$STATIC_APP_DIR/app.export.yaml" \
-  --timeout 300
-
-uv run --project "$STATIC_APP_DIR" marimo-export build \
-  "$NOTEBOOK_PATH" \
-  --spec "$STATIC_APP_DIR/app.export.yaml" \
-  --output "$STATIC_APP_DIR/public/export" \
-  --replace \
-  --timeout 300 \
-  --jsonl
-
-uv run --project "$STATIC_APP_DIR" marimo-export verify \
-  "$STATIC_APP_DIR/public/export" \
-  --json
+pnpm run typecheck
+pnpm run build
+pnpm exec vp preview --host 127.0.0.1
 ```
 
-`plan` reports inferred inputs, the default, normalized states, observations,
-reusable fingerprints, and missing fingerprints. `build` validates the
-destination before preparing missing work.
-
-Put custom exporter modules in the app directory and add the directory to
-`PYTHONPATH` for planning and preparation:
-
-```bash
-STATIC_APP_PYTHONPATH="$STATIC_APP_DIR${PYTHONPATH:+:$PYTHONPATH}"
-```
-
-## Capture an open notebook
-
-Start the notebook with the environment and custom exporter modules available.
-When the server keeps marimo's default token authentication, set
-`MARIMO_EXPORT_ACCESS_TOKEN` to the `access_token` value from the printed URL
-before running `inspect` or `capture`. List its sessions:
-
-```bash
-NOTEBOOK_PORT=2718
-
-uv run --project "$STATIC_APP_DIR" marimo-export inspect \
-  "http://127.0.0.1:$NOTEBOOK_PORT" \
-  --timeout 180 \
-  --json
-```
-
-Capture one selected session into the app's deployment directory:
-
-```bash
-SESSION_ID=s_...
-
-env PYTHONPATH="$STATIC_APP_PYTHONPATH" \
-  uv run --project "$STATIC_APP_DIR" marimo-export capture \
-    "http://127.0.0.1:$NOTEBOOK_PORT" \
-    --session "$SESSION_ID" \
-    --spec "$STATIC_APP_DIR/app.export.yaml" \
-    --output "$STATIC_APP_DIR/public/export" \
-    --replace \
-    --timeout 300 \
-    --jsonl
-```
-
-The session remains active. Use the Python `capture()` context when the app needs
-to inspect, serve, or retain the prepared generation before writing:
-
-```python
-from marimo_export import ExportSpec, capture
-
-spec = ExportSpec.from_file("app.export.yaml")
-with capture(
-    "http://127.0.0.1:2718",
-    session="SESSION_ID",
-    spec=spec,
-) as prepared:
-    prepared.write("public/export", replace=True)
-```
-
-The client and live kernel must import the same marimo-export implementation.
-Restart the session after installing another wheel or changing an already loaded
-custom exporter module.
-
-## Build and preview the app
-
-```bash
-pnpm --dir "$STATIC_APP_DIR" run typecheck
-pnpm --dir "$STATIC_APP_DIR" run build
-
-APP_PORT=4173
-pnpm --dir "$STATIC_APP_DIR" exec vp preview \
-  --host 127.0.0.1 \
-  --port "$APP_PORT" \
-  --strictPort
-```
-
-Exercise every saved state, rapid successive changes, failure restoration,
-mount disposal, desktop layout, and narrow layout. Confirm that notebook result
-requests resolve from static export assets.
-
-## Verify source identity before handoff
-
-The scaffold records the notebook filename and SHA-256 in
-`.notebook-source.json`. Compare that digest with the authored notebook before
-handoff. Report a changed source and leave the notebook untouched.
+Open the URL printed by Vite. Confirm that each state displays its expected
+values. Deploy `dist/` on an HTTPS static host. HTTPS or localhost provides
+the browser cryptography API used to verify recorded bytes.

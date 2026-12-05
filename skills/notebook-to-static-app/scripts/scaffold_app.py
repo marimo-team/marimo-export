@@ -22,19 +22,7 @@ if sys.version_info >= (3, 11):
 else:
     import tomli as tomllib
 
-LOADER_DEPENDENCIES = {
-    "anywidget": {"@anywidget/types": "^0.4.0"},
-    "arrow": {"@uwdata/flechette": "^2.5.0", "lz4js": "^0.2.0"},
-    "html": {},
-    "json": {},
-    "marimo-cell": {},
-    "marimo-output": {},
-    "numpy": {},
-    "parquet": {"hyparquet": "^1.30.0"},
-    "text": {},
-    "vegalite": {"vega-embed": "^7.2.0"},
-}
-_SUPPORTED_PYTHON = SpecifierSet(">=3.10,<3.15")
+_SUPPORTED_PYTHON = SpecifierSet(">=3.11,<3.15")
 
 
 def main() -> None:
@@ -46,9 +34,6 @@ def main() -> None:
     parser.add_argument("--marimo-export-root", type=Path)
     parser.add_argument("--browser-package", type=Path)
     parser.add_argument("--python-package", type=Path)
-    parser.add_argument(
-        "--loader", action="append", choices=sorted(LOADER_DEPENDENCIES), default=[]
-    )
     parser.add_argument("--name")
     args = parser.parse_args()
 
@@ -63,7 +48,7 @@ def main() -> None:
     _require_empty_destination(output)
     export_root = _export_root(candidate_root, required=args.marimo_export_root is not None)
     package_version = distribution_version("marimo-export")
-    toolchain, loader_dependencies = _workspace_tooling(export_root)
+    toolchain = _workspace_tooling(export_root)
 
     source_digest = hashlib.sha256(notebook.read_bytes()).hexdigest()
     metadata = _script_metadata(notebook)
@@ -112,7 +97,7 @@ def main() -> None:
         _write_pyproject(
             staging / "pyproject.toml",
             slug=slug,
-            requires_python=metadata.get("requires-python", ">=3.10"),
+            requires_python=metadata.get("requires-python", ">=3.11"),
             dependencies=metadata.get("dependencies", []),
             package_version=package_version,
             python_package=(
@@ -126,8 +111,6 @@ def main() -> None:
                 browser_package.relative_to(staging) if browser_package is not None else None
             ),
             package_version=package_version,
-            loaders=args.loader,
-            loader_dependencies=loader_dependencies,
             toolchain=toolchain,
         )
         provenance = {
@@ -150,7 +133,7 @@ def _script_metadata(path: Path) -> dict[str, object]:
         (index for index, line in enumerate(lines) if line.strip() == "# /// script"), None
     )
     if start is None:
-        return {"dependencies": [], "requires-python": ">=3.10,<3.15"}
+        return {"dependencies": [], "requires-python": ">=3.11,<3.15"}
     end = next(
         (index for index in range(start + 1, len(lines)) if lines[index].strip() == "# ///"),
         None,
@@ -165,7 +148,7 @@ def _script_metadata(path: Path) -> dict[str, object]:
         body.append(value[1:] if value.startswith(" ") else value)
     parsed = tomllib.loads("\n".join(body))
     dependencies = parsed.get("dependencies", [])
-    requires_python = parsed.get("requires-python", ">=3.10")
+    requires_python = parsed.get("requires-python", ">=3.11")
     if not isinstance(dependencies, list) or any(
         not isinstance(item, str) for item in dependencies
     ):
@@ -214,9 +197,9 @@ def _validate_requires_python(value: str) -> str:
             candidates.add(Version(".".join(map(str, (*release[:-1], release[-1] + 1)))))
     if not any(combined.contains(candidate, prereleases=True) for candidate in candidates):
         raise SystemExit(
-            f"notebook requires-python {value!r} does not intersect marimo-export >=3.10,<3.15"
+            f"notebook requires-python {value!r} does not intersect marimo-export >=3.11,<3.15"
         )
-    floor = Version("3.10")
+    floor = Version("3.11")
     ceiling = Version("3.15")
     if not any(
         candidate < floor and requested.contains(candidate, prereleases=True)
@@ -245,7 +228,7 @@ def _validate_requires_python(value: str) -> str:
             has_upper_bound = True
         effective.append(str(specifier))
     if not has_lower_bound:
-        effective.append(">=3.10")
+        effective.append(">=3.11")
     if not has_upper_bound:
         effective.append("<3.15")
     return str(SpecifierSet(",".join(effective)))
@@ -262,30 +245,19 @@ def _export_root(candidate: Path, *, required: bool) -> Path | None:
     return None
 
 
-def _workspace_tooling(root: Path | None) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+def _workspace_tooling(root: Path | None) -> dict[str, str]:
     if root is None:
-        return (
-            {
-                "typescript": "^6.0.0",
-                "vite-plus": "^1.0.0",
-            },
-            LOADER_DEPENDENCIES,
-        )
+        return {"typescript": "^6.0.0", "vite-plus": "^1.0.0"}
     package = json.loads((root / "package.json").read_text(encoding="utf-8"))
     workspace = yaml.safe_load((root / "pnpm-workspace.yaml").read_text(encoding="utf-8"))
     catalog = workspace["catalog"]
     runtime = package["devEngines"]["runtime"]["version"]
-    toolchain = {
+    return {
         "typescript": catalog["typescript"],
         "vite-plus": catalog["vite-plus"],
         "node-engine": f">={runtime}",
         "package-manager": package["packageManager"],
     }
-    loader_dependencies = {
-        loader: {name: catalog.get(name, spec) for name, spec in dependencies.items()}
-        for loader, dependencies in LOADER_DEPENDENCIES.items()
-    }
-    return toolchain, loader_dependencies
 
 
 def _pack_browser(root: Path, destination: Path) -> Path:
@@ -348,10 +320,10 @@ def _write_pyproject(
         if isinstance(item, str) and _requirement_name(item) != "marimo-export"
     ]
     requirement = (
-        "marimo-export[all]"
-        if python_package is not None
-        else _published_packages(package_version)[0]
+        "marimo-export" if python_package is not None else _published_packages(package_version)[0]
     )
+    if not any(_requirement_name(item) == "marimo" for item in requirements):
+        requirements.append("marimo")
     requirements.append(requirement)
     rendered = [
         "[project]",
@@ -383,8 +355,6 @@ def _write_package_json(
     slug: str,
     browser_package: Path | None,
     package_version: str,
-    loaders: list[str],
-    loader_dependencies: dict[str, dict[str, str]],
     toolchain: dict[str, str],
 ) -> None:
     dependencies = {
@@ -394,8 +364,6 @@ def _write_package_json(
             else _published_packages(package_version)[1]
         ),
     }
-    for loader in loaders:
-        dependencies.update(loader_dependencies[loader])
     value = {
         "name": f"marimo-static-{slug}",
         "version": "0.0.0",
@@ -427,10 +395,10 @@ def _published_packages(version: str) -> tuple[str, str]:
         wheel = f"{downloads}/marimo_export-{version}-py3-none-any.whl"
         browser_version = version.replace(".dev", "-dev.")
         return (
-            f"marimo-export[all] @ {wheel}",
+            f"marimo-export @ {wheel}",
             f"{downloads}/marimo-team-marimo-export-{browser_version}.tgz",
         )
-    return f"marimo-export[all]=={version}", version
+    return f"marimo-export=={version}", version
 
 
 def _requirement_name(requirement: str) -> str:

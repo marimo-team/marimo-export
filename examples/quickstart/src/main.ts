@@ -1,13 +1,4 @@
-import {
-  openExport,
-  loadOutputs,
-  type ExportState,
-  type JsonObject,
-  type JsonValue,
-  type NotebookExport,
-} from "@marimo-team/marimo-export";
-import { jsonLoader } from "@marimo-team/marimo-export/loader/json";
-import { marimoOutputLoader } from "@marimo-team/marimo-export/loader/marimo-output";
+import { openRecording, type Recording } from "@marimo-team/marimo-export/recording";
 
 import "./style.css";
 
@@ -28,7 +19,7 @@ const summaryHost = required<HTMLElement>("#summary-json");
 const summaryLabel = required<HTMLElement>("#summary-label");
 const stateButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-state]")];
 
-let notebookExport: NotebookExport | undefined;
+let recording: Recording | undefined;
 let active: AbortController | undefined;
 let revision = 0;
 
@@ -36,13 +27,12 @@ void start();
 
 async function start(): Promise<void> {
   try {
-    const opened = await openExport("./export/");
-    await opened.verify();
-    notebookExport = opened;
+    const opened = await openRecording("./recording/");
+    recording = opened;
     for (const button of stateButtons) {
       button.addEventListener("click", () => selectState(stateName(button.dataset.state)));
     }
-    selectState(stateFromHash(opened));
+    selectState(stateName(location.hash.slice(1)));
   } catch (error) {
     console.error(error);
     showError();
@@ -50,41 +40,41 @@ async function start(): Promise<void> {
 }
 
 function selectState(name: StateName): void {
-  const state = notebookExport?.state(name);
-  if (state === undefined) return;
+  if (recording === undefined) return;
   const currentRevision = ++revision;
   active?.abort();
   const controller = new AbortController();
   active = controller;
   setBusy(name, true);
   history.replaceState(null, "", `#${name}`);
-  void renderState(name, state, currentRevision, controller);
+  void renderState(name, recording, currentRevision, controller);
 }
 
 async function renderState(
   name: StateName,
-  state: ExportState,
+  source: Recording,
   currentRevision: number,
   controller: AbortController,
 ): Promise<void> {
   const { signal } = controller;
   try {
-    const { summary: summaryValue, report } = await loadOutputs(
-      state,
-      { summary: jsonLoader(), report: marimoOutputLoader() },
-      { signal },
-    );
+    const state = await source.state(name, { signal });
+    const { summary: summaryRead, report: reportRead } = state.reads;
+    if (
+      summaryRead?.media.mimetype !== "application/json" ||
+      reportRead?.media.mimetype !== "text/markdown"
+    ) {
+      throw new Error("The recording must contain a JSON summary and a rendered report.");
+    }
+    const [summaryData, reportData] = await Promise.all([
+      source.media(summaryRead.media, { signal }),
+      source.media(reportRead.media, { signal }),
+    ]);
     signal.throwIfAborted();
     if (currentRevision !== revision) return;
-    const summary = parseSummary(summaryValue);
-    if (
-      report.output === null ||
-      report.output.mimetype !== "text/markdown" ||
-      !isStringValue(report.output.data)
-    ) {
-      throw new Error("The prepared report has an unexpected output.");
-    }
-    const parsed = new DOMParser().parseFromString(report.output.data, "text/html");
+    const decode = new TextDecoder("utf-8", { fatal: true });
+    const summary = parseSummary(summaryData);
+    const parsed = new DOMParser().parseFromString(decode.decode(reportData), "text/html");
     dayCount.textContent = String(summary.days);
     stateLabel.textContent = `${name === "weekly" ? "Weekly" : "Monthly"} state`;
     summaryLabel.textContent = summary.label;
@@ -111,67 +101,27 @@ function setBusy(name: StateName, busy: boolean): void {
   status.textContent = busy ? `Loading ${name}` : `${name} report ready`;
 }
 
-function stateFromHash(value: NotebookExport): StateName {
-  const name = location.hash.slice(1);
-  if (name === "monthly" && hasState(value, name)) return name;
-  return "weekly";
-}
-
 function stateName(value: string | undefined): StateName {
   return value === "monthly" ? "monthly" : "weekly";
 }
 
-function hasState(value: NotebookExport, name: StateName): boolean {
-  try {
-    value.state(name);
-    return true;
-  } catch {
-    return false;
+function parseSummary(bytes: Uint8Array): Summary {
+  const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  if (value === null || !(value instanceof Object) || !("days" in value) || !("label" in value)) {
+    throw new Error("The recording contains an invalid summary.");
   }
-}
-
-function parseSummary(value: JsonValue): Summary {
-  if (!isJsonObject(value)) throw new Error("The prepared summary must be an object.");
-  const keys = Object.keys(value);
-  if (
-    keys.length !== 2 ||
-    !keys.includes("days") ||
-    !keys.includes("label") ||
-    !isNumberValue(value.days) ||
-    !Number.isInteger(value.days) ||
-    !isStringValue(value.label) ||
-    value.label !== `Last ${value.days} days`
-  ) {
-    throw new Error("The prepared summary has an unexpected shape.");
+  const days = Number(value.days);
+  const label = `Last ${days} days`;
+  if (!Number.isSafeInteger(value.days) || value.label !== label) {
+    throw new Error("The report window is invalid.");
   }
-  return Object.freeze({ days: value.days, label: value.label });
-}
-
-function isJsonObject(value: JsonValue): value is JsonObject {
-  return (
-    value !== null &&
-    !Array.isArray(value) &&
-    Object.prototype.toString.call(value) === "[object Object]"
-  );
-}
-
-function isNumberValue(value: JsonValue | undefined): value is number {
-  return isPrimitiveWithPrototype(value, Number.prototype);
-}
-
-function isStringValue(value: JsonValue | undefined): value is string {
-  return isPrimitiveWithPrototype(value, String.prototype);
-}
-
-function isPrimitiveWithPrototype<Value, Prototype>(value: Value, prototype: Prototype): boolean {
-  const boxed = Object(value);
-  return boxed !== value && Object.getPrototypeOf(boxed) === prototype;
+  return { days, label };
 }
 
 function showError(): void {
   app.setAttribute("aria-busy", "false");
   errorPanel.hidden = false;
-  status.textContent = "The prepared report could not be opened";
+  status.textContent = "The recorded report could not be opened";
 }
 
 function required<Element extends HTMLElement>(selector: string): Element {

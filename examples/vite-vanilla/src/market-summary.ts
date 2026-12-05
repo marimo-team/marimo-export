@@ -1,4 +1,3 @@
-import { defineBlobAssetLoader } from "@marimo-team/marimo-export";
 import { portableJsonObject } from "@marimo-team/portable-json";
 import type { JsonObject, JsonValue } from "@marimo-team/portable-json";
 
@@ -19,46 +18,35 @@ export interface MarketSummary {
   readonly sessionCount: number;
 }
 
-const MEDIA_TYPE = "application/vnd.marimo-export.market-summary.v1+json";
-const SCHEMA = "marimo-export.market-summary.v1";
-
-export function marketSummaryLoader() {
-  return defineBlobAssetLoader<MarketSummary>({
-    mediaTypes: MEDIA_TYPE,
-    load({ payload, signal }) {
-      signal?.throwIfAborted();
-      const value = portableJsonObject(
-        JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(payload.data)),
-        "market summary",
-      );
-      if (value.schema !== SCHEMA) throw new Error("The market summary schema is unsupported.");
-      const periodReturns = array(value.period_returns, "period_returns").map((item, index) => {
-        const entry = record(item, `period_returns[${index}]`);
-        return Object.freeze({
-          return: finiteNumber(entry.return, `period_returns[${index}].return`),
-          symbol: string(entry.symbol, `period_returns[${index}].symbol`),
-        });
-      });
-      if (periodReturns.length === 0) throw new Error("The market summary has no companies.");
-      const leader = record(value.leader, "leader");
-      const result = Object.freeze({
-        averageReturn: finiteNumber(value.average_return, "average_return"),
-        companyCount: positiveInteger(value.company_count, "company_count"),
-        currency: string(value.currency, "currency"),
-        firstSession: date(value.first_session, "first_session"),
-        lastSession: date(value.last_session, "last_session"),
-        leader: Object.freeze({
-          return: finiteNumber(leader.return, "leader.return"),
-          symbol: string(leader.symbol, "leader.symbol"),
-        }),
-        observationCount: positiveInteger(value.observation_count, "observation_count"),
-        periodReturns: Object.freeze(periodReturns),
-        sessionCount: positiveInteger(value.session_count, "session_count"),
-      });
-      signal?.throwIfAborted();
-      return result;
-    },
+export function parseMarketSummary(data: Uint8Array): MarketSummary {
+  const value = portableJsonObject(
+    JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data)),
+    "market summary",
+  );
+  const periodReturns = array(value.period_returns, "period_returns").map((item, index) => {
+    const entry = record(item, `period_returns[${index}]`);
+    return Object.freeze({
+      return: finiteNumber(entry.return, `period_returns[${index}].return`),
+      symbol: string(entry.symbol, `period_returns[${index}].symbol`),
+    });
   });
+  if (periodReturns.length === 0) throw new Error("The market summary has no companies.");
+  const leader = record(value.leader, "leader");
+  const result = Object.freeze({
+    averageReturn: finiteNumber(value.average_return, "average_return"),
+    companyCount: positiveInteger(value.company_count, "company_count"),
+    currency: string(value.currency, "currency"),
+    firstSession: date(value.first_session, "first_session"),
+    lastSession: date(value.last_session, "last_session"),
+    leader: Object.freeze({
+      return: finiteNumber(leader.return, "leader.return"),
+      symbol: string(leader.symbol, "leader.symbol"),
+    }),
+    observationCount: positiveInteger(value.observation_count, "observation_count"),
+    periodReturns: Object.freeze(periodReturns),
+    sessionCount: positiveInteger(value.session_count, "session_count"),
+  });
+  return result;
 }
 
 function record(value: JsonValue | undefined, name: string): JsonObject {

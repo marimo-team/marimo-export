@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from marimo_export._remote.sse import SSEError, SSEEvent, SSEParser
+from marimo_export._sse import SSEError, SSEEvent, SSEParser
 
 
 def test_parser_handles_split_crlf_and_multiline_data() -> None:

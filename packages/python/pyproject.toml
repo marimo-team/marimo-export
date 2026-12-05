@@ -5,7 +5,7 @@ build-backend = "agent_plugins.build.uv_build"
 [project]
 name = "marimo-export"
 version = "0.2.2"
-description = "Prepare and read verified exports of selected marimo notebook outputs."
+description = "Record notebook states over the marimo host protocol and read their verified results."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
@@ -13,16 +13,14 @@ authors = [{ name = "marimo team" }]
 requires-python = ">=3.10,<3.15"
 dependencies = [
   "agent-plugins>=0.1.0",
-  "cryptography>=42",
-  "idna>=3.7",
-  "marimo==0.25.2",
+  "anyio>=4",
+  "httpx>=0.28,<1",
   "msgspec>=0.20",
-  "numpy>=1.23.5",
   "packaging>=22",
-  "psutil>=5.9; sys_platform != 'android' and sys_platform != 'emscripten'",
+  "psutil>=6.0; sys_platform != 'android' and sys_platform != 'emscripten'",
   "pydantic>=2.5",
   "PyYAML>=6.0.1",
-  "tomlkit>=0.12",
+  "tomli>=2.3.1; python_version < '3.11'",
   "typing-extensions>=4.6",
 ]
 keywords = ["cache", "export", "marimo", "notebook"]
@@ -44,18 +42,6 @@ Issues = "https://github.com/marimo-team/marimo-export/issues"
 
 [project.scripts]
 marimo-export = "marimo_export.cli:main"
-
-[project.entry-points."marimo.kernel.lifespan"]
-marimo-export = "marimo_export._marimo.entrypoints:kernel_lifespan"
-
-[project.entry-points."marimo.agent.capability"]
-marimo-export = "marimo_export.agent"
-
-[project.optional-dependencies]
-anywidget = ["anywidget>=0.9"]
-charts = ["altair>=5", "vl-convert-python>=1.8"]
-parquet = ["pyarrow>=15"]
-all = ["altair>=5", "anywidget>=0.9", "pyarrow>=15", "vl-convert-python>=1.8"]
 
 [tool.agent-plugins]
 root = "../.."

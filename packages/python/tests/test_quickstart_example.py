@@ -1,8 +1,9 @@
+import json
+import subprocess
+import sys
 from pathlib import Path
 
-from export_integration_support import NOTEBOOK_TIMEOUT
-from marimo_export import ExportRepository, ExportSpec, build, open_export
-from marimo_export.descriptors import MarimoOutputDescriptor
+from marimo_export.recording import open_recording
 
 ROOT = Path(__file__).parents[3]
 EXAMPLE = ROOT / "examples" / "quickstart"
@@ -21,51 +22,37 @@ def test_quickstart_sources_match_the_documented_files() -> None:
         assert _documented_source(document, "report.py", "python") == (
             EXAMPLE / "report.py"
         ).read_text(encoding="utf-8")
-        assert _documented_source(document, "report.export.yaml", "yaml") == (
-            EXAMPLE / "report.export.yaml"
+        assert _documented_source(document, "report.plan.yaml", "yaml") == (
+            EXAMPLE / "report.plan.yaml"
         ).read_text(encoding="utf-8")
 
 
-def test_quickstart_builds_and_reads_two_states_and_two_outputs(tmp_path: Path) -> None:
-    output = tmp_path / "export"
-
-    with ExportRepository.open(tmp_path / "repository") as repository:
-        result = build(
-            EXAMPLE / "report.py",
-            spec=ExportSpec.from_file(EXAMPLE / "report.export.yaml"),
-            output=output,
-            repository=repository,
-            timeout=NOTEBOOK_TIMEOUT,
-        )
-
-    assert result.verification.states == 2
-    assert result.verification.outputs == 4
-    assert result.verification.assets == 2
-    assert result.verification.bytes_verified > 0
-    notebook_export = open_export(output)
-    weekly = notebook_export.state("weekly")
-    monthly = notebook_export.state("monthly")
-    assert dict(weekly.inputs) == {"days": 7}
-    assert dict(monthly.inputs) == {"days": 30}
-    assert weekly.output("summary").json() == {
-        "days": 7,
-        "label": "Last 7 days",
-    }
-    assert monthly.output("summary").json() == {
-        "days": 30,
-        "label": "Last 30 days",
-    }
-    reports = (weekly.output("report"), monthly.output("report"))
-    descriptors = tuple(report.descriptor for report in reports)
-    assert all(isinstance(descriptor, MarimoOutputDescriptor) for descriptor in descriptors)
-    assert all(report.asset_bytes() for report in reports)
-    assert (
-        len(
-            {
-                descriptor.asset.sha256
-                for descriptor in descriptors
-                if isinstance(descriptor, MarimoOutputDescriptor)
-            }
-        )
-        == 2
+def test_quickstart_records_two_report_windows(tmp_path: Path) -> None:
+    target = tmp_path / "recording"
+    subprocess.run(
+        [
+            str(
+                Path(sys.executable).with_name(
+                    "marimo-export.exe" if sys.platform == "win32" else "marimo-export"
+                )
+            ),
+            "record",
+            str(EXAMPLE / "report.py"),
+            "--plan",
+            str(EXAMPLE / "report.plan.yaml"),
+            "--output",
+            str(target),
+        ],
+        check=True,
+        timeout=120,
     )
+    recording = open_recording(target)
+    recording.verify()
+    for name, days in (("weekly", 7), ("monthly", 30)):
+        state = recording.resolve({"days": days})
+        assert state == recording.state(name)
+        assert json.loads(recording.media(state.reads["summary"].media)) == {
+            "days": days,
+            "label": f"Last {days} days",
+        }
+        assert f"Last {days} days" in recording.media(state.reads["report"].media).decode()

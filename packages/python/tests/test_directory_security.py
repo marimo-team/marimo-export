@@ -11,7 +11,7 @@ import marimo_export._directory as directory_module
 import marimo_export._directory_target as target_module
 import pytest
 from marimo_export.delivery import stage
-from marimo_export.errors import NotebookExportError
+from marimo_export.errors import DeliveryError
 
 _XATTRS_AVAILABLE = sys.platform == "darwin" or hasattr(os, "setxattr")
 
@@ -88,7 +88,7 @@ def test_directory_transaction_rejects_root_xattr_drift(
     with stage(output, replace=True) as staged:
         staged.path.joinpath("index.html").write_text("new", encoding="utf-8")
         _set_xattr(output, b"changed")
-        with pytest.raises(NotebookExportError) as raised:
+        with pytest.raises(DeliveryError) as raised:
             staged.commit()
 
     assert raised.value.code == "destination_changed"
@@ -131,7 +131,7 @@ def test_directory_transaction_rejects_root_acl_drift_on_macos(
             ["chmod", "+a", "everyone allow readattr", str(output)],
             check=True,
         )
-        with pytest.raises(NotebookExportError) as raised:
+        with pytest.raises(DeliveryError) as raised:
             staged.commit()
 
     assert raised.value.code == "destination_changed"
@@ -180,7 +180,7 @@ def test_directory_transaction_rejects_root_flag_drift(
     with stage(output, replace=True) as staged:
         staged.path.joinpath("index.html").write_text("new", encoding="utf-8")
         change_flags(output, original_flags ^ no_dump)
-        with pytest.raises(NotebookExportError) as raised:
+        with pytest.raises(DeliveryError) as raised:
             staged.commit()
 
     assert raised.value.code == "destination_changed"
@@ -206,7 +206,7 @@ def test_directory_transaction_rejects_root_dacl_drift_on_windows(
             capture_output=True,
             text=True,
         )
-        with pytest.raises(NotebookExportError) as raised:
+        with pytest.raises(DeliveryError) as raised:
             staged.commit()
 
     assert raised.value.code == "destination_changed"
@@ -223,7 +223,7 @@ def test_directory_security_inspection_failure_is_not_a_change(
         raise PermissionError("security metadata unavailable")
 
     monkeypatch.setattr(target_module, "directory_security_identity", unavailable)
-    with pytest.raises(NotebookExportError) as raised:
+    with pytest.raises(DeliveryError) as raised:
         stage(output, replace=True)
 
     assert raised.value.code == "export_commit_failed"

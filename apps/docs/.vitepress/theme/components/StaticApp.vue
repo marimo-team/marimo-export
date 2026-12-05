@@ -154,8 +154,8 @@ onBeforeUnmount(() => {
         <a :href="documentationExample.source.notebook" target="_blank" rel="noopener noreferrer">
           Notebook
         </a>
-        <a :href="documentationExample.source.spec" target="_blank" rel="noopener noreferrer">
-          ExportSpec
+        <a :href="documentationExample.source.plan" target="_blank" rel="noopener noreferrer">
+          Recording plan
         </a>
         <a
           :href="documentationExample.source.application"

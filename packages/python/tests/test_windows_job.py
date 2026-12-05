@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import marimo_export._remote.windows_job as windows_job
+import marimo_export.host._windows_job as windows_job
 import pytest
 
 

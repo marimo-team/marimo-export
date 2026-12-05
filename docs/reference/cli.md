@@ -1,295 +1,107 @@
 ---
-title: CLI reference
-description: Command syntax, repository selection, machine output, side effects, and exit codes.
+title: "Command-line interface"
+description: "Record notebook files, capture a live notebook, inspect a host, and verify a recording."
 ---
 
-# CLI reference
+# Command-line interface
 
-`marimo-export` plans, prepares, verifies, and manages notebook exports.
-
-```text
-marimo-export
-  plan
-  build
-  capture
-  inspect
-  verify
-  observations
-    list
-    clear
-  repository
-    status
-    prune
-  doctor
+```console
+marimo-export record report.py --plan report.plan.yaml --output dist/report
+marimo-export verify dist/report
 ```
 
-## `plan`
+Install `marimo-export` to use the CLI. File recording and inspection launch
+the `marimo` executable on `PATH`. Put the notebook's dependencies in that
+executable's environment. Discovery and capture communicate with a running
+host over authenticated loopback HTTP. Verification reads local files.
+
+## `record`
 
 ```text
-marimo-export plan NOTEBOOK --spec FILE
-                   [--repository DIR] [--timeout SECONDS] [--json]
+marimo-export record NOTEBOOK --output DIR [--plan FILE] [--replace]
+    [--timeout SECONDS] [--cache-cells | --no-cache-cells] [--json]
 ```
 
-Resolves inferred inputs, normalized states, the default, observations,
-repository reuse, and missing work. An exact repository match avoids notebook
-startup. Cold planning executes the initial autorun.
+Runs a private copy of the notebook and writes a verified recording into
+`DIR`. Its parent must exist. The [recording plan](recording-plan) is JSON
+or YAML. Omit it to capture the current state with all authored cell outputs
+and console. `--replace` replaces an existing complete destination after
+the new recording verifies. The host is closed on success or failure.
 
-The `Index` line and the `index_budget` JSON field report the fewest values and
-bytes the export index contains, beside the 2,000,000-value and 16 MiB limits.
-A plan whose lower bound exceeds a limit fails with `export_invalid` and exit
-code `6`. When the authored states and outputs alone exceed a limit, the plan
-fails before the notebook starts.
-
-## `build`
-
-```text
-marimo-export build NOTEBOOK --spec FILE --output DIR
-                    [--repository DIR] [--replace]
-                    [--timeout SECONDS] [--json | --jsonl]
-```
-
-Prepares missing states, writes the verified export to `DIR`, and closes the
-owned notebook process tree. `--replace` uses native directory exchange where
-the filesystem supports it and guarded rollback replacement elsewhere. It
-replaces the complete destination, including files that exist only in the old
-directory.
-
-## `capture`
-
-```text
-marimo-export capture SERVER --session ID --spec FILE --output DIR
-                      [--repository DIR] [--replace]
-                      [--timeout SECONDS] [--json | --jsonl]
-```
-
-Prepares one named live session through the export repository, writes the
-verified export to `DIR`, and closes the preparation lease. The server and
-session remain active. `--replace` uses the same guarded replacement contract as
-`build`.
-
-Live server authentication reads `MARIMO_EXPORT_ACCESS_TOKEN` and
-`MARIMO_EXPORT_SERVER_TOKEN` from the environment.
-
-Plain HTTP is accepted for loopback hosts. Remote servers require HTTPS. Server
-URLs cannot contain user information, a query string, or a fragment, and the
-client rejects redirects. `MARIMO_EXPORT_ACCESS_TOKEN` becomes an
-`Authorization: Bearer` credential. `MARIMO_EXPORT_SERVER_TOKEN` becomes the
-`Marimo-Server-Token` header. Explicit Python credentials take precedence over
-these environment values.
+The default cache policy comes from marimo's configuration. Pass
+`--cache-cells` or `--no-cache-cells` to override it for this host.
+See [Notebook computation cache](../concepts/caching) for the matplotlib
+caveat on the tested release.
 
 ## `inspect`
 
 ```text
-marimo-export inspect NOTEBOOK_OR_SERVER
-                      [--session ID]
-                      [--timeout SECONDS] [--json]
+marimo-export inspect NOTEBOOK [--timeout SECONDS] [--cache-cells | --no-cache-cells] [--json]
 ```
 
-With a notebook path, executes the initial autorun and inspects one
-`SessionDescription`. With a server URL and no session ID, it lists sessions.
-Add `--session ID` to inspect one live session.
+Runs a notebook on a private host and reports its notebook ID, cells with
+IDs and names, bound variables with IDs and types, and discovered controls
+with their initial values and domains. Use the cell IDs for `outputs` and
+the variable names for `reads` in a recording plan.
 
-Human output for a notebook or selected session reports the session ID, notebook
-filename, document digest, marimo and marimo-export versions, capabilities, and
-one summary row per definition with its name, kind, Python type, and input
-eligibility. `--json` returns the complete `SessionDescription`, including the
-session path, implementation digest, cells, input modes, siblings, values,
-domains, control paths, and input dependencies.
+## `hosts`
 
-Server inspection reads the live authentication environment variables.
-The CLI recognizes a server operand by a lowercase `http://` or `https://`
-prefix. An uppercase URL scheme is treated as a notebook path before the shared
-URL validator runs.
+```text
+marimo-export hosts [--timeout SECONDS] [--json]
+```
+
+Lists locally discovered host records and the notebook IDs in each host
+catalog. Each result includes the host's ID, name, and URL. If a host becomes
+unavailable while listing, its row can report an error.
+
+## `capture`
+
+```text
+marimo-export capture HOST_ID NOTEBOOK_ID --output DIR [--plan FILE] [--replace]
+    [--timeout SECONDS] [--json]
+```
+
+Takes IDs from `hosts` and records the selected initialized notebook.
+The host's discovery record supplies its bearer credential. For widget
+operations emulated through a marimo editor, set `MARIMO_EXPORT_ACCESS_TOKEN`
+to that site's editor access token in the caller's environment.
+
+Capture shares the selected runtime with its owner. A plan with widget
+states can move controls and rerun dependent cells. The recorder attempts
+to restore the original input values and reports conflicts with concurrent
+changes. Ordinary Python overrides require a private notebook started by
+the recorder. Use `record` for those plans.
 
 ## `verify`
 
 ```text
-marimo-export verify EXPORT [--json]
+marimo-export verify DIR [--manifest-bytes N] [--member-bytes N] [--total-bytes N] [--json]
 ```
 
-Reads `index.json` and every declared asset. Human output reports exported
-states, unique assets, and verified bytes. `--json` also reports the
-state-output-pair count as `outputs`.
+Opens `DIR/recording.json` and verifies each referenced state and media
+file, including extension media. The default budgets are 16 MiB for the
+manifest, 64 MiB for one member, and 512 MiB across unique state and media
+files. The overrides take byte counts. See [Recording limits](recording#large-recordings).
 
-## `observations list`
+## Output and errors
 
-```text
-marimo-export observations list NOTEBOOK --spec FILE
-                                [--repository DIR]
-                                [--timeout SECONDS] [--json]
-```
+Use `--json` to emit one object on standard output. Success returns
+`{"ok":true,"result":{...}}`. For `record`, `capture`, and `verify`, the
+result contains the destination `path`, number of distinct `states`, and
+the `default` alias. A failure returns `{"ok":false,"error":{...}}` with
+a machine-readable `code` and a `message` and exits nonzero. In human mode,
+success goes to standard output and failures go to standard error.
 
-Resolves the notebook plan, then reports its producer identity, inferred inputs,
-observation revision, and each projected input vector with its fingerprint and
-revision. Planning can execute the notebook's initial autorun.
+| Exit status | Meaning                                                       |
+| ----------- | ------------------------------------------------------------- |
+| 0           | Command completed                                             |
+| 1           | Unexpected failure                                            |
+| 2           | Invalid command arguments                                     |
+| 3           | Host connection, permission, environment, or other host error |
+| 4           | Invalid recording plan                                        |
+| 5           | Notebook run failed or an input value was rejected            |
+| 6           | Invalid recording                                             |
+| 7           | Destination publication failed                                |
 
-## `observations clear`
-
-```text
-marimo-export observations clear NOTEBOOK --spec FILE
-                                 [--repository DIR]
-                                 [--timeout SECONDS] [--json]
-```
-
-Resolves the notebook plan, clears its producer observations, and reports the
-producer identity, prior observation revision, and number removed.
-
-::: danger Producer-wide deletion
-This command permanently removes the retained canonical vectors and event rows
-for the plan's producer, including observations created through other specs for
-that producer. It returns the number of canonical vectors removed. The monotonic
-producer revision and prepared exports remain. Later successful notebook runs
-can record new observations through an installed observation ledger.
-:::
-
-## `repository status`
-
-```text
-marimo-export repository status [--repository DIR] [--json]
-```
-
-Reports producer, observation, prepared-state, identity, generation, byte, and
-active-lease counts.
-
-## `repository prune`
-
-```text
-marimo-export repository prune [--dry-run] [--repository DIR]
-                               [--timeout SECONDS] [--json]
-```
-
-Applies repository retention. `--dry-run` reports removable prepared states,
-generations, and bytes. A live prune can also remove producer records and their
-observation history, which the dry-run result does not report. Active leases
-protect their artifacts.
-
-`--timeout` bounds the wait for the repository maintenance lock, default `30`.
-Opening the repository attempts maintenance recovery before either mode. When
-another process holds the maintenance lock, opening continues without that pass.
-Recovery can create the repository, adjust permissions, quarantine a corrupt
-catalog, or retire an invalid artifact. The CLI uses the default
-`RepositoryLimits` policy.
-
-## `doctor`
-
-```text
-marimo-export doctor [--repository DIR] [--json]
-```
-
-Reports the effective repository, Python executable and version, marimo-export
-version, and pinned marimo adapter compatibility. A failed compatibility check
-returns exit code `4`.
-
-## Common options
-
-| Option              | Contract                                                                                                |
-| ------------------- | ------------------------------------------------------------------------------------------------------- |
-| `--spec FILE`       | Strict JSON or YAML ExportSpec                                                                          |
-| `--repository DIR`  | Export repository for one command                                                                       |
-| `--timeout SECONDS` | Positive finite startup, inactivity, preparation-reservation, and repository-lock timeout, default `30` |
-| `--json`            | One terminal JSON success or failure object                                                             |
-| `--jsonl`           | Progress records followed by one terminal JSON Lines record                                             |
-
-Repository precedence is:
-
-1. `--repository DIR`
-2. `MARIMO_EXPORT_REPOSITORY`
-3. the operating system cache directory
-
-`marimo-export --version` prints the installed command version and exits.
-
-## Output contracts
-
-Human results use standard output. Human progress, warnings, and errors use
-standard error.
-
-JSON success wraps the command-specific result:
-
-```json
-{ "ok": true, "result": { "states": 2, "outputs": 2, "assets": 0, "bytes_verified": 0 } }
-```
-
-Most JSON failures use an error envelope:
-
-```json
-{ "error": { "code": "...", "message": "..." }, "ok": false }
-```
-
-JSON Lines progress:
-
-```json
-{
-  "progress": {
-    "cache": null,
-    "completed": 0,
-    "elapsed_seconds": null,
-    "kind": "state_started",
-    "message": null,
-    "state": "weekly",
-    "total": 1
-  },
-  "type": "progress"
-}
-```
-
-JSON Lines success:
-
-```json
-{ "ok": true, "result": {}, "type": "result" }
-```
-
-JSON Lines failure:
-
-```json
-{ "error": { "code": "...", "message": "..." }, "ok": false, "type": "error" }
-```
-
-Progress objects include every `ProgressEvent` field. Unused fields are `null`.
-`--json` suppresses progress. `--json` and `--jsonl` are mutually exclusive.
-Machine modes write one compact sorted-key object per line to standard output.
-
-The command redacts configured access and server tokens, plus rejected
-credential-like argument values, from progress, messages, detail keys, and detail
-values. Rendered failure messages are limited to 2,048 characters. Treat the
-remaining machine output under the application's normal secret-handling policy.
-
-`doctor --json` always returns its diagnostic record under `result`. A failed
-compatibility check sets `ok` to `false`, returns exit code `4`, and keeps the
-individual check result available for automation.
-
-## Command result records
-
-| Command                       | Stable `result` content                                        |
-| ----------------------------- | -------------------------------------------------------------- |
-| `plan`                        | Complete `ExportPlan` record                                   |
-| `build`, `capture`            | Complete `ExportResult` record                                 |
-| `inspect NOTEBOOK`            | `SessionDescription` record                                    |
-| `inspect SERVER`              | `sessions` array with ID, filename, and path                   |
-| `inspect SERVER --session ID` | `SessionDescription` record                                    |
-| `verify`                      | State, output, asset, and verified-byte counts                 |
-| `observations list`           | Producer, inputs, revision, and observed vectors               |
-| `observations clear`          | Producer, prior revision, and removed-vector count             |
-| `repository status`           | Repository counts, accounted bytes, and active artifact leases |
-| `repository prune`            | Retired state, generation, and byte counts                     |
-| `doctor`                      | Repository, Python, package, and marimo compatibility facts    |
-
-Use the [Python records and errors](python/format-records-and-errors) reference
-for planning, result, warning, and error field contracts.
-
-## Exit codes
-
-|  Exit | Meaning                                         |
-| ----: | ----------------------------------------------- |
-|   `0` | Success                                         |
-|   `1` | Unexpected internal failure                     |
-|   `2` | Arguments or local value shape                  |
-|   `3` | Environment, transport, or live session         |
-|   `4` | Export planning or marimo compatibility         |
-|   `5` | State execution or output materialization       |
-|   `6` | Invalid or oversized export, or asset integrity |
-|   `7` | Filesystem or export repository                 |
-| `130` | Interrupted                                     |
-| `141` | Closed output pipe                              |
-
-[Build and capture](../guide/build-and-capture) provides the complete producer
-workflow.
+`--timeout` is a positive finite number of seconds for host communication.
+Use `marimo-export --version` to print the installed client version.

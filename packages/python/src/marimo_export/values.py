@@ -439,6 +439,12 @@ def _is_text(media_type: str) -> bool:
         kind == "text"
         or subtype.endswith(("+xml", "+json"))
         or subtype in {"json", "javascript", "xml"}
+        or media_type
+        in {
+            "application/vnd.marimo+error",
+            "application/vnd.marimo+mimebundle",
+            "application/vnd.marimo+traceback",
+        }
     )
 
 

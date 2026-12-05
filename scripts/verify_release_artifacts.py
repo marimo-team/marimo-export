@@ -8,6 +8,7 @@ import json
 import re
 import tarfile
 import zipfile
+from configparser import ConfigParser
 from email.parser import BytesParser
 from pathlib import Path
 from typing import Any
@@ -54,7 +55,7 @@ def _wheel_payload(path: Path) -> dict[str, bytes]:
         }
 
 
-def _verify_wheel(path: Path, version: str) -> None:
+def _verify_wheel(path: Path, version: str, readme: bytes) -> None:
     with zipfile.ZipFile(path) as archive:
         plugin_entries = [name for name in archive.namelist() if ".agent-plugin/" in name]
         generated = [
@@ -73,7 +74,7 @@ def _verify_wheel(path: Path, version: str) -> None:
             raise RuntimeError(f"{path.name} contains unexpected Python package metadata")
         if metadata["Description-Content-Type"] != "text/markdown":
             raise RuntimeError(f"{path.name} must publish its README as Markdown")
-        if "uv add marimo-export" not in metadata.get_payload():
+        if metadata.get_payload(decode=True).strip() != readme.strip():
             raise RuntimeError(f"{path.name} contains an unexpected package README")
         entry_points = _single(
             [
@@ -83,16 +84,18 @@ def _verify_wheel(path: Path, version: str) -> None:
             ],
             f"entry_points.txt in {path.name}",
         ).as_posix()
-        entries = archive.read(entry_points).decode("utf-8")
-        if "marimo-export = marimo_export.cli:main" not in entries:
+        entries = ConfigParser(interpolation=None)
+        entries.read_string(archive.read(entry_points).decode("utf-8"))
+        if (
+            entries.get("console_scripts", "marimo-export", fallback=None)
+            != "marimo_export.cli:main"
+        ):
             raise RuntimeError(f"{path.name} has no marimo-export console entry point")
-        if "marimo-export = marimo_export._marimo.entrypoints:kernel_lifespan" not in entries:
-            raise RuntimeError(f"{path.name} has no managed kernel lifespan entry point")
-        if "marimo-export = marimo_export.agent" not in entries:
-            raise RuntimeError(f"{path.name} has no code-mode capability entry point")
+        if any(group.startswith("marimo.") for group in entries.sections()):
+            raise RuntimeError(f"{path.name} registers an entry point in the external marimo host")
 
 
-def _verify_sdist(path: Path, version: str) -> None:
+def _verify_sdist(path: Path, version: str, expected_readme: bytes) -> None:
     with tarfile.open(path, "r:gz") as archive:
         pyproject = _single(
             [member for member in archive.getmembers() if member.name.endswith("/pyproject.toml")],
@@ -109,7 +112,7 @@ def _verify_sdist(path: Path, version: str) -> None:
             f"README.md in {path.name}",
         )
         readme_stream = archive.extractfile(readme)
-        if readme_stream is None or b"uv add marimo-export" not in readme_stream.read():
+        if readme_stream is None or readme_stream.read() != expected_readme:
             raise RuntimeError(f"{path.name} contains an unexpected package README")
 
 
@@ -137,6 +140,7 @@ def _verify_npm_tarball(
     name: str,
     version: str,
     directory: str,
+    expected_readme: bytes,
 ) -> None:
     with tarfile.open(path, "r:gz") as archive:
         members = {member.name: member for member in archive.getmembers() if member.isfile()}
@@ -192,10 +196,7 @@ def _verify_npm_tarball(
         if readme_member is None:
             raise RuntimeError(f"{path.name} has no README.md")
         readme_stream = archive.extractfile(readme_member)
-        if (
-            readme_stream is None
-            or b"pnpm add @marimo-team/marimo-export" not in readme_stream.read()
-        ):
+        if readme_stream is None or readme_stream.read() != expected_readme:
             raise RuntimeError(f"{path.name} contains an unexpected package README")
 
 
@@ -251,9 +252,10 @@ def verify(root: Path) -> None:
     if not browser.is_file():
         raise RuntimeError(f"release artifact is missing: {browser}")
 
-    _verify_wheel(direct_wheel, version)
-    _verify_wheel(rebuilt_wheel, version)
-    _verify_sdist(sdist, version)
+    python_readme = (root / "packages/python/README.md").read_bytes()
+    _verify_wheel(direct_wheel, version, python_readme)
+    _verify_wheel(rebuilt_wheel, version, python_readme)
+    _verify_sdist(sdist, version, python_readme)
     if _wheel_payload(direct_wheel) != _wheel_payload(rebuilt_wheel):
         raise RuntimeError("the direct and source-rebuilt wheels contain different payloads")
     _verify_npm_tarball(
@@ -261,6 +263,7 @@ def verify(root: Path) -> None:
         name="@marimo-team/marimo-export",
         version=npm_version,
         directory="packages/browser",
+        expected_readme=(root / "packages/browser/README.md").read_bytes(),
     )
     print(f"Verified coordinated marimo-export {version} release artifacts.")
 

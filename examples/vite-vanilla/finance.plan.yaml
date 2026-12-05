@@ -1,0 +1,20 @@
+default_state: baseline
+states:
+  baseline: {}
+  cloud_platforms:
+    symbols_selector: [MSFT, GOOGL, AMZN]
+  ai_buildout:
+    symbols_selector: [CRWV, MSFT, GOOGL]
+  full_watchlist:
+    symbols_selector: [AAPL, CRWV, MSFT, GOOGL, AMZN]
+  weekly_view:
+    interval: 1wk
+    symbols_selector: [AAPL, CRWV, MSFT, GOOGL, AMZN]
+outputs: []
+widgets: false
+ordinary: [interval]
+reads:
+  market_summary: { variable: market_summary, accept: [application/json] }
+  price_history: { variable: selected_prices, accept: [application/vnd.apache.arrow.stream] }
+  performance_chart: { variable: performance_spec, accept: [application/json] }
+  performance_snapshot: { variable: performance, accept: [image/png] }
