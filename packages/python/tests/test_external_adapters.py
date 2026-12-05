@@ -1537,10 +1537,11 @@ async def test_subprocess_launcher_runs_any_v1_host_and_cleans_it_up(tmp_path: P
 def test_subprocess_launcher_requires_a_port_template() -> None:
     with pytest.raises(ValueError, match="port"):
         SubprocessLauncher(("host", "{notebook}"))
+    notebook = Path("/work/book.py")
     command = SubprocessLauncher(
         ("host", "--port={port}", "{notebook}"), environment={"A": "1"}
-    ).command(Path("/work/book.py"), port=4000, secret="s")
-    assert command.argv == ("host", "--port=4000", "/work/book.py")
+    ).command(notebook, port=4000, secret="s")
+    assert command.argv == ("host", "--port=4000", str(notebook))
     assert command.stdin == b"" and command.access_token is None
     assert dict(command.environment) == {"A": "1"}
 

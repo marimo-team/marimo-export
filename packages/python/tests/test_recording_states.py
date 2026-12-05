@@ -914,6 +914,8 @@ async def test_recording_keeps_state_space_order_when_the_baseline_sorts_last(
     assert recording.default_state == "z_week"
 
 
+# A host reports absolute native paths, which carry a drive on Windows.
+_ROOT = Path("/work").resolve()
 _OPERATIONS = [
     "notebook.edit",
     "runtime.run",
@@ -1305,7 +1307,7 @@ class _ScopedNotebook:
         if route == "events":
             return _stream(
                 ("host", {"operations": _OPERATIONS}),
-                ("project", {"id": "p", "root": "/work"}),
+                ("project", {"id": "p", "root": str(_ROOT)}),
                 (
                     "notebook",
                     {"id": "n", "project_id": "p", "path": "n.py", "operations": _OPERATIONS},
