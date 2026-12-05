@@ -9,7 +9,12 @@ import pytest
 from marimo_export import StateSpace
 from marimo_export.host import HostClient, ValueMedia, open_host
 from marimo_export.recorder import ExtensionContext, ReadSpec, RecordingPublicationWarning, record
-from marimo_export.recording import Extension, open_recording
+from marimo_export.recording import (
+    Extension,
+    RecordingError,
+    RecordingLimits,
+    open_recording,
+)
 
 
 def snapshot_host() -> HostClient:
@@ -111,6 +116,45 @@ async def test_failed_extension_keeps_the_last_recording(tmp_path: Path) -> None
             await record(host, "book", target, extend_state=fail, replace=True)
     assert open_recording(target).manifest == previous.manifest
     assert not list((target / "media").iterdir())
+
+
+@pytest.mark.asyncio
+async def test_total_byte_limit_counts_the_published_closure(tmp_path: Path) -> None:
+    async def draft(context: ExtensionContext) -> dict[str, Extension]:
+        context.media(bytes(4096), "application/octet-stream")
+        return {"org.example.report": Extension(data={"draft": False}, media={})}
+
+    async with snapshot_host() as host:
+        published = await record(
+            host,
+            "book",
+            tmp_path / "book",
+            extend_state=draft,
+            limits=RecordingLimits(total_bytes=4096),
+        )
+    published.verify()
+    assert not list((tmp_path / "book" / "media").iterdir())
+
+
+@pytest.mark.asyncio
+async def test_closure_over_the_total_byte_limit_keeps_the_last_recording(tmp_path: Path) -> None:
+    async def poster(context: ExtensionContext) -> dict[str, Extension]:
+        media = context.media(bytes(4096), "application/octet-stream")
+        return {"org.example.report": Extension(data={}, media={"poster": media})}
+
+    target = tmp_path / "book"
+    async with snapshot_host() as host:
+        previous = await record(host, "book", target)
+        with pytest.raises(RecordingError, match="total byte limit"):
+            await record(
+                host,
+                "book",
+                target,
+                extend_state=poster,
+                limits=RecordingLimits(total_bytes=4096),
+                replace=True,
+            )
+    assert open_recording(target).manifest == previous.manifest
 
 
 @pytest.mark.asyncio
