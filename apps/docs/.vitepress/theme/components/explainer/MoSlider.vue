@@ -2,12 +2,17 @@
 import { computed } from "vue";
 
 const props = defineProps<{
-  label?: string;
+  /** The value the slider leaves when the step that shows it becomes active. */
+  from?: number;
   value: number;
 }>();
 
 // The quickstart slider runs from 1 to 30.
-const position = computed(() => `${((props.value - 1) / 29) * 100}%`);
+const position = (value: number): string => `${((value - 1) / 29) * 100}%`;
+const style = computed(() => ({
+  "--hw-at": position(props.value),
+  "--hw-from": position(props.from ?? props.value),
+}));
 </script>
 
 <template>
@@ -15,11 +20,12 @@ const position = computed(() => `${((props.value - 1) / 29) * 100}%`);
     class="hw-mo-slider"
     role="img"
     :aria-label="`The Days slider at ${value}, in a range from 1 to 30`"
+    :style="style"
   >
-    <span v-if="label !== undefined" class="hw-mo-slider__label">{{ label }}</span>
+    <span class="hw-mo-slider__label">Days</span>
     <span class="hw-mo-slider__track">
-      <span class="hw-mo-slider__fill" :style="{ width: position }" />
-      <span class="hw-mo-slider__thumb" :style="{ left: position }" />
+      <span class="hw-mo-slider__fill" />
+      <span class="hw-mo-slider__thumb" />
     </span>
   </span>
 </template>

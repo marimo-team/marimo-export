@@ -5,37 +5,40 @@ description: "Diagnose and fix common CLI, host, read, cache, and browser errors
 
 # Troubleshooting
 
-Match the error message or symptom below to find the cause and fix.
+Match an error or symptom below to its direct fix.
 
-## Host and launch
+## Host and launch errors
 
-| Symptom                                                           | Fix                                                                                                                                                                                                                                |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The recorder cannot start `marimo`                                | Activate the notebook environment and run `marimo --help`. To launch a different Python environment, pass `launcher=MarimoLauncher(command=...)` to [`open_host()`](../reference/python/host-client#launchers-and-launch-options). |
-| The host lacks a required operation                               | Check the operation name in the error, the notebook's host grants, the [tested host release](../reference/compatibility), and the operations required by the recording plan.                                                       |
-| `capture` reports `No host adapter can set input controls`        | A recording plan with control states writes controls through the marimo editor. Set `MARIMO_EXPORT_ACCESS_TOKEN` to the editor access token. See [Use a running notebook](live-notebooks#capture-states-from-a-running-host).      |
-| `read --host` or `capture` finds no variable or no active runtime | The running notebook has not run its cells. Open it in the marimo editor, or start it with `host.start()` and `host.run_cells()`, then retry.                                                                                      |
-| `capture` rejects ordinary inputs (`forbidden`)                   | Ordinary inputs edit defining cells on an owned private copy. Use `marimo-export record` instead of `capture`.                                                                                                                     |
-| A control value is rejected                                       | Run `marimo-export inspect NOTEBOOK --json` and supply the control's frontend value. If another client edits the control concurrently, resolve the conflict and start a new capture.                                               |
+| Symptom                                                        | Fix                                                                                                                                                                                           |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Recorder cannot start `marimo`                                 | Activate the notebook environment and check `marimo --help`, or pass `launcher=MarimoLauncher(command=...)` to [`open_host()`](../reference/python/host-client#launchers-and-launch-options). |
+| Host lacks a required operation                                | Check the operation name in the error, notebook grants, [tested host release](../reference/compatibility), and plan options.                                                                  |
+| `capture` says `No host adapter can set input controls`        | Export the marimo editor token in `MARIMO_EXPORT_ACCESS_TOKEN`. See [Capture states from a running session](live-notebooks#capture-states-from-a-running-session).                            |
+| `read --host` or `capture` finds no variable or active runtime | Run the notebook's cells first (open it in marimo, or call `host.start()` and `host.run_cells()`).                                                                                            |
+| `capture` rejects ordinary inputs (`forbidden`)                | Ordinary inputs need an owned private copy. Use `marimo-export record`.                                                                                                                       |
+| Control value is rejected                                      | Run `marimo-export inspect NOTEBOOK --json` and pass the frontend value. If another client edited the control concurrently, retry after it settles.                                           |
 
-## Reads, transforms, and cache
+## Read, transform, rule, and cache errors
 
-| Symptom                                  | Fix                                                                                                                                                                                                                      |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A named read cannot find a value         | Run `marimo-export inspect NOTEBOOK --json`. Confirm the variable is bound in the requested state and its JSON Pointer selects an existing item.                                                                         |
-| A read reports `not-acceptable` (406)    | Follow `Path`, `Type`, `Fix`, and `Available` in the error. Add an accepted media type, register a `rules.data()` or `rules.media()` rule, or add a transform. See [Read values with transforms and rules](read-values). |
-| A chart has no accepted representation   | Install the required renderer in the notebook environment (such as `vl-convert-python` for Vega-Lite images), then test the read live with `marimo-export read`.                                                         |
-| A read reports `too-large` (413)         | Follow `Fix` in the error: add a compact fallback type such as `application/vnd.apache.arrow.stream`, narrow the selection with a pointer, aggregate in a transform, or raise the byte budget.                           |
-| A read reports `nondeterministic` (409)  | Make the transform or `Rules` file return identical output for identical input, return a new object instead of mutating its input, and avoid capturing fresh state such as a UUID inside `register()`.                   |
-| A read reports `read-failed`             | Fix the exception in the transform or `Rules` file at the file and line named in the error. Missing imports inside a rule fail with the same code.                                                                       |
-| A warm run fails after a matplotlib cell | Review the [computation cache policy](../concepts/caching). On marimo 0.26.0, pass `--no-cache-cells` and record again.                                                                                                  |
+| Symptom                         | Fix                                                                                                                                                                            |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Named read cannot find a value  | Run `marimo-export inspect NOTEBOOK --json` and check that the variable and JSON Pointer exist in that state.                                                                  |
+| `not-acceptable` (406)          | Follow `Path`, `Type`, `Fix`, and `Available` in the error: add an accepted media type, a `rules.data()`/`rules.media()` rule, or a transform. See [Read values](read-values). |
+| Chart has no accepted format    | Install the renderer in the notebook environment (such as `vl-convert-python` for Vega-Lite images) and retest with `marimo-export read`.                                      |
+| `too-large` (413)               | Follow `Fix`: add a compact fallback like `application/vnd.apache.arrow.stream`, narrow with a pointer, aggregate in a transform, or raise `member_bytes`.                     |
+| `nondeterministic` (409)        | Return identical output for identical input, return a new object without mutating inputs, and avoid fresh state (like UUIDs) inside `register()`.                              |
+| `read-failed`                   | Fix the exception at the file and line named in the error (missing imports inside a rule raise the same code).                                                                 |
+| Warm run fails after matplotlib | On marimo 0.26.0, pass `--no-cache-cells` and record again. See [Cell caching](../concepts/hosts-and-adapters#cell-caching).                                                   |
 
-## Recording and browser
+## Recording and browser errors
 
-| Symptom                                                | Fix                                                                                                                                                             |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A recording destination already exists                 | Choose a new directory or pass `--replace` to replace the destination after verification succeeds.                                                              |
-| A reader cannot find the requested state               | Check `recording.states` for valid aliases or pass a complete input vector using every input name declared in the manifest.                                     |
-| Verification reports a digest mismatch or missing file | Confirm every file in `states/` and `media/` matches the published `recording.json` and that the host serves files byte-for-byte.                               |
-| A state document or media file exceeds a byte budget   | Select fewer cell outputs or raise the [reader byte budgets](../reference/recording#read-larger-recordings) to match the recording size.                        |
-| Opening static files fails in the browser              | Serve the app over localhost in development or HTTPS in production so Web Crypto is available. Check the relative recording path and cross-origin CORS headers. |
+| Symptom                                         | Fix                                                                                                    |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Destination directory already exists            | Pick a new path or pass `--replace` to swap after verification succeeds.                               |
+| Reader cannot find a state                      | Check `recording.states` for valid aliases, or pass every input declared in the manifest.              |
+| Verification reports digest mismatch or missing | Confirm `states/` and `media/` match `recording.json` and that the host serves files byte-for-byte.    |
+| File exceeds byte budget                        | Keep fewer cell outputs or raise [reader byte budgets](../reference/recording#read-larger-recordings). |
+| Browser fails to open static files              | Serve over `localhost` or HTTPS for Web Crypto, and check the relative recording URL and CORS headers. |
+
+Next: learn how states, reads, and hosts work under the hood in
+[States and inputs](../concepts/states-and-inputs).

@@ -1,15 +1,13 @@
 ---
-title: "Read values with transforms and rules"
-description: "Select nested values with JSON Pointer, transform data, add custom type rules, and request JSON, Arrow, SVG, PNG, or PDF."
+title: "Read values, transforms, and rules"
+description: "Extract nested fields with JSON Pointer, transform data, convert custom Python types with rules, and request JSON, Arrow, SVG, PNG, or PDF."
 ---
 
-# Read values with transforms and rules
+# Read values, transforms, and rules
 
-Extract any notebook variable in a chosen media type, select nested fields with
-a pointer, reshape values with a transform, and teach marimo-export how to
-convert custom Python types with rules.
-
-Test a read live against a notebook before adding it to a recording plan:
+Need a nested field, filtered slice, rendered chart, or custom Python class from
+a notebook variable? Test the read live with `marimo-export read`, then put the
+same fields in your recording plan.
 
 ```bash
 uv run marimo-export read report.py summary \
@@ -27,8 +25,6 @@ Media     application/json, 13 B
 "LAST 7 DAYS"
 ```
 
-The same read belongs under `reads` in a recording plan:
-
 ```yaml
 reads:
   heading:
@@ -38,22 +34,23 @@ reads:
     accept: [application/json]
 ```
 
-## Request data vs display form
+## Choose data formats vs display form
 
-List concrete media types in `accept` in preference order to ask for data:
+List concrete media types in `accept` in preference order to ask for data or
+rendered images:
 
-- `application/json` for structured values and [Vega-Lite](https://vega.github.io/vega-lite/)
-  declarative chart specifications.
-- `application/vnd.apache.arrow.stream` for tabular data encoded as an
-  [Apache Arrow IPC stream](https://arrow.apache.org/docs/format/Columnar.html#ipc-streaming-format),
-  a binary columnar format for tables.
+- `application/json` for structured values and
+  [Vega-Lite](https://vega.github.io/vega-lite/) chart specs.
+- `application/vnd.apache.arrow.stream` for tables as an
+  [Apache Arrow IPC stream](https://arrow.apache.org/docs/format/Columnar.html#ipc-streaming-format)
+  (a binary columnar format).
 - `image/svg+xml`, `image/png`, or `application/pdf` for figures and charts.
 
-Omit `accept` in a plan, or pass `*/*`, to capture the value's **display form**
-(the visual presentation marimo renders for that object). On the CLI, `read`
-defaults to `application/json`, so pass `--accept '*/*'` for the display form.
-When you list multiple media types, the host returns the first type the value
-supports:
+Omit `accept` in a plan (or pass `*/*`) to keep marimo's **display form**. On
+the CLI, `read` defaults to `application/json`, so pass `--accept '*/*'` for
+display form.
+
+Listing several types picks the first format the value supports:
 
 ```yaml
 reads:
@@ -62,23 +59,19 @@ reads:
     accept: [image/svg+xml, image/png]
 ```
 
-Install image renderers in the notebook's Python environment.
-For example, rendering a Vega-Lite chart to SVG, PNG, or PDF requires
-`vl-convert-python` in the notebook environment.
+Install chart renderers in the notebook's Python environment (for example,
+`vl-convert-python` for Vega-Lite images). See
+[Reads and representations](../concepts/outputs-and-representations) for how
+data and display formats differ.
 
-## Select and transform a value
+## Narrow and reshape values with pointers and transforms
 
-A read resolves in three steps:
+A read runs three steps: look up `variable`, step into nested items with
+`pointer` ([JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901), such as
+`/rows/0`), and apply an optional `transform` callable before encoding.
 
-1. Look up `variable` in the notebook's current revision.
-2. Navigate into nested mappings, sequences, or attributes with `pointer`, a
-   [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) string (RFC 6901)
-   such as `/rows/0`.
-3. Run an optional `transform` callable on the selected value before
-   representation.
-
-A transform can be an inline Python expression that evaluates to a callable, or
-a `file.py:function` reference:
+A transform can be an inline Python expression or `file.py:function` (resolved
+relative to the plan's folder, or the working directory on the CLI):
 
 ```yaml
 reads:
@@ -93,21 +86,16 @@ reads:
     accept: [application/json]
 ```
 
-File references resolve relative to the recording plan's folder, or relative to
-the current working directory when passed to `marimo-export read --transform`.
+Transforms receive the notebook's live object and must be deterministic without
+mutating it. Return a new value such as `sorted(rows)` instead of calling
+`rows.sort()`. The host runs transformed reads twice and fails with
+`nondeterministic` if the bytes differ.
 
-Transforms must be deterministic and must leave their input unchanged. A
-transform receives the notebook's live value, so `rows.sort()` reorders the
-notebook's own list, and on a borrowed host the author's session keeps that
-change. Return a new object such as `sorted(rows)`. The host runs a read with a
-transform twice and fails it with `nondeterministic` when the two runs give
-different bytes.
+## Convert custom Python types with rules
 
-## Add rules for custom types
-
-When a value contains a custom class with no built-in converter, the read fails
-with `not-acceptable` (HTTP 406) and prints the failing path, type, available
-media types, and a suggested rule:
+If a value contains a custom class with no built-in converter, the read fails
+with `not-acceptable` (HTTP 406) and prints the failing path, type, and a
+ready-to-paste rule:
 
 ```text
 error: builtins:dict has no representation as application/json. The item at /total is a billing:Money with no data rule. Fix: rules.data("billing:Money", lambda value: {"amount": value.amount, "currency": value.currency}).
@@ -117,9 +105,7 @@ error: builtins:dict has no representation as application/json. The item at /tot
   Available  */*
 ```
 
-Define a `Rules` file with a `register(rules)` function that registers
-type-to-data converters (`rules.data`) or root type-to-media converters
-(`rules.media`). Save this as `rules.py`:
+Put your converters in `rules.py` inside a `register(rules)` function:
 
 ```python
 def register(rules):
@@ -134,9 +120,10 @@ def register(rules):
     )
 ```
 
-Using a `"module:QualName"` string key matches the class lazily once that
-module is loaded in the notebook without importing it eagerly. Pass the file in
-a recording plan (resolved relative to the plan's folder) or on the CLI:
+`rules.data` converts a class at any depth in JSON or Arrow data, while
+`rules.media` encodes a root value directly. String keys like `"billing:Money"`
+match lazily without eager imports. Pass rules files in your plan or with
+`--rules` (later files win on the same type, ahead of `DEFAULT_RULES`):
 
 ```yaml
 rules: [rules.py]
@@ -150,14 +137,10 @@ reads:
 uv run marimo-export read report.py checkout --rules rules.py --accept application/json
 ```
 
-When you list multiple `Rules` files, a later file takes precedence for the same
-type, and your rules run ahead of `DEFAULT_RULES`.
+## Size figures and handle large tables
 
-## Size figures and stay within limits
-
-Set `size` in points (1/72 inch) on a plan read to draw a matplotlib figure or
-Vega-Lite chart at a target publication width or height while preserving text
-point sizes:
+Set `size` in points (1/72 inch) to render a matplotlib figure or Vega-Lite
+chart at a publication dimension:
 
 ```yaml
 reads:
@@ -167,10 +150,9 @@ reads:
     size: { width: 251.3 }
 ```
 
-JSON encoding stops at `MAX_JSON_VALUES` (100,000 JSON values) and reads
-enforce the recording's byte budget (`member_bytes`, 64 MiB by default). For
-tables that may grow past the JSON limit in some states, list a compact
-fallback media type after JSON:
+JSON encoding stops at `MAX_JSON_VALUES` (100,000 values), and reads enforce
+`member_bytes` (64 MiB default). For tables that may outgrow JSON in some
+states, list Arrow as a fallback:
 
 ```yaml
 reads:
@@ -179,10 +161,6 @@ reads:
     accept: [application/json, application/vnd.apache.arrow.stream]
 ```
 
-When a table exceeds `MAX_JSON_VALUES`, `represent()` moves to the next entry
-in `accept` and encodes the table as an Arrow IPC stream.
-
-For the mental model behind cell outputs and named reads, see
-[Reads and representations](../concepts/outputs-and-representations). For the
-complete Python contract and built-in rules, see
+Next: read or capture from an open session in
+[Use a running notebook](live-notebooks), or check built-in rules in
 [Values, transforms, and rules](../reference/python/values).

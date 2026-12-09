@@ -9,7 +9,7 @@
 
 # marimo-export
 
-marimo-export records selected states of a [marimo](https://marimo.io/) reactive Python notebook through marimo's [Host Protocol v1](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md). A **recording** holds the notebook's cell outputs, named reads, and content-addressed media files so Python programs and browser apps can open any state after the host exits.
+marimo-export exports selected states of a [marimo](https://marimo.io/) reactive Python notebook through marimo's [Host Protocol v1](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md). A **recording** holds the notebook's cell outputs, named reads, and content-addressed media files so Python programs and browser apps can open any state after the host exits.
 
 Install `marimo-export` on Python 3.10 to 3.14 with `uv add marimo-export`. To run the example below, install `marimo` in a Python 3.11 to 3.14 notebook environment and run the CLI there. The host executes notebook code with its normal filesystem, environment, and network permissions.
 

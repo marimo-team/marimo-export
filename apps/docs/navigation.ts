@@ -17,35 +17,30 @@ interface DocumentationSection {
   readonly items: ReadonlyArray<NavigationItem>;
 }
 
-const introductionItems = [
+const startItems = [
   { text: "marimo-export", link: "/" },
-  { text: "What is marimo-export?", link: "/overview" },
-  { text: "How it works", link: "/how-it-works" },
-  { text: "When to use marimo-export", link: "/why" },
+  { text: "Overview", link: "/overview" },
   { text: "Get started", link: "/guide/getting-started" },
+  { text: "How it works", link: "/how-it-works" },
+] satisfies ReadonlyArray<NavigationItem>;
+
+const guideItems = [
+  { text: "Choose states and cell outputs", link: "/guide/choose-states" },
+  { text: "Read values, transforms, and rules", link: "/guide/read-values" },
+  { text: "Use a running notebook", link: "/guide/live-notebooks" },
+  { text: "Use a recording in a browser app", link: "/guide/browser-applications" },
+  { text: "Market dashboard", link: "/guide/market-dashboard" },
+  { text: "Export in CI and deploy", link: "/guide/deploy" },
+  { text: "Troubleshooting", link: "/guide/troubleshooting" },
 ] satisfies ReadonlyArray<NavigationItem>;
 
 const conceptItems = [
   { text: "States and inputs", link: "/concepts/states-and-inputs" },
   { text: "Reads and representations", link: "/concepts/outputs-and-representations" },
   { text: "Recordings", link: "/concepts/recordings" },
-  { text: "Hosts and adapters", link: "/concepts/hosts-and-adapters" },
-  { text: "Computation cache", link: "/concepts/caching" },
+  { text: "Hosts, caching, and adapters", link: "/concepts/hosts-and-adapters" },
   { text: "Verification and trust", link: "/concepts/integrity-and-trust" },
   { text: "Glossary", link: "/concepts/glossary" },
-] satisfies ReadonlyArray<NavigationItem>;
-
-const guideItems = [
-  { text: "Choose states and matrices", link: "/guide/choose-states" },
-  { text: "Read values with transforms and rules", link: "/guide/read-values" },
-  { text: "Use a running notebook", link: "/guide/live-notebooks" },
-  { text: "Use a recording in a browser app", link: "/guide/browser-applications" },
-  { text: "CI snapshots and deployment", link: "/guide/deploy" },
-  { text: "Troubleshooting", link: "/guide/troubleshooting" },
-] satisfies ReadonlyArray<NavigationItem>;
-
-const exampleItems = [
-  { text: "Market dashboard", link: "/guide/market-dashboard" },
 ] satisfies ReadonlyArray<NavigationItem>;
 
 const referenceItems = [
@@ -86,10 +81,9 @@ const referenceItems = [
 ] satisfies ReadonlyArray<NavigationItem>;
 
 export const documentationSections = [
-  { key: "introduction", text: "Introduction", items: introductionItems },
-  { key: "concepts", text: "Concepts", items: conceptItems },
+  { key: "start", text: "Start", items: startItems },
   { key: "guides", text: "Guides", items: guideItems },
-  { key: "examples", text: "Examples", items: exampleItems },
+  { key: "concepts", text: "Concepts", items: conceptItems },
   { key: "reference", text: "Reference", items: referenceItems },
 ] satisfies ReadonlyArray<DocumentationSection>;
 
@@ -114,17 +108,18 @@ export const topNavigation = [
   {
     text: "Overview",
     link: page("/overview").link,
-    activeMatch: "^/(?:overview|why)$",
+    activeMatch: "^/(?:overview|how-it-works)$",
   },
   {
     text: "Guides",
     items: [
       { text: "Get started", link: page("/guide/getting-started").link },
-      { text: "Choose states and matrices", link: page("/guide/choose-states").link },
-      { text: "Read values with transforms and rules", link: page("/guide/read-values").link },
+      { text: "Choose states and cell outputs", link: page("/guide/choose-states").link },
+      { text: "Read values, transforms, and rules", link: page("/guide/read-values").link },
       { text: "Use a running notebook", link: page("/guide/live-notebooks").link },
       { text: "Use a recording in a browser app", link: page("/guide/browser-applications").link },
-      { text: "CI snapshots and deployment", link: page("/guide/deploy").link },
+      { text: "Market dashboard", link: page("/guide/market-dashboard").link },
+      { text: "Export in CI and deploy", link: page("/guide/deploy").link },
       { text: "Troubleshooting", link: page("/guide/troubleshooting").link },
     ],
   },
@@ -132,11 +127,6 @@ export const topNavigation = [
     text: "Concepts",
     link: page("/concepts/states-and-inputs").link,
     activeMatch: "^/concepts/",
-  },
-  {
-    text: "Examples",
-    link: page("/guide/market-dashboard").link,
-    activeMatch: "^/guide/market-dashboard$",
   },
   { text: "Reference", link: page("/reference/").link, activeMatch: "^/reference/" },
   {
@@ -162,14 +152,9 @@ export const documentationSidebar = {
   "/reference/": referenceItems,
   "/": [
     {
-      text: "Introduction",
+      text: "Start",
       collapsed: false,
-      items: introductionItems.slice(1),
-    },
-    {
-      text: "Concepts",
-      collapsed: false,
-      items: conceptItems,
+      items: startItems.slice(1),
     },
     {
       text: "Guides",
@@ -177,9 +162,9 @@ export const documentationSidebar = {
       items: guideItems,
     },
     {
-      text: "Examples",
+      text: "Concepts",
       collapsed: false,
-      items: exampleItems,
+      items: conceptItems,
     },
     {
       text: "Reference",

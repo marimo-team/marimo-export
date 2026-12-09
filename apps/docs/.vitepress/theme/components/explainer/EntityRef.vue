@@ -1,28 +1,17 @@
 <script setup lang="ts">
-import { computed } from "vue";
-
-import { pinned, sameTarget, useLinking } from "./link";
+import { pinned, useLinking } from "./link";
 import "./explainer.css";
 
-const props = defineProps<{
+defineProps<{
   /** The entity to highlight: `days`, `summary`, or `report`. */
-  e?: string;
-  /** The state to narrow the highlight to: `weekly` or `monthly`. */
-  s?: string;
+  e: string;
 }>();
 
-const target = computed(() => ({ e: props.e, s: props.s }));
 useLinking();
 </script>
 
 <template>
-  <button
-    type="button"
-    class="hw-ref hw-e"
-    :data-e="e"
-    :data-s="s"
-    :aria-pressed="sameTarget(pinned, target)"
-  >
+  <button type="button" class="hw-ref hw-e" :data-e="e" :aria-pressed="pinned === e">
     <slot />
   </button>
 </template>

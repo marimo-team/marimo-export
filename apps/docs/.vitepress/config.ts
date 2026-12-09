@@ -8,8 +8,8 @@ import { documentationSidebar, llmsSidebar, topNavigation } from "../navigation"
 const repository = "https://github.com/marimo-team/marimo-export";
 const siteUrl = new URL("https://marimo-team.github.io/marimo-export/");
 const description =
-  "Record selected notebook states, cell outputs, and named values for Python and browser applications.";
-const socialTitle = "Record a marimo notebook.";
+  "Export chosen notebook states, cell outputs, and named values as static files for Python and browser applications.";
+const socialTitle = "Export marimo notebook results.";
 const socialImageAlt = "marimo-export logo.";
 const socialImageUrl = new URL("brand/marimo-export-og.png", siteUrl).href;
 const baseName = process.env.BASE_PATH?.trim().replaceAll(/^\/+|\/+$/g, "");
@@ -75,14 +75,27 @@ export default defineConfig({
   ],
   lang: "en-US",
   lastUpdated: true,
+  // A custom tag that opens a line is parsed as a block, which ends the
+  // paragraph and leaves its content as raw text. EntityRef sits in prose.
+  markdown: { component: { inlineTags: ["EntityRef"] } },
   sitemap: { hostname: siteUrl.href },
   srcDir: "../../docs",
   title: "marimo-export",
-  transformHead({ description: pageDescription, page, title }): Array<HeadConfig> {
+  transformHead({ assets, description: pageDescription, page, title }): Array<HeadConfig> {
     const canonical = canonicalUrl(page);
     const summary = pageDescription || description;
     const pageTitle = title || socialTitle;
+    // Headings are set in Rubik and inline code in Fira Mono. Fetching both
+    // with the document lets the first paint use them, so text keeps its line
+    // breaks.
+    const fonts = assets.filter((asset) =>
+      /\/(?:rubik-latin-500|fira-mono-latin-400)-normal\.[\w-]+\.woff2$/.test(asset),
+    );
     return [
+      ...fonts.map((href): HeadConfig => [
+        "link",
+        { as: "font", crossorigin: "", href, rel: "preload", type: "font/woff2" },
+      ]),
       ["link", { href: canonical, rel: "canonical" }],
       ["meta", { property: "og:type", content: "website" }],
       ["meta", { property: "og:site_name", content: "marimo-export" }],

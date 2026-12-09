@@ -5,7 +5,8 @@ description: "How recording.json, state documents, SHA-256 media files, and appl
 
 # Recordings
 
-A **recording** is a self-contained directory that Python and browser readers open after the host exits. Serving or copying that directory is all it takes to ship selected states of a notebook.
+A **recording** is a directory of static files. One JSON manifest points to a
+JSON document per state, and the states share media files named by hash.
 
 ```text
 dist/report/
@@ -18,8 +19,6 @@ dist/report/
     └── 7347...
 ```
 
-Opening `dist/report/` reads `recording.json` first and loads each state document and media file on demand:
-
 ```mermaid
 flowchart LR
   manifest["recording.json (manifest)"] --> state["states/<sha256>.json (state document)"]
@@ -29,25 +28,40 @@ flowchart LR
   state --> extState["media/<sha256> (state extensions)"]
 ```
 
-## Manifest and state documents
+## What does each file hold?
 
-The **manifest** (`recording.json`) is the top-level JSON index. It records format version `1`, notebook provenance (including the SHA-256 identities of any session `rules`), a sanitized host catalog snapshot, the declared `outputs` selection, the `inputs` map (`"control"` or `"ordinary"`), the `default` state alias, manifest-level `extensions`, and every state entry mapping aliases and complete input vectors to a **state document** reference.
+- The **manifest** (`recording.json`) holds format version `1`, the state table
+  mapping aliases and input vectors to state documents, the `default` alias, the
+  `inputs` map (`"control"` or `"ordinary"`), the `outputs` selection,
+  provenance (including SHA-256 digests of session `rules`), a host catalog
+  snapshot, and manifest-level `extensions`.
+- A **state document** (`states/<sha256>.json`) holds one state's **notebook
+  snapshot** (ordered host events, control bindings, optional **widget
+  snapshot**), named reads, recorded read problems, notebook files, and
+  state-level extensions.
 
-Each **state document** (`states/<sha256>.json`) stores one state's **notebook snapshot** (ordered host events, control bindings, and optional **widget snapshot**), its named reads, any recorded read problems, referenced logical notebook files, and state-level extensions.
+## Why are files named by their SHA-256 hash?
 
-## SHA-256 content addressing
+Every state document and media file is named by the lowercase
+[SHA-256](https://csrc.nist.gov/pubs/fips/180-4/upd1/final) hash of its bytes.
 
-Every state document and media file is named by the lowercase [SHA-256](https://csrc.nist.gov/pubs/fips/180-4/upd1/final) (cryptographic hash) digest of its exact bytes. Content addressing gives a recording two properties:
+- Identical bytes across states, reads, files, or extensions are stored once
+  under `media/<sha256>`.
+- Every reference declares `sha256` and exact byte `size`, so readers reject
+  missing, truncated, or altered files.
 
-- **Deduplication**: Identical bytes shared across states, reads, notebook files, or extensions are stored once under `media/<sha256>`.
-- **Tamper detection**: Every reference records both `sha256` and exact byte `size`. Readers hash each loaded file and reject any missing, truncated, or modified bytes with an integrity error.
+## What is an extension?
 
-## Extensions
+An **extension** attaches portable JSON `data` and verified `media` that your
+application owns to the manifest or a state, under a dotted namespace such as
+`org.example.report`. Extension media live in `media/<sha256>`, and readers
+verify them even when they ignore the namespace.
 
-An **extension** lets an application attach its own portable JSON `data` and verified `media` under a dotted namespace (such as `org.example.report`) on either the manifest or an individual state. Extension media live in `media/<sha256>` and join the verified recording closure. Readers that do not recognize a namespace leave it untouched while still verifying its media.
+## When are files verified?
 
-## Lazy verification vs full verification
+Opening a recording checks only `recording.json`. Selecting a state verifies that state document, and
+`state.read()`, `state.file()`, or `extension.media()` verifies the media file it
+returns. Call `recording.verify()` or `marimo-export verify` to check every
+referenced file up front.
 
-Opening a recording reads and validates only `recording.json`. Selecting a state verifies that state's document, and calling `state.read()`, `state.file()`, or `extension.media()` verifies the exact media file requested. To check every referenced state document and media file up front (including extension media), call `recording.verify()` or run `marimo-export verify`.
-
-Next: review trust boundaries in [Verification and trust](./integrity-and-trust), check budgets and layout in [Recording format](../reference/recording), or inspect the shared JSON rules in [Portable JSON](../reference/portable-json).
+Next: [Hosts, caching, and adapters](./hosts-and-adapters).

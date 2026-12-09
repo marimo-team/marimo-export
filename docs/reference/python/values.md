@@ -5,7 +5,11 @@ description: "Contracts for marimo_export.values: ReadSpec, ValueSelector, repre
 
 # Values, transforms, and rules
 
-`marimo_export.values` defines read requests, resolves selectors against Python namespaces, and encodes Python values as data or display media. The module imports only the Python standard library, so hosts can load it where `marimo-export` is not installed (such as a [Pyodide](https://pyodide.org/en/stable/) worker running Python in WebAssembly).
+Contract for `marimo_export.values`: read specs, selectors, type conversion
+rules, deterministic transforms, and media negotiation. The module uses only the
+Python standard library, so hosts can load it even without `marimo-export`
+installed (such as a [Pyodide](https://pyodide.org/en/stable/) worker running
+Python in WebAssembly).
 
 ```python
 from marimo_export.values import Size, ValueSelector, represent
@@ -31,13 +35,22 @@ class ReadSpec:
 
 Describes one read for `marimo_export.read()`, `RecordingPlan`, or `record()`.
 
-- `variable`: Nonempty bound variable name.
-- `pointer` (default: `""`): Optional [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) (a `/`-delimited path into a nested value, up to `MAX_SELECTOR_STEPS` = 64 tokens and `MAX_SELECTOR_BYTES` = 4,096 UTF-8 bytes). Empty selects the whole variable.
-- `transform` (default: `None`): Optional [`Transform`](#transform) applied after `pointer`.
-- `accept` (default: `()`): Iterable of media types in preference order, normalized via [`normalize_accept()`](#normalize-accept) into a `tuple[str, ...]`. Empty or `*/*` asks for display form.
-- `size` (default: `None`): Optional [`Size`](#size) in points for rendering figures or charts.
+- `variable`: nonempty bound variable name.
+- `pointer` (default: `""`): optional
+  [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) (up to
+  `MAX_SELECTOR_STEPS` = 64 tokens and `MAX_SELECTOR_BYTES` = 4,096 UTF-8
+  bytes). Empty selects the whole variable.
+- `transform` (default: `None`): optional [`Transform`](#transform) run after
+  `pointer`.
+- `accept` (default: `()`): iterable of media types in preference order,
+  normalized via [`normalize_accept()`](#normalize-accept). Empty or `*/*` asks
+  for display form.
+- `size` (default: `None`): optional [`Size`](#size) in points for figures or
+  charts.
 
-**Errors**: Raises `ValueError` for an empty `variable`, malformed or oversized `pointer`, or invalid `accept`. Raises `TypeError` for non-`Transform`, non-`Size`, or bare-string `accept`.
+**Errors**: `ValueError` for empty `variable`, malformed or oversized `pointer`,
+or invalid `accept`. `TypeError` for non-`Transform`, non-`Size`, or bare-string
+`accept`.
 
 ## `ValueSelector`
 
@@ -46,7 +59,9 @@ ValueSelector(source: str) -> ValueSelector
 selector.resolve(namespace: Mapping[str, object]) -> object
 ```
 
-Parses an ASCII-identifier root followed by attribute and item steps into a frozen record with `.source`, `.root`, and `.path` (`tuple[SelectorStep, ...]`, where `SelectorStep(kind, key)` has `kind` `"attribute"` or `"item"`).
+Parses an ASCII-identifier root plus attribute and item steps into a frozen
+record with `.source`, `.root`, and `.path` (`tuple[SelectorStep, ...]`, where
+`SelectorStep(kind, key)` has `kind` `"attribute"` or `"item"`).
 
 | Syntax            | Step                                              |
 | ----------------- | ------------------------------------------------- |
@@ -55,8 +70,12 @@ Parses an ASCII-identifier root followed by attribute and item steps into a froz
 | `[0]`             | Item: canonical integer `0` through `2**53 - 1`   |
 | `["total value"]` | Item: JSON string                                 |
 
-- Limits: No surrounding whitespace, well-formed Unicode, at most `MAX_SELECTOR_BYTES` (4,096) UTF-8 bytes and `MAX_SELECTOR_STEPS` (64) steps. Violations raise `SelectorError` (a `ValueError`).
-- `resolve(namespace)`: Reads `root` from `namespace`, then applies each step (for `"attribute"`, mapping keys take precedence over object attributes). Stepping through `None` returns `None`. Missing roots or unavailable steps raise `LookupError`.
+- Limits: no surrounding whitespace, valid Unicode, at most `MAX_SELECTOR_BYTES`
+  (4,096) UTF-8 bytes and `MAX_SELECTOR_STEPS` (64) steps. Violations raise
+  `SelectorError` (a `ValueError`).
+- `resolve(namespace)`: reads `root` from `namespace` and applies each step (for
+  `"attribute"`, mapping keys take priority over attributes). Stepping through
+  `None` returns `None`. Missing roots or unavailable steps raise `LookupError`.
 
 ## `represent()`
 
@@ -71,13 +90,18 @@ represent(
 ) -> Representation
 ```
 
-Encodes `value` into the first media type in `accept` that it supports. A concrete media type requests data, while `*/*` or an empty `accept` requests display form.
+Encodes `value` into the first media type in `accept` it supports. Concrete
+media types ask for data, while `*/*` or empty `accept` asks for display form.
 
-- `value`: Any Python object.
-- `accept`: Ordered media types (normalized via `normalize_accept()`).
-- `rules` (default: `()`): `Rules` or `RuleSet` objects applied ahead of `DEFAULT_RULES` (later entries win for the same class).
-- `scale` (default: `2.0`): Pixel density multiplier for rendered PNGs and rasterized matplotlib artists inside PDF or SVG.
-- `size` (default: `None`): Optional [`Size`](#size) for matplotlib figures and [Vega-Lite](https://vega.github.io/vega-lite/) (declarative JSON chart grammar) charts.
+- `value`: any Python object.
+- `accept`: ordered media types (normalized via `normalize_accept()`).
+- `rules` (default: `()`): `Rules` or `RuleSet` entries run ahead of
+  `DEFAULT_RULES` (later entries win on the same class).
+- `scale` (default: `2.0`): pixel density multiplier for PNGs and rasterized
+  matplotlib artists inside PDF or SVG.
+- `size` (default: `None`): optional [`Size`](#size) for matplotlib figures and
+  [Vega-Lite](https://vega.github.io/vega-lite/) (declarative JSON chart
+  grammar) charts.
 
 ```python
 import datetime
@@ -106,24 +130,33 @@ table = represent(orders, ["application/vnd.apache.arrow.stream"])
 
 Built-in renderer and display support:
 
-| Value                                                                                          | Supported concrete media types                                                                                                                   |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Matplotlib figure or artist (renders whole figure)                                             | `application/pdf`, `image/svg+xml`, `image/png` (PDF embeds TrueType fonts, omits timestamps, uses constant SVG IDs)                             |
-| Altair chart or Vega-Lite spec (`$schema` under `https://vega.github.io/schema/vega-lite/`)    | `application/pdf`, `image/svg+xml`, `image/png` with `vl-convert-python` (note: PDF font numbering in `vl-convert-python` can vary between runs) |
-| `_repr_mimebundle_()` (passes `include`/`exclude` if accepted)                                 | Types returned in bundle                                                                                                                         |
-| [IPython `_repr_*_()`](https://ipython.readthedocs.io/en/stable/config/integrating.html)       | PNG, JPEG, SVG, PDF, HTML, Markdown, LaTeX (JSON only for `*/*`)                                                                                 |
-| marimo [`_mime_()`](https://docs.marimo.io/guides/integrating_with_marimo/displaying_objects/) | Type returned by `_mime_()`                                                                                                                      |
-| Polars, pandas, or PyArrow table                                                               | `application/vnd.apache.arrow.stream`                                                                                                            |
-| NumPy array                                                                                    | `application/x-npy`                                                                                                                              |
+| Value                                                                                          | Supported concrete media types                                                                                                        |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Matplotlib figure or artist (renders whole figure)                                             | `application/pdf`, `image/svg+xml`, `image/png` (PDF embeds TrueType fonts, omits timestamps, uses constant SVG IDs)                  |
+| Altair chart or Vega-Lite spec (`$schema` under `https://vega.github.io/schema/vega-lite/`)    | `application/pdf`, `image/svg+xml`, `image/png` with `vl-convert-python` (PDF font numbering in `vl-convert-python` can vary per run) |
+| `_repr_mimebundle_()` (passes `include`/`exclude` if accepted)                                 | Types returned in bundle                                                                                                              |
+| [IPython `_repr_*_()`](https://ipython.readthedocs.io/en/stable/config/integrating.html)       | PNG, JPEG, SVG, PDF, HTML, Markdown, LaTeX (JSON only for `*/*`)                                                                      |
+| marimo [`_mime_()`](https://docs.marimo.io/guides/integrating_with_marimo/displaying_objects/) | Type returned by `_mime_()`                                                                                                           |
+| Polars, pandas, or PyArrow table                                                               | `application/vnd.apache.arrow.stream`                                                                                                 |
+| NumPy array                                                                                    | `application/x-npy`                                                                                                                   |
 
-Display methods are looked up on `type(value)` like Python special methods. A raising display method leaves its types unavailable and lets `represent()` try the next accepted type.
+Display methods are resolved on `type(value)` like special methods. A raising
+display method leaves its types unavailable and lets `represent()` try the next
+entry.
 
-**Errors**: Raises `RepresentationError` (a `ValueError`) when no accepted type succeeds. Attributes on the exception: `reasons` (per-attempt failure sentences), `path` (JSON Pointer of first failing item), `value_type` (`"module:QualName"`), `accept`, `available` (concrete types offered plus `*/*`), and `fix` (concrete `accept`, `rules.data(...)`, `rules.media(...)`, or transform suggestion). Subclasses:
+**Errors**: `RepresentationError` (a `ValueError`) when no accepted type
+succeeds, carrying `reasons`, `path` (JSON Pointer of first failing item),
+`value_type` (`"module:QualName"`), `accept`, `available` (offered types plus
+`*/*`), and `fix`. Subclasses:
 
-- `RepresentationDependencyError`: An accepted type requires a missing renderer package (such as `vl-convert-python`).
-- `RepresentationRenderError`: A renderer or display method raised an exception.
-- `RepresentationTooLarge`: JSON conversion exceeded `MAX_JSON_VALUES` (100,000) and no later accepted type succeeded.
-- `RepresentationRuleError`: A supplied rule raised (including `ImportError`) or returned invalid media. Raised immediately without trying later `accept` entries (even `*/*`), with `fix = None` and source file and line in the message.
+- `RepresentationDependencyError`: missing renderer package (such as
+  `vl-convert-python`).
+- `RepresentationRenderError`: a renderer or display method raised.
+- `RepresentationTooLarge`: JSON exceeded `MAX_JSON_VALUES` (100,000) and no
+  later accepted type succeeded.
+- `RepresentationRuleError`: a supplied rule raised (including `ImportError`) or
+  returned invalid media. Raised immediately without trying later entries (even
+  `*/*`), with `fix = None` and source file and line in the message.
 
 ### `Size`
 
@@ -131,15 +164,24 @@ Display methods are looked up on `type(value)` like Python special methods. A ra
 Size(width: float | None = None, height: float | None = None) -> Size
 ```
 
-Display size in points (1/72 inch, for example `Size(251.3)` or `Size(height=113.4)`).
+Display size in points (1/72 inch, such as `Size(251.3)` or
+`Size(height=113.4)`).
 
-- Each length must be a finite number between `1` and `MAX_SIZE_POINTS` (`3600`, 50 inches). Out-of-range values raise `ValueError`. Non-numbers or omitting both `width` and `height` raise `TypeError`.
-- Matplotlib figures draw a copy at the requested size (keeping layout engine or applying tight layout with zero padding, preserving aspect ratio when one dimension is omitted, and leaving the notebook's figure unchanged). Uncopyable figures draw at their own size.
-- Single or layered Vega-Lite charts set `autosize: "fit"` and keep their own opposite dimension when only one is given. Compound charts and display methods ignore `size`.
+- Each dimension must be a finite number from `1` to `MAX_SIZE_POINTS` (`3600`,
+  50 inches). Out-of-range values raise `ValueError`. Non-numbers or omitting
+  both raise `TypeError`.
+- Matplotlib figures draw a copy at the target size (preserving layout engine or
+  applying tight layout with zero padding, keeping aspect ratio when one side is
+  omitted, and leaving the live figure unchanged). Uncopyable figures draw at
+  their own size.
+- Single or layered Vega-Lite charts set `autosize: "fit"` and keep their own
+  opposite dimension when one is omitted. Compound charts and display methods
+  ignore `size`.
 
 ### JSON data
 
-`application/json` converts values recursively through data rules. `DEFAULT_RULES` handles:
+`application/json` converts values recursively through data rules.
+`DEFAULT_RULES` handles:
 
 | Value                                             | JSON                                                                                                 |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -157,26 +199,37 @@ Display size in points (1/72 inch, for example `Size(251.3)` or `Size(height=113
 | pandas, Polars, or PyArrow table (unique columns) | Array of row objects keyed by column                                                                 |
 | pandas/Polars Series, PyArrow Array               | Array of items                                                                                       |
 
-Limits: Every value and object key counts toward `MAX_JSON_VALUES` (100,000), and nesting caps at 256 levels. Oversized tables fail before reading items so fallback lists like `["application/json", "application/vnd.apache.arrow.stream"]` switch cleanly to Arrow. Infinite numbers, non-string mapping keys, reference cycles, and objects without a data rule fail with the item's JSON Pointer in `path`.
+Limits: every value and object key counts toward `MAX_JSON_VALUES` (100,000),
+and nesting caps at 256 levels. Oversized tables fail before reading items so
+lists like `["application/json", "application/vnd.apache.arrow.stream"]` fall
+back to Arrow cleanly. Infinities, non-string keys, reference cycles, and
+unknown objects fail with the item's JSON Pointer in `path`.
 
 ### Set order
 
-Because Python sets are unordered, conversions sort converted members deterministically so equal sets emit identical bytes independent of Python's hash seed:
+Python sets are unordered, so converted elements sort deterministically
+regardless of hash seed:
 
 1. `null`
 2. `false`, then `true`
-3. Numbers by numeric value (ties such as `1` and `1.0` break by JSON text)
+3. Numbers by numeric value (ties like `1` and `1.0` break by JSON text)
 4. Strings by Unicode code point
 5. Arrays element by element (shorter prefix first)
 6. Objects by canonical JSON text (sorted keys)
 
-Remaining ties break by each member's JSON text. In Arrow conversions, preserved dates, times, durations, decimals, and bytes follow objects ordered by type name then text.
+Remaining ties break by JSON text. In Arrow conversions, preserved dates, times,
+durations, decimals, and bytes follow objects ordered by type name then text.
 
 ### Records as Arrow
 
-A list of mappings (or values whose data rules return mappings) converts to an [Apache Arrow IPC stream](https://arrow.apache.org/docs/format/Columnar.html#ipc-streaming-format) (a binary columnar table format). Polars writes the stream if already loaded, otherwise PyArrow writes the matching schema.
+A list of mappings (or values whose data rules return mappings) encodes as an
+[Apache Arrow IPC stream](https://arrow.apache.org/docs/format/Columnar.html#ipc-streaming-format)
+(a binary columnar format). Polars writes the stream if already loaded,
+otherwise PyArrow writes the matching schema.
 
-Every row must share the same keys, and each column must hold one type (with `null` allowed in any row). Mismatches fail with row index, key, and JSON Pointer path (such as `/2/score` or `/0/a/1`).
+Every row must share the same keys, and each column must hold one type (`null`
+is allowed in any row). Mismatches report row index, key, and JSON Pointer (such
+as `/2/score` or `/0/a/1`).
 
 | Python value (without a supplied data rule)     | Arrow column type                          |
 | ----------------------------------------------- | ------------------------------------------ |
@@ -191,7 +244,9 @@ Every row must share the same keys, and each column must hold one type (with `nu
 | `bytes`, `bytearray`, `memoryview`              | `large_binary`                             |
 | Nested mappings and lists                       | `struct` and `large_list`                  |
 
-Other types follow [JSON data](#json-data) rules. Mixing naive and aware datetimes, integers outside signed 64-bit range, timezone-aware `time`, or NaN/infinite/overflowing `Decimal` values fail with the failing row and key.
+Other types use [JSON data](#json-data) rules. Mixing naive and aware datetimes,
+integers outside signed 64-bit range, timezone-aware `time`, or
+NaN/infinite/overflowing `Decimal` values fail with the failing row and key.
 
 ## Rules
 
@@ -205,12 +260,21 @@ rules.media(dict, "application/vnd.example.totals+json", lambda totals: {"sum": 
 represent(account, ["application/json"], rules=[rules])
 ```
 
-- `rules.data(type, fn)`: Converts values of `type` at any depth during JSON or Arrow conversion. Data rules apply to all types except `None`, `bool`, `int`, `float`, `str`, `dict`, `list`, and `tuple`.
-- `rules.media(type, media_type, fn)`: Converts the root value into `media_type` (returning `bytes`, plain data for JSON / `+json` types, or `str` for other text types).
-- Return `NotImplemented` from any rule to defer to the next matching rule.
-- `type` is a Python class or lazy `"module:QualName"` key (matched only once its module is in `sys.modules`, never imported). Notebook-defined classes use `"__main__:ClassName"` in a marimo kernel.
-- Precedence: supplied rules run ahead of `DEFAULT_RULES`, nearest class in MRO wins, and later rules win on the same class.
-- Errors: a supplied rule that raises or returns invalid media raises `RepresentationRuleError` immediately. A raising `DEFAULT_RULES` rule leaves that media type unavailable and tries the next `accept` entry.
+- `rules.data(type, fn)`: converts values of `type` at any depth during JSON or
+  Arrow conversion (applies to every type except `None`, `bool`, `int`, `float`,
+  `str`, `dict`, `list`, and `tuple`).
+- `rules.media(type, media_type, fn)`: converts the root value into `media_type`
+  (returning `bytes`, plain data for JSON / `+json` types, or `str` for other
+  text types).
+- Return `NotImplemented` from any rule to fall through to the next match.
+- `type` is a Python class or lazy `"module:QualName"` string (matched once its
+  module is in `sys.modules`, never imported). Notebook-defined classes use
+  `"__main__:ClassName"` in marimo.
+- Precedence: supplied rules beat `DEFAULT_RULES`, nearest class in MRO wins,
+  and later rules win on the same class.
+- Errors: a supplied rule that raises or returns invalid media raises
+  `RepresentationRuleError` immediately. A raising `DEFAULT_RULES` rule lets
+  `represent()` try the next `accept` entry.
 
 ### `Rules`
 
@@ -219,7 +283,11 @@ Rules(source: str, language: str = "python", *, filename: str = "<rules>")
 Rules.from_file(path: str | os.PathLike[str]) -> Rules
 ```
 
-Holds Python source defining `register(rules: RuleSet)` so host reads can execute rules in a fresh private namespace. Host reads carry rules as source, so pass `Rules` to `read()` and `record()`, and keep a `RuleSet` of in-process callables for `represent()`. `rules.sha256` is the SHA-256 of the canonical JSON of `language` and `source`. Source that fails to load or a raising `register()` raises `ValueError` naming file and line.
+Stores Python source defining `register(rules: RuleSet)` so host reads can load
+rules in a fresh private namespace. Pass `Rules` to `read()` and `record()`, and
+use `RuleSet` in-process with `represent()`. `rules.sha256` hashes the canonical
+JSON of `language` and `source`. Unloadable source or a raising `register()`
+raises `ValueError` naming file and line.
 
 ```python
 # rules.py
@@ -240,9 +308,18 @@ Transform(
 Transform.from_file(path: str | os.PathLike[str], call: str | None = None) -> Transform
 ```
 
-Deterministic Python source applied after `pointer` in a fresh private namespace on each read. With `call`, invokes that named function (for example `Transform.from_file("views.py", "latest")`). Without `call`, `source` is a single expression evaluating to a callable (for example `Transform("lambda orders: orders[-5:]")`). `transform.sha256` hashes the canonical JSON of `language`, `source`, and `call` (independent of `filename`).
+Deterministic Python source run after `pointer` in a fresh private namespace on
+each read. With `call`, invokes that function (such as
+`Transform.from_file("views.py", "latest")`). Without `call`, `source` is one
+expression evaluating to a callable (such as
+`Transform("lambda orders: orders[-5:]")`). `transform.sha256` hashes the
+canonical JSON of `language`, `source`, and `call` (ignoring `filename`).
 
-Transforms and rules receive live notebook objects and must leave them unchanged. A transform that sorts a list in place changes the notebook's variable without a new revision, and on a borrowed host the author's session keeps the change. Return a new value such as `sorted(rows)`. The [scratch value reader](host-client#built-in-marimoadapter) runs every read carrying a transform or supplied rules twice in fresh namespaces and raises `nondeterministic` (409) when the two runs give different bytes, or when two slices of one large representation disagree.
+Transforms and rules receive live notebook objects and must leave them
+unchanged. Return a new value such as `sorted(rows)` instead of mutating in
+place. The [scratch value reader](host-client#built-in-marimoadapter) runs reads
+carrying a transform or supplied rules twice in fresh namespaces and raises
+`nondeterministic` (409) if the bytes differ or if slices disagree.
 
 ### `Representation`
 
@@ -255,9 +332,14 @@ class Representation:
     height: int | None = None
 ```
 
-- `media_type`: Concrete lowercase `type/subtype` media type (malformed strings raise `ValueError`).
-- `data`: Encoded `bytes` (UTF-8 for text types). Non-`bytes` raises `TypeError`.
-- `width`, `height`: Optional positive integer display dimensions in CSS pixels (non-positive or non-int raises `ValueError`). Matplotlib PNGs report 100 CSS pixels per inch, Vega-Lite PNGs report chart dimensions, and IPython metadata widths/heights scale proportionally. PDF and SVG leave both `None`.
+- `media_type`: concrete lowercase `type/subtype` (malformed strings raise
+  `ValueError`).
+- `data`: encoded `bytes` (UTF-8 for text types, and non-`bytes` raises
+  `TypeError`).
+- `width`, `height`: optional positive integer CSS pixel dimensions
+  (non-positive or non-int raises `ValueError`). Matplotlib PNGs report 100 CSS
+  pixels per inch, Vega-Lite PNGs report chart dimensions, and IPython metadata
+  dimensions scale proportionally. PDF and SVG leave both `None`.
 
 ## `normalize_accept()`
 
@@ -265,7 +347,11 @@ class Representation:
 normalize_accept(accept: Iterable[str]) -> tuple[str, ...]
 ```
 
-Lowercases and validates `accept` in preference order. Each entry must be a concrete `type/subtype` without parameters or `*/*`. Empty input returns `()` (display form). Allows at most `MAX_ACCEPTED_MEDIA_TYPES` (`32`) unique entries. Raises `TypeError` for a bare `str` and `ValueError` for duplicates, invalid syntax, or more than 32 entries.
+Lowercases and validates `accept` in preference order. Each entry must be a
+concrete `type/subtype` without parameters or `*/*`. Empty input returns `()`
+(display form). Caps at `MAX_ACCEPTED_MEDIA_TYPES` (`32`) unique entries. Raises
+`TypeError` for a bare `str`, and `ValueError` for duplicates, bad syntax, or
+more than 32 entries.
 
 ## `is_text()`
 
@@ -273,7 +359,10 @@ Lowercases and validates `accept` in preference order. Each entry must be a conc
 is_text(media_type: str) -> bool
 ```
 
-Returns `True` when `media_type` is UTF-8 text: `text/*`, JSON and XML types (including `+json` and `+xml` suffixes), `application/javascript`, and marimo's error, mimebundle, and traceback types. Re-exported at top-level `marimo_export.is_text` and mirrored by `isTextMediaType` in `@marimo-team/marimo-export`.
+Returns `True` for UTF-8 text media types: `text/*`, JSON and XML types
+(including `+json` and `+xml`), `application/javascript`, and marimo's error,
+mimebundle, and traceback types. Re-exported as `marimo_export.is_text` and
+mirrored by `isTextMediaType` in `@marimo-team/marimo-export`.
 
 ## `negotiate()`
 
@@ -281,11 +370,15 @@ Returns `True` when `media_type` is UTF-8 text: `text/*`, JSON and XML types (in
 negotiate(accept: Iterable[str], offers: Sequence[str]) -> int | None
 ```
 
-Returns the index of the first entry in `offers` matching the earliest preference in `accept`, or `None`. Empty `accept` acts as `["*/*"]`. Concrete media types never match `*/*`, comparisons are case-insensitive, and type ranges or parameters never match. Raises `TypeError` for a bare `str`.
+Returns the index of the first entry in `offers` matching the earliest
+preference in `accept`, or `None`. Empty `accept` behaves as `["*/*"]`. Concrete
+types never match `*/*`, comparisons are case-insensitive, and type ranges or
+parameters never match. Raises `TypeError` for a bare `str`.
 
 ```python
 negotiate(["image/png", "application/json"], ["application/json", "*/*"])  # 0
 negotiate(["*/*"], ["application/json"])  # None
 ```
 
-Used by `State.read(name, accept=...)` in Python and mirrored by `negotiate` in `@marimo-team/marimo-export`.
+Used by `State.read(name, accept=...)` in Python and mirrored by `negotiate` in
+`@marimo-team/marimo-export`.
