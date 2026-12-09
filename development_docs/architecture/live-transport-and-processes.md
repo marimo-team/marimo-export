@@ -27,7 +27,7 @@ Capabilities beyond the core protocol are bound per notebook through four
 driver slots in `HostDrivers` (`inputs`, `overrides`, `values`, `resources`).
 `resolve_drivers()` evaluates explicit drivers, client drivers, and candidate
 `HostAdapter` instances (explicit, client-scoped, process-registered via
-`register_adapter()`, and `marimo_export.adapters` entry points) in
+`register_adapter()`, and `marimo_export.experimental.adapters` entry points) in
 descending `priority` order, with the built-in priority-0 `MarimoAdapter`
 last.
 

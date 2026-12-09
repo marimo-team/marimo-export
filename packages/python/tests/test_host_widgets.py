@@ -21,14 +21,17 @@ from marimo_export._json import JsonValue
 from marimo_export.host import (
     HostClient,
     HostError,
-    InputDriver,
+    MarimoLauncher,
     WidgetState,
     discover_hosts,
     open_host,
+)
+from marimo_export.host.experimental import (
+    InputDriver,
+    MarimoWidgetChannel,
     require_driver,
     resolve_drivers,
 )
-from marimo_export.host.marimo import MarimoLauncher, MarimoWidgetChannel
 
 # A host reports absolute native paths, which carry a drive on Windows.
 _ROOT = Path("/work").resolve()

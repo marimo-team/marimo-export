@@ -15,7 +15,8 @@ import msgspec
 from marimo_export._config_file import load_config
 from marimo_export.delivery import preflight_recording_destination
 from marimo_export.errors import SpecError
-from marimo_export.host import HostAdapter, HostClient, HostDrivers, LaunchOptions, open_host
+from marimo_export.host import HostClient, LaunchOptions, open_host
+from marimo_export.host.experimental import HostAdapter, HostDrivers
 from marimo_export.operation import export, settled
 from marimo_export.recorder import record
 from marimo_export.recording import Recording, RecordingLimits

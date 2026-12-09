@@ -10,8 +10,8 @@ import pytest
 from external_adapters import StudioStyleAdapter
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from marimo_export.host import HostClient, HostError, open_host
-from marimo_export.host.marimo import MarimoLauncher, MarimoResourceReader
+from marimo_export.host import HostClient, HostError, MarimoLauncher, open_host
+from marimo_export.host.experimental import MarimoResourceReader
 from marimo_export.recorder import record
 from marimo_export.recording import Event
 from marimo_export.recording._model import EventRecord, Media, RecordedState

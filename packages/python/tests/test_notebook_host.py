@@ -6,8 +6,7 @@ from pathlib import Path
 
 import pytest
 from host_inputs import set_controls
-from marimo_export.host import HostClient, ValueMedia, open_host
-from marimo_export.host.marimo import MarimoLauncher
+from marimo_export.host import HostClient, MarimoLauncher, ValueMedia, open_host
 
 
 async def _total(host: HostClient, notebook: str) -> int:

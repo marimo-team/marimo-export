@@ -33,8 +33,10 @@ and finish with `vp run ready`.
   the core Host Protocol v1 client (`HostClient`), launcher protocols
   (`HostLauncher`, `SubprocessLauncher`), driver resolution
   (`HostAdapter`, `HostDrivers`: `inputs`, `overrides`, `values`, `resources`),
-  private notebook copies, and the built-in `MarimoAdapter`
-  (`marimo_export.host.marimo`), which binds only on a marimo host. Check
+  private notebook copies, and the built-in `MarimoAdapter`, which binds
+  only on a marimo host. `marimo_export.host` is the stable client surface.
+  The adapter interface and built-in drivers are public in
+  `marimo_export.host.experimental` and can change in a minor release. Check
   the host's identity, operations, and notebook grants before binding
   drivers. A slot the notebook denies binds a `DeniedDriver`, and a slot the
   host cannot serve binds an `UnsupportedDriver`. Either stays closed. The

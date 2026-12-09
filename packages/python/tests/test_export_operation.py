@@ -16,8 +16,7 @@ from marimo_export import RecordingPlan, StateSpace
 from marimo_export import record_notebook as record_notebook_api
 from marimo_export._diagnostics import cleanup_failures
 from marimo_export.errors import ExportCancelled, SpecError
-from marimo_export.host import HostError, open_host
-from marimo_export.host.marimo import MarimoLauncher
+from marimo_export.host import HostError, MarimoLauncher, open_host
 from marimo_export.operation import (
     ExportOperation,
     ExportSnapshot,

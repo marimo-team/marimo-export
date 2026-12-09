@@ -29,7 +29,7 @@ from marimo_export.host import (
     ValueMedia,
 )
 from marimo_export.host import _marimo_values as _values
-from marimo_export.host.marimo import PythonScratchValueReader
+from marimo_export.host.experimental import PythonScratchValueReader
 from marimo_export.values import ReadSpec, Rules, Transform
 
 

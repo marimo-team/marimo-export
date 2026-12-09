@@ -11,17 +11,20 @@ import pytest
 import pytest_asyncio
 from marimo_export import ReadSpec, Recording, RecordingError, Rules, StateSpace, Transform, read
 from marimo_export.host import (
-    AdapterContext,
     HostClient,
-    HostDrivers,
     HostError,
+    MarimoLauncher,
     MediaHandle,
     ValueRead,
-    check_reads,
     open_host,
 )
 from marimo_export.host import _marimo_values as scratch
-from marimo_export.host.marimo import MarimoLauncher, PythonScratchValueReader
+from marimo_export.host.experimental import (
+    AdapterContext,
+    HostDrivers,
+    PythonScratchValueReader,
+    check_reads,
+)
 from marimo_export.recorder import record
 from marimo_export.recording import SourceInfo
 

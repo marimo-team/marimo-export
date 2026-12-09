@@ -38,33 +38,33 @@ from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 from marimo_export import ReadSpec, RecordingError, StateSpace, open_recording
 from marimo_export import read as read_value
 from marimo_export.host import (
+    HostClient,
+    HostError,
+    HostEvent,
+    MediaHandle,
+    Revision,
+    SubprocessLauncher,
+    ValueMedia,
+    ValueRead,
+    open_host,
+)
+from marimo_export.host.experimental import (
     AdapterContext,
     Control,
     DeniedDriver,
     HostAdapter,
-    HostClient,
     HostDrivers,
-    HostError,
-    HostEvent,
     InputSnapshot,
-    MediaHandle,
+    MarimoAdapter,
     OverridePlan,
+    PythonScratchValueReader,
     ReadFeature,
-    Revision,
-    SubprocessLauncher,
     UnsupportedDriver,
-    ValueMedia,
-    ValueRead,
     check_reads,
-    open_host,
     register_adapter,
     registered_adapters,
     resolve_drivers,
     unregister_adapter,
-)
-from marimo_export.host.marimo import (
-    MarimoAdapter,
-    PythonScratchValueReader,
 )
 from marimo_export.operation import ExportOperation
 from marimo_export.recorder import discover_states, record
@@ -1409,7 +1409,8 @@ async def test_installed_adapters_load_from_entry_points(
         "Metadata-Version: 2.1\nName: studio-style-plugin\nVersion: 1.0\n", encoding="utf-8"
     )
     (info / "entry_points.txt").write_text(
-        "[marimo_export.adapters]\ninstalled = studio_style_plugin:Plugin\n", encoding="utf-8"
+        "[marimo_export.experimental.adapters]\ninstalled = studio_style_plugin:Plugin\n",
+        encoding="utf-8",
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     offered = ["runtime.execute", VALUE_READ]

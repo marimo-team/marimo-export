@@ -9,8 +9,8 @@ import anyio
 import httpx
 import pytest
 from external_adapters import VALUE_READ, WIDGET_SEND, StudioStyleAdapter
-from marimo_export.host import DeniedDriver, HostClient, HostError, resolve_drivers
-from marimo_export.host.marimo import MarimoWidgetDriver
+from marimo_export.host import HostClient, HostError
+from marimo_export.host.experimental import DeniedDriver, MarimoWidgetDriver, resolve_drivers
 
 _URL = "http://127.0.0.1:2718/project/api/marimo/v1"
 # A host reports absolute native paths, which carry a drive on Windows.

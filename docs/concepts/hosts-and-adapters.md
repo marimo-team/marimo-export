@@ -88,6 +88,7 @@ A `ClosedDriver` keeps a slot closed, so no adapter of lower priority fills it.
 operation the host offers. `UnsupportedDriver(operation)` raises
 `unsupported-operation` (501) when the host lacks the capability. See
 [Host client and adapters](../reference/python/host-client#capability-adapters-and-drivers)
-to register an adapter.
+to register an adapter. The adapter interface lives in
+`marimo_export.host.experimental` and can change in any minor release.
 
 Next: [Verification and trust](./integrity-and-trust).

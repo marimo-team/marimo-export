@@ -6,8 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from marimo_export.host import ValueMedia, open_host
-from marimo_export.host.marimo import MarimoLauncher
+from marimo_export.host import MarimoLauncher, ValueMedia, open_host
 
 
 @pytest.mark.application

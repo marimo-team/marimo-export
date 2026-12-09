@@ -8,8 +8,7 @@ import pytest
 from host_inputs import initial_values
 from marimo_export import StateSpace
 from marimo_export.delivery import DeliveryError
-from marimo_export.host import HostError, open_host
-from marimo_export.host.marimo import MarimoLauncher
+from marimo_export.host import HostError, MarimoLauncher, open_host
 from marimo_export.recorder import record
 from marimo_export.recorder._states import drive_states
 

@@ -6,14 +6,8 @@ from collections.abc import Sequence
 
 import anyio
 
-from marimo_export.host import (
-    HostClient,
-    HostDrivers,
-    HostError,
-    MediaHandle,
-    require_driver,
-    resolve_drivers,
-)
+from marimo_export.host import HostClient, HostError, MediaHandle
+from marimo_export.host.experimental import HostDrivers, require_driver, resolve_drivers
 from marimo_export.recording import MediaInfo, MediaValue, ReadInfo, Revision, SourceInfo
 from marimo_export.values import ReadSpec, Rules
 

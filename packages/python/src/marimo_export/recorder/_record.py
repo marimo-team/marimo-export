@@ -24,13 +24,11 @@ import anyio
 
 from marimo_export._json import JsonObject, json_object
 from marimo_export.delivery import DeliveryResult, stage
-from marimo_export.host import (
+from marimo_export.host import HostClient, HostError, HostEvent
+from marimo_export.host.experimental import (
     ClosedDriver,
     HostAdapter,
-    HostClient,
     HostDrivers,
-    HostError,
-    HostEvent,
     require_driver,
     resolve_drivers,
 )

@@ -32,9 +32,9 @@ from ._connection import Connection, HostError, closed
 if TYPE_CHECKING:
     from marimo_export.values import Rules, Size, Transform
 
+    from ._adapters import HostAdapter, HostDrivers
     from ._discovery import HostRecord
     from ._values import MediaHandle, Revision, ValueRead
-    from .adapters import HostAdapter, HostDrivers
 
 _T = TypeVar("_T")
 
@@ -1040,7 +1040,7 @@ class HostClient:
         raise HostError("not-found", "The notebook has no file in the host catalog.")
 
     async def _drivers(self, notebook_id: str) -> HostDrivers:
-        from .adapters import resolve_drivers
+        from ._adapters import resolve_drivers
 
         return await resolve_drivers(self, notebook_id)
 
@@ -1056,7 +1056,7 @@ class HostClient:
 
         The notebook's resolved `ResourceReader` serves the read.
         """
-        from .adapters import require_driver
+        from ._adapters import require_driver
 
         if self._phase == "closed":
             raise closed()
@@ -1082,7 +1082,7 @@ class HostClient:
         max_bytes: int = DEFAULT_MEDIA_BYTES,
     ) -> ValueRead:
         """Read a variable through the notebook's resolved `ValueReader`."""
-        from .adapters import require_driver
+        from ._adapters import require_driver
 
         reader = (await self._drivers(notebook_id)).values
         require_driver(reader, "read notebook values")
@@ -1108,7 +1108,7 @@ class HostClient:
         self, notebook_id: str, handle: MediaHandle, *, max_bytes: int = DEFAULT_MEDIA_BYTES
     ) -> bytes:
         """Read a media handle's bytes through the notebook's resolved `ValueReader`."""
-        from .adapters import require_driver
+        from ._adapters import require_driver
 
         reader = (await self._drivers(notebook_id)).values
         require_driver(reader, "read notebook values")
