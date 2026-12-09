@@ -17,6 +17,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Literal
 
 _OMIT = frozenset({".git", ".hg", ".svn", "__marimo__", "__pycache__", "node_modules"})
+_REFUSED = {errno.EACCES, errno.EPERM, errno.EROFS}
 _NO_CLONE = {errno.ENOTSUP, errno.EOPNOTSUPP, errno.EXDEV, errno.EINVAL, errno.ENOTTY, errno.ENOSYS}
 
 
@@ -95,11 +96,20 @@ def link_cache(
     source_prefix: Path | None = None,
     target_prefix: Path | None = None,
 ) -> None:
-    """Link a private notebook directory's computation cache to the author's cache."""
-    state = _notebook_state(source, source_prefix)
+    """Link a private notebook directory's computation cache to the author's cache.
+
+    When the author's folder refuses the cache directory, the private
+    directory keeps its own cache.
+    """
+    try:
+        state = _notebook_state(source, source_prefix)
+        _real_directory(state)
+        _real_directory(state / "cache")
+    except OSError as error:
+        if error.errno in _REFUSED:
+            return
+        raise
     private = _notebook_state(target, target_prefix)
-    _real_directory(state)
-    _real_directory(state / "cache")
     _real_directory(private)
     _directory_link(state / "cache", private / "cache")
 

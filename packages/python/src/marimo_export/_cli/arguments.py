@@ -40,6 +40,44 @@ def parser() -> ArgumentParser:
         "inspect", help="run a notebook and list its cells, variables and controls"
     )
     inspect.add_argument("notebook", metavar="NOTEBOOK", help="notebook file to inspect")
+    read = commands.add_parser(
+        "read",
+        help="read one notebook value in a media type",
+        epilog="Set MARIMO_EXPORT_ACCESS_TOKEN for a running host that requires editor access.",
+    )
+    read.add_argument(
+        "notebook",
+        metavar="NOTEBOOK",
+        nargs="?",
+        help="notebook file to run, or omit it with --host and --notebook-id",
+    )
+    read.add_argument("variable", metavar="VARIABLE", help="notebook variable to read")
+    read.add_argument("--pointer", default="", metavar="P", help="JSON Pointer into the value")
+    read.add_argument(
+        "--transform",
+        metavar="FILE:FN|EXPR",
+        help="function in a Python file, or a Python expression that evaluates to a callable",
+    )
+    read.add_argument(
+        "--rules",
+        action="extend",
+        nargs="+",
+        default=[],
+        metavar="FILE",
+        help="Python rules modules. A later file wins for the same type",
+    )
+    read.add_argument(
+        "--accept",
+        action="extend",
+        nargs="+",
+        metavar="TYPE",
+        help="media types in preference order (default: application/json)",
+    )
+    read.add_argument(
+        "--host", metavar="HOST_ID", help="read from a running host reported by hosts"
+    )
+    read.add_argument("--notebook-id", metavar="ID", help="notebook ID on the running host")
+    read.add_argument("-o", "--output", metavar="FILE", help="write the media bytes to FILE")
     hosts = commands.add_parser("hosts", help="list local hosts and their notebook IDs")
     capture = commands.add_parser(
         "capture",
@@ -67,7 +105,7 @@ def parser() -> ArgumentParser:
         command.add_argument(
             "--replace", action="store_true", help="replace an existing recording directory"
         )
-    for command in (record, inspect):
+    for command in (record, inspect, read):
         command.add_argument(
             "--startup-timeout",
             metavar="SECONDS",
@@ -81,7 +119,14 @@ def parser() -> ArgumentParser:
             default=None,
             help="override the owned host's automatic cell cache setting",
         )
-    for command in (record, inspect, hosts, capture):
+        command.add_argument(
+            "--share-cache",
+            action=argparse.BooleanOptionalAction,
+            default=True,
+            help="link the private copy's computation cache to the notebook folder's cache "
+            "(default: on)",
+        )
+    for command in (record, inspect, read, hosts, capture):
         command.add_argument(
             "--timeout",
             metavar="SECONDS",
@@ -89,6 +134,14 @@ def parser() -> ArgumentParser:
             default=60.0,
             help="host request timeout in seconds (default: 60)",
         )
-    for command in (record, inspect, hosts, capture, verify):
+    for command in (inspect, read, hosts, verify):
         command.add_argument("--json", action="store_true", help="write one JSON result or error")
+    for command in (record, capture):
+        output = command.add_mutually_exclusive_group()
+        output.add_argument("--json", action="store_true", help="write one JSON result or error")
+        output.add_argument(
+            "--events",
+            action="store_true",
+            help="write one JSON progress update per line, ending with the result or error",
+        )
     return result

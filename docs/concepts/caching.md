@@ -39,5 +39,10 @@ folder, so fresh hosts can use the same native computation cache.
 When `PYTHONPYCACHEPREFIX` is set, the copy links to the author's mirrored
 cache under that prefix.
 
+When the author's folder refuses the cache directory, as a read-only
+checkout does, the copy keeps a private cache that the host removes on
+exit. Computations then stay with that launch. Pass `--no-share-cache` or
+`share_cache=False` to choose a private cache for a writable folder.
+
 A recording remains readable after the host exits or the computation cache
 is cleared. Keep the complete recording directory to retain its states.

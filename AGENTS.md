@@ -27,16 +27,23 @@ Run focused checks while developing and finish with `make check`.
   the installed package. Workspace tooling selects the tested host release
   in the root `pyproject.toml`.
 - `packages/python/src/marimo_export/host/` owns discovery, connections,
-  run requests, media reads, control writes, and private notebook copies.
-  Check the host's operations and notebook grants before choosing how to
-  perform an operation. A denied native operation stays denied.
+  the core Host Protocol v1 client (`HostClient`), launcher protocols
+  (`HostLauncher`, `SubprocessLauncher`), capability driver resolution
+  (`HostAdapter`, `HostDrivers`: `inputs`, `overrides`, `values`, `resources`),
+  private notebook copies, and the built-in `MarimoAdapter`
+  (`marimo_export.host.marimo`), which binds only on a marimo host. Check
+  the host's identity, operations, and notebook grants before binding
+  drivers. A slot the notebook denies binds a `DeniedDriver`, and a slot the
+  host cannot serve binds an `UnsupportedDriver`. Either stays closed. The
+  bound `ResourceReader` owns the host's file reference conventions.
 - `recorder/` resolves named states and matrices against a baseline, applies
   inputs, captures settled results, restores inputs, and stages publication.
   Ordinary input edits require a notebook copy owned by the client.
-- `recording/` owns the Python records and reader. `packages/browser` owns
-  the browser reader. `packages/portable-json` implements the JavaScript
-  value contract shared with Python. The [recording specification](protocols/recording/README.md)
-  owns the wire shape and its shared fixtures.
+- `recording/` owns the Python records and reader. `packages/js`
+  (`@marimo-team/marimo-export`) owns the JavaScript/browser reader and the
+  `./portable-json` value contract shared with Python. The
+  [recording specification](protocols/recording/README.md) owns the wire shape
+  and its shared fixtures.
 - Applications own their displays, host grants, view configuration, and
   render services. Application data belongs in a dotted extension namespace
   on a manifest or state. Referenced extension media join the verified
@@ -62,6 +69,11 @@ Run focused checks while developing and finish with `make check`.
    permitted controls. Guard restoration against concurrent author edits.
    An owned host uses a private notebook-folder copy and cleans up its
    processes and temporary files when the context exits.
+6. Give an owner whose phase crosses an await, a timer, or a retry one
+   state field with its transitions in one place, not extra flags. Check
+   it with a state-machine test, as
+   [validation](development_docs/validation.md#property-and-state-machine-tests)
+   describes.
 
 ## Routing changes
 

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  type ExamplePublicationFileSystem,
-  type ExamplePublicationPaths,
-  publishExample,
+import { publishExample } from "./example-publication.ts";
+import type {
+  ExamplePublicationFileSystem,
+  ExamplePublicationPaths,
 } from "./example-publication.ts";
 
 const paths: ExamplePublicationPaths = {
@@ -48,7 +48,9 @@ void test("restores the current tree when staged publication fails", async () =>
   const failingOperations: ExamplePublicationFileSystem = {
     ...operations,
     async rename(source, destination) {
-      if (source === paths.staging) throw new Error("publish failed");
+      if (source === paths.staging) {
+        throw new Error("publish failed");
+      }
       await operations.rename(source, destination);
     },
   };

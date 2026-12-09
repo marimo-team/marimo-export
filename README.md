@@ -50,13 +50,11 @@ requires only `marimo-export` in Python or `@marimo-team/marimo-export` in a
 browser application.
 
 ```python
-import json
-
-from marimo_export.recording import open_recording
+from marimo_export import open_recording
 
 report = open_recording("dist/report")
 monthly = report.state("monthly")
-print(json.loads(report.media(monthly.reads["summary"].media)))
+print(monthly.read("summary").json())
 # {'days': 30, 'label': 'Last 30 days'}
 ```
 

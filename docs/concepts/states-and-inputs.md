@@ -7,7 +7,7 @@ description: "Understand baselines, aliases, and complete input vectors in a rec
 
 A **state** assigns one value to each input the recording varies. A report
 might name the vector `{"days": 7}` as `weekly`. After opening the recording,
-a reader can select the state by that name or resolve the complete vector.
+a reader can select the state by that name or by its complete input vector.
 
 The **baseline** is the state of the notebook when recording begins. A named
 row can leave values unspecified. The recorder fills them from that baseline,

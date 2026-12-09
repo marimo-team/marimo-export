@@ -9,7 +9,9 @@ const FOCUSABLE = [
 ].join(",");
 
 const setInert = (element: HTMLElement | null, active: boolean): void => {
-  if (element === null) return;
+  if (element === null) {
+    return;
+  }
   element.inert = active;
   if (active) {
     element.setAttribute("aria-hidden", "true");
@@ -19,10 +21,12 @@ const setInert = (element: HTMLElement | null, active: boolean): void => {
 };
 
 const setAttribute = (element: HTMLElement, name: string, value: string): void => {
-  if (element.getAttribute(name) !== value) element.setAttribute(name, value);
+  if (element.getAttribute(name) !== value) {
+    element.setAttribute(name, value);
+  }
 };
 
-const focusableChildren = (element: HTMLElement): HTMLElement[] =>
+const focusableChildren = (element: HTMLElement): Array<HTMLElement> =>
   Array.from(element.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
     (candidate) => candidate.getClientRects().length > 0 && candidate.closest("[inert]") === null,
   );
@@ -38,7 +42,9 @@ const normalizeSidebarGroups = (): void => {
     );
 
     const caret = item.querySelector<HTMLElement>(":scope > .caret");
-    if (caret === null) continue;
+    if (caret === null) {
+      continue;
+    }
     caret.removeAttribute("role");
     caret.removeAttribute("tabindex");
     caret.removeAttribute("aria-label");
@@ -60,7 +66,9 @@ const normalizeNavigationFlyouts = (): void => {
   ).entries()) {
     const button = flyout.querySelector<HTMLElement>(":scope > .button");
     const menu = flyout.querySelector<HTMLElement>(":scope > .menu");
-    if (button === null || menu === null) continue;
+    if (button === null || menu === null) {
+      continue;
+    }
 
     const menuId = menu.id || `vp-navigation-flyout-${index + 1}`;
     menu.id = menuId;
@@ -70,7 +78,9 @@ const normalizeNavigationFlyouts = (): void => {
 
 const normalizeAppearanceSwitch = (): void => {
   const appearance = document.querySelector<HTMLElement>(".VPSwitchAppearance[role='switch']");
-  if (appearance === null) return;
+  if (appearance === null) {
+    return;
+  }
   setAttribute(
     appearance,
     "aria-checked",
@@ -87,10 +97,14 @@ const normalizeSearch = (search: HTMLElement): void => {
 
   for (const item of search.querySelectorAll<HTMLElement>(".results > li")) {
     const result = item.querySelector<HTMLElement>(":scope > a.result");
-    if (result === null) continue;
+    if (result === null) {
+      continue;
+    }
 
     const index = result.dataset.index;
-    if (index === undefined) continue;
+    if (index === undefined) {
+      continue;
+    }
     setAttribute(item, "role", "presentation");
     item.removeAttribute("id");
     item.removeAttribute("aria-selected");
@@ -132,7 +146,9 @@ export const installAccessibilityEnhancements = (): void => {
 
     const search = document.querySelector<HTMLElement>("body > .VPLocalSearchBox");
     const searchIsOpen = search !== null;
-    if (searchIsOpen && !searchWasOpen) searchTrigger = lastApplicationFocus;
+    if (searchIsOpen && !searchWasOpen) {
+      searchTrigger = lastApplicationFocus;
+    }
     if (search !== null) {
       setAttribute(search, "role", "dialog");
       setAttribute(search, "aria-modal", "true");
@@ -202,7 +218,9 @@ export const installAccessibilityEnhancements = (): void => {
         const restoreFocus =
           document.activeElement instanceof Node && flyout?.contains(document.activeElement);
         flyoutButton.click();
-        if (restoreFocus) queueMicrotask(() => flyoutButton.focus());
+        if (restoreFocus) {
+          queueMicrotask(() => flyoutButton.focus());
+        }
         return;
       }
     }
@@ -220,7 +238,9 @@ export const installAccessibilityEnhancements = (): void => {
   document.addEventListener(
     "click",
     (event) => {
-      if (!(event instanceof MouseEvent) || event.detail === 0) return;
+      if (!(event instanceof MouseEvent) || event.detail === 0) {
+        return;
+      }
       const button =
         event.target instanceof Element
           ? event.target.closest<HTMLElement>(".VPNavBarMenuGroup > .button")

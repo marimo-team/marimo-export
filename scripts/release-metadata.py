@@ -8,7 +8,7 @@ from pathlib import Path
 version = subprocess.check_output(
     ["uv", "version", "--package", "marimo-export", "--frozen", "--short"], text=True
 ).strip()
-path = Path("packages/browser/package.json")
+path = Path("packages/js/package.json")
 data = json.loads(path.read_text(encoding="utf-8"))
 if "--sync" in sys.argv:
     data["version"] = version

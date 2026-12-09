@@ -6,8 +6,10 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
+from marimo_export import ReadSpec
 from marimo_export.host import HostClient, HostError, ValueMedia, open_host
-from marimo_export.recorder import ReadSpec, record
+from marimo_export.host.marimo import MarimoLauncher
+from marimo_export.recorder import record
 
 
 @pytest_asyncio.fixture
@@ -32,7 +34,10 @@ if __name__ == "__main__":
 """,
         encoding="utf-8",
     )
-    async with open_host(notebook, command=(sys.executable, "-m", "marimo")) as (host, (book,)):
+    async with open_host(notebook, launcher=MarimoLauncher((sys.executable, "-m", "marimo"))) as (
+        host,
+        (book,),
+    ):
         await host.start(book)
         await host.run_cells(book)
         yield host, book
@@ -52,7 +57,7 @@ async def test_recorded_json_read_preserves_large_integer_digits(
         widgets=False,
         reads={"id": ReadSpec("metrics", pointer="/id", accept=("application/json",))},
     )
-    assert recording.media(recording.default_state.reads["id"].media) == b"9223372036854775809"
+    assert recording.state().read("id").bytes == b"9223372036854775809"
 
 
 @pytest.mark.application

@@ -193,7 +193,7 @@
       "value": 14
     },
     {
-      "name": "returned-media-outside-accept",
+      "name": "accepted-outside-accept",
       "target": "state",
       "path": ["reads", "total", "accept"],
       "value": ["text/plain"]
@@ -233,6 +233,24 @@
       "target": "state",
       "path": ["notebook", 9, "data", "output", "execution_id"],
       "value": "missing"
+    },
+    {
+      "name": "execution-record-without-object",
+      "target": "state",
+      "path": ["notebook", 5, "data", "execution"],
+      "value": "c1"
+    },
+    {
+      "name": "execution-with-empty-id",
+      "target": "state",
+      "path": ["notebook", 5, "data", "execution", "id"],
+      "value": ""
+    },
+    {
+      "name": "execution-with-invalid-cell-owner",
+      "target": "state",
+      "path": ["notebook", 5, "data", "execution", "cell_id"],
+      "value": 7
     },
     {
       "name": "console-owned-by-unselected-cell",
@@ -300,6 +318,203 @@
           }
         }
       }
+    },
+    {
+      "name": "recorded-invalid-request",
+      "target": "state",
+      "path": ["read_problems"],
+      "value": {
+        "missing": {
+          "variable": "summary",
+          "variable_id": "e-7-summary",
+          "pointer": "/missing",
+          "accept": ["application/json"],
+          "revision": {
+            "execution_id": "e-7",
+            "update": 0
+          },
+          "problem": {
+            "type": "urn:marimo:problem:invalid-request",
+            "title": "Invalid request",
+            "status": 400,
+            "detail": "The read failed."
+          }
+        }
+      }
+    },
+    {
+      "name": "recorded-nondeterministic-read",
+      "target": "state",
+      "path": ["read_problems"],
+      "value": {
+        "missing": {
+          "variable": "summary",
+          "variable_id": "e-7-summary",
+          "pointer": "/missing",
+          "accept": ["application/json"],
+          "revision": {
+            "execution_id": "e-7",
+            "update": 0
+          },
+          "problem": {
+            "type": "urn:marimo:problem:nondeterministic",
+            "title": "Nondeterministic",
+            "status": 409,
+            "detail": "The read failed."
+          }
+        }
+      }
+    },
+    {
+      "name": "accepted-unlike-media-type",
+      "target": "state",
+      "path": ["reads", "total"],
+      "value": {
+        "variable": "summary",
+        "variable_id": "e-7-summary",
+        "pointer": "/total",
+        "accept": ["image/png", "application/json"],
+        "revision": {
+          "execution_id": "e-7",
+          "update": 0
+        },
+        "media": {
+          "mimetype": "application/json",
+          "sha256": "73475cb40a568e8da8a045ced110137e159f890ac4da883b6b17dc651b3a8049",
+          "size": 2
+        },
+        "accepted": "image/png"
+      }
+    },
+    {
+      "name": "wildcard-accepted-without-wildcard-preference",
+      "target": "state",
+      "path": ["reads", "total", "accepted"],
+      "value": "*/*"
+    },
+    {
+      "name": "read-without-accepted",
+      "target": "state",
+      "path": ["reads", "total"],
+      "value": {
+        "variable": "summary",
+        "variable_id": "e-7-summary",
+        "pointer": "/total",
+        "accept": ["application/json"],
+        "revision": {
+          "execution_id": "e-7",
+          "update": 0
+        },
+        "media": {
+          "mimetype": "application/json",
+          "sha256": "73475cb40a568e8da8a045ced110137e159f890ac4da883b6b17dc651b3a8049",
+          "size": 2
+        }
+      }
+    },
+    {
+      "name": "read-problem-with-an-accepted-entry",
+      "target": "state",
+      "path": ["read_problems"],
+      "value": {
+        "missing": {
+          "variable": "summary",
+          "variable_id": "e-7-summary",
+          "pointer": "/missing",
+          "accept": ["application/json"],
+          "accepted": "application/json",
+          "revision": {
+            "execution_id": "e-7",
+            "update": 0
+          },
+          "problem": {
+            "type": "urn:marimo:problem:not-found",
+            "title": "Not found",
+            "status": 404,
+            "detail": "The pointer selects no value."
+          }
+        }
+      }
+    },
+    {
+      "name": "unknown-read-field",
+      "target": "state",
+      "path": ["reads", "total", "unknown"],
+      "value": true
+    },
+    {
+      "name": "null-transform",
+      "target": "state",
+      "path": ["reads", "total", "transform"],
+      "value": null
+    },
+    {
+      "name": "transform-without-digest",
+      "target": "state",
+      "path": ["reads", "total", "transform"],
+      "value": {
+        "language": "python"
+      }
+    },
+    {
+      "name": "transform-with-source",
+      "target": "state",
+      "path": ["reads", "total", "transform"],
+      "value": {
+        "language": "python",
+        "sha256": "7fca1b25d7b12e9b3181993608da506c34e00b556bbcd1c7502787c310278741",
+        "source": "lambda summary: summary"
+      }
+    },
+    {
+      "name": "uppercase-transform-language",
+      "target": "state",
+      "path": ["reads", "total", "transform"],
+      "value": {
+        "language": "Python",
+        "sha256": "7fca1b25d7b12e9b3181993608da506c34e00b556bbcd1c7502787c310278741"
+      }
+    },
+    {
+      "name": "invalid-transform-digest",
+      "target": "state",
+      "path": ["reads", "total", "transform"],
+      "value": {
+        "language": "python",
+        "sha256": "abc"
+      }
+    },
+    {
+      "name": "missing-provenance-rules",
+      "target": "manifest",
+      "path": ["provenance"],
+      "value": {
+        "notebook_id": "n1",
+        "source": "report.py",
+        "document_etag": "document-1"
+      }
+    },
+    {
+      "name": "rules-without-language",
+      "target": "manifest",
+      "path": ["provenance", "rules"],
+      "value": [
+        {
+          "sha256": "cdc5e90208640a6a348ffa8428d8cdf5dba2b542972ee49e4e28b3a2dee21add"
+        }
+      ]
+    },
+    {
+      "name": "rules-with-filename",
+      "target": "manifest",
+      "path": ["provenance", "rules"],
+      "value": [
+        {
+          "language": "python",
+          "sha256": "cdc5e90208640a6a348ffa8428d8cdf5dba2b542972ee49e4e28b3a2dee21add",
+          "filename": "rules.py"
+        }
+      ]
     }
   ],
   "valid": [
@@ -354,12 +569,6 @@
       "target": "state",
       "path": ["widgets", "values"],
       "value": {}
-    },
-    {
-      "name": "native-media-accepted",
-      "target": "state",
-      "path": ["reads", "total", "accept"],
-      "value": ["text/plain", "*/*"]
     },
     {
       "name": "select-all-cells",
@@ -422,6 +631,346 @@
           }
         }
       }
+    },
+    {
+      "name": "recorded-not-acceptable-read",
+      "target": "state",
+      "path": ["read_problems"],
+      "value": {
+        "missing": {
+          "variable": "summary",
+          "variable_id": "e-7-summary",
+          "pointer": "/missing",
+          "accept": ["application/json"],
+          "revision": {
+            "execution_id": "e-7",
+            "update": 0
+          },
+          "problem": {
+            "type": "urn:marimo:problem:not-acceptable",
+            "title": "Not acceptable",
+            "status": 406,
+            "detail": "builtins:str has no representation as image/png. Fix: accept \"text/plain\"."
+          }
+        }
+      }
+    },
+    {
+      "name": "recorded-oversized-read",
+      "target": "state",
+      "path": ["read_problems"],
+      "value": {
+        "missing": {
+          "variable": "summary",
+          "variable_id": "e-7-summary",
+          "pointer": "/missing",
+          "accept": ["application/json"],
+          "revision": {
+            "execution_id": "e-7",
+            "update": 0
+          },
+          "problem": {
+            "type": "urn:marimo:problem:too-large",
+            "title": "Content too large",
+            "status": 413,
+            "detail": "Every acceptable representation exceeds the read limit."
+          }
+        }
+      }
+    },
+    {
+      "name": "display-answer-for-wildcard",
+      "target": "state",
+      "path": ["reads", "total"],
+      "value": {
+        "variable": "summary",
+        "variable_id": "e-7-summary",
+        "pointer": "/total",
+        "accept": ["text/plain", "*/*"],
+        "revision": {
+          "execution_id": "e-7",
+          "update": 0
+        },
+        "media": {
+          "mimetype": "application/json",
+          "sha256": "73475cb40a568e8da8a045ced110137e159f890ac4da883b6b17dc651b3a8049",
+          "size": 2
+        },
+        "accepted": "*/*"
+      }
+    },
+    {
+      "name": "display-answer-for-empty-accept",
+      "target": "state",
+      "path": ["reads", "total"],
+      "value": {
+        "variable": "summary",
+        "variable_id": "e-7-summary",
+        "pointer": "/total",
+        "accept": [],
+        "revision": {
+          "execution_id": "e-7",
+          "update": 0
+        },
+        "media": {
+          "mimetype": "application/json",
+          "sha256": "73475cb40a568e8da8a045ced110137e159f890ac4da883b6b17dc651b3a8049",
+          "size": 2
+        },
+        "accepted": "*/*"
+      }
+    },
+    {
+      "name": "transformed-read",
+      "target": "state",
+      "path": ["reads", "total", "transform"],
+      "value": {
+        "language": "python",
+        "sha256": "7fca1b25d7b12e9b3181993608da506c34e00b556bbcd1c7502787c310278741"
+      }
+    },
+    {
+      "name": "session-rules",
+      "target": "manifest",
+      "path": ["provenance", "rules"],
+      "value": [
+        {
+          "language": "python",
+          "sha256": "cdc5e90208640a6a348ffa8428d8cdf5dba2b542972ee49e4e28b3a2dee21add"
+        },
+        {
+          "language": "python",
+          "sha256": "1d7e85b7b20e7f71acc27b3e8e0ae3e4183b0e23ee240c802fecd4bb45391c0f"
+        }
+      ]
+    }
+  ],
+  "negotiate": [
+    {
+      "name": "first-acceptable-entry-wins",
+      "accept": ["image/png", "application/json"],
+      "offers": ["application/json", "image/png"],
+      "chosen": 1
+    },
+    {
+      "name": "later-entry-matches",
+      "accept": ["image/svg+xml", "application/json"],
+      "offers": ["application/json"],
+      "chosen": 0
+    },
+    {
+      "name": "wildcard-selects-the-display-answer",
+      "accept": ["*/*"],
+      "offers": ["application/json", "*/*"],
+      "chosen": 1
+    },
+    {
+      "name": "wildcard-skips-data-answers",
+      "accept": ["*/*"],
+      "offers": ["application/json"],
+      "chosen": null
+    },
+    {
+      "name": "concrete-type-skips-the-display-answer",
+      "accept": ["text/plain"],
+      "offers": ["*/*"],
+      "chosen": null
+    },
+    {
+      "name": "empty-accept-asks-for-display",
+      "accept": [],
+      "offers": ["application/json", "*/*"],
+      "chosen": 1
+    },
+    {
+      "name": "empty-accept-skips-data-answers",
+      "accept": [],
+      "offers": ["application/json"],
+      "chosen": null
+    },
+    {
+      "name": "earlier-wildcard-wins",
+      "accept": ["*/*", "application/json"],
+      "offers": ["application/json", "*/*"],
+      "chosen": 1
+    },
+    {
+      "name": "no-acceptable-offer",
+      "accept": ["image/png"],
+      "offers": ["application/json"],
+      "chosen": null
+    },
+    {
+      "name": "no-offers",
+      "accept": ["application/json"],
+      "offers": [],
+      "chosen": null
+    },
+    {
+      "name": "media-types-ignore-case",
+      "accept": ["Application/JSON"],
+      "offers": ["application/json"],
+      "chosen": 0
+    },
+    {
+      "name": "offers-ignore-case",
+      "accept": ["application/json"],
+      "offers": ["Application/JSON"],
+      "chosen": 0
+    },
+    {
+      "name": "type-range-matches-nothing",
+      "accept": ["image/*"],
+      "offers": ["image/png"],
+      "chosen": null
+    },
+    {
+      "name": "parameters-match-nothing",
+      "accept": ["application/json; charset=utf-8"],
+      "offers": ["application/json"],
+      "chosen": null
+    },
+    {
+      "name": "repeated-offer-chooses-the-first",
+      "accept": ["application/json"],
+      "offers": ["*/*", "application/json", "application/json"],
+      "chosen": 1
+    }
+  ],
+  "text": [
+    {
+      "media_type": "text/plain",
+      "text": true
+    },
+    {
+      "media_type": "text/html",
+      "text": true
+    },
+    {
+      "media_type": "TEXT/CSV",
+      "text": true
+    },
+    {
+      "media_type": "application/json",
+      "text": true
+    },
+    {
+      "media_type": "application/vnd.vegalite.v5+json",
+      "text": true
+    },
+    {
+      "media_type": "application/problem+json",
+      "text": true
+    },
+    {
+      "media_type": "image/svg+xml",
+      "text": true
+    },
+    {
+      "media_type": "application/xml",
+      "text": true
+    },
+    {
+      "media_type": "application/javascript",
+      "text": true
+    },
+    {
+      "media_type": "application/vnd.marimo+error",
+      "text": true
+    },
+    {
+      "media_type": "application/vnd.marimo+mimebundle",
+      "text": true
+    },
+    {
+      "media_type": "application/vnd.marimo+traceback",
+      "text": true
+    },
+    {
+      "media_type": "image/png",
+      "text": false
+    },
+    {
+      "media_type": "application/pdf",
+      "text": false
+    },
+    {
+      "media_type": "application/vnd.apache.arrow.stream",
+      "text": false
+    },
+    {
+      "media_type": "application/octet-stream",
+      "text": false
+    },
+    {
+      "media_type": "application/x-npy",
+      "text": false
+    },
+    {
+      "media_type": "application/vnd.marimo+widget",
+      "text": false
+    }
+  ],
+  "replay": [
+    {
+      "name": "recorded-answer-without-preferences",
+      "read": "total",
+      "accept": null,
+      "answer": "media"
+    },
+    {
+      "name": "data-answer-for-its-type",
+      "read": "total",
+      "accept": ["image/png", "application/json"],
+      "answer": "media"
+    },
+    {
+      "name": "data-answer-refuses-display",
+      "read": "total",
+      "accept": ["image/png", "*/*"],
+      "answer": "not-acceptable",
+      "available": ["application/json"]
+    },
+    {
+      "name": "display-answer-for-empty-preferences",
+      "read": "display",
+      "accept": [],
+      "answer": "media"
+    },
+    {
+      "name": "display-answer-refuses-its-media-type",
+      "read": "display",
+      "accept": ["text/plain"],
+      "answer": "not-acceptable",
+      "available": ["*/*"]
+    },
+    {
+      "name": "problem-for-its-first-preference",
+      "read": "missing",
+      "accept": ["application/json"],
+      "answer": "read-problem",
+      "available": []
+    },
+    {
+      "name": "problem-for-a-later-preference",
+      "read": "missing",
+      "accept": ["image/png", "text/plain"],
+      "answer": "read-problem",
+      "available": []
+    },
+    {
+      "name": "problem-refuses-other-types",
+      "read": "missing",
+      "accept": ["*/*"],
+      "answer": "not-acceptable",
+      "available": []
+    },
+    {
+      "name": "problem-without-preferences",
+      "read": "missing",
+      "accept": null,
+      "answer": "read-problem",
+      "available": []
     }
   ]
 }

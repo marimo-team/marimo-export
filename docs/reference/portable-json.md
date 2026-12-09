@@ -11,19 +11,21 @@ arrays, and string-keyed objects that preserve their meaning across Python and
 JavaScript.
 
 The Python package publishes runtime conversion and canonical encoding through
-`marimo_export.wire`. The browser package publishes the matching TypeScript
-recording data and applies the value checks to its manifest, state documents,
-and input vectors.
+`marimo_export.wire`. The JavaScript package `@marimo-team/marimo-export`
+applies the same value checks to recording manifests, state documents, and
+input vectors, and exports the parser, converter, limits, and types from
+`@marimo-team/marimo-export/portable-json`.
 
 ## Value contract
 
 ```ts
-import type { StateEntry } from "@marimo-team/marimo-export";
+import type { StateDescriptor } from "@marimo-team/marimo-export";
+import { portableJsonObject } from "@marimo-team/marimo-export/portable-json";
 
-const inputs: StateEntry["inputs"] = {
+const inputs: StateDescriptor["inputs"] = portableJsonObject({
   symbols: ["AAPL", "MSFT"],
   window: 30,
-};
+});
 ```
 
 The following values belong to the portable domain.

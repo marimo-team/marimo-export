@@ -1,0 +1,63 @@
+{
+  "name": "@marimo-team/marimo-export",
+  "version": "0.2.2",
+  "description": "Read and verify finite-state notebook recordings in JavaScript and browser applications",
+  "homepage": "https://marimo-team.github.io/marimo-export/",
+  "bugs": {
+    "url": "https://github.com/marimo-team/marimo-export/issues"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/marimo-team/marimo-export.git",
+    "directory": "packages/js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./portable-json": "./src/portable-json/index.ts",
+    "./internal/read-program": "./src/read-program.ts",
+    "./internal/read-program.py": "./dist/read-program.py",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.mts",
+        "import": "./dist/index.mjs"
+      },
+      "./portable-json": {
+        "types": "./dist/portable-json.d.mts",
+        "import": "./dist/portable-json.mjs"
+      },
+      "./internal/read-program": {
+        "types": "./dist/read-program.d.mts",
+        "import": "./dist/read-program.mjs"
+      },
+      "./internal/read-program.py": "./dist/read-program.py",
+      "./package.json": "./package.json"
+    },
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "check": "vp check",
+    "prepack": "vp pack",
+    "test": "vp test",
+    "test:package": "vp pack && pnpm run test:workspace && node tests/packed-install.mjs",
+    "test:workspace": "node tests/clean-workspace.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "picomatch": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:",
+    "yaml": "catalog:"
+  }
+}

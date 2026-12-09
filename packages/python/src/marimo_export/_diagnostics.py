@@ -64,6 +64,15 @@ def record_cleanup_failure(
     )
 
 
+def carry_cleanup_failures(
+    source: BaseException, target: BaseException, *, secrets: Iterable[str] = ()
+) -> None:
+    """Attach the cleanup diagnostics of `source` to `target` as well, redacting `secrets`."""
+
+    carried = tuple(safe_diagnostic(item, secrets=secrets) for item in cleanup_failures(source))
+    setattr(target, _CLEANUP_FAILURES_ATTRIBUTE, (*cleanup_failures(target), *carried))
+
+
 def cleanup_failures(error: BaseException) -> tuple[str, ...]:
     """Return cleanup diagnostics attached while preserving the primary failure."""
 
@@ -96,6 +105,7 @@ def _ascii_prefix(value: str, maximum_chars: int) -> str:
 
 
 __all__ = [
+    "carry_cleanup_failures",
     "cleanup_failures",
     "record_cleanup_failure",
     "redact_credentials",

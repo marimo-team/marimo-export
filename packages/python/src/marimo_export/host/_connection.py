@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Generator
 from contextlib import asynccontextmanager, contextmanager
 
 import anyio
@@ -12,7 +12,11 @@ from marimo_export._json import JsonObject
 
 
 class HostError(Exception):
-    """A host problem or a failure reading the protocol."""
+    """A host problem or a failure reading the protocol.
+
+    `status` is the HTTP status of the problem. With `problem`, it is the
+    problem's integer `status`.
+    """
 
     def __init__(
         self,
@@ -23,6 +27,11 @@ class HostError(Exception):
         problem: JsonObject | None = None,
     ):
         super().__init__(message)
+        stated = None if problem is None else problem.get("status")
+        if type(stated) is int:
+            if status is not None and status != stated:
+                raise ValueError("A host error's status must equal its problem's status.")
+            status = stated
         self.code = code
         self.status = status
         self.problem = problem
@@ -87,7 +96,7 @@ class Connection:
         self._closing = False
 
     @contextmanager
-    def _acquiring(self) -> Iterator[None]:
+    def _acquiring(self) -> Generator[None, None, None]:
         if self._closing:
             raise closed()
         done = anyio.Event()
@@ -102,7 +111,7 @@ class Connection:
             raise closed()
 
     @asynccontextmanager
-    async def stream(self, request: httpx.Request) -> AsyncIterator[httpx.Response]:
+    async def stream(self, request: httpx.Request) -> AsyncGenerator[httpx.Response, None]:
         response = None
         try:
             with self._acquiring():

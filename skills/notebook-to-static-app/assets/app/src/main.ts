@@ -1,13 +1,12 @@
-import {
-  openRecording,
-  type RecordedState,
-  type Recording,
-} from "@marimo-team/marimo-export/recording";
+import { openRecording } from "@marimo-team/marimo-export";
+import type { State } from "@marimo-team/marimo-export";
 
 import "./style.css";
 
 const app = document.querySelector<HTMLElement>("#app");
-if (!app) throw new Error("The application needs a root element.");
+if (!app) {
+  throw new Error("The application needs a root element.");
+}
 
 async function imageData(bytes: Uint8Array, mimetype: string): Promise<string> {
   const file = new FileReader();
@@ -21,14 +20,19 @@ async function imageData(bytes: Uint8Array, mimetype: string): Promise<string> {
 
 async function cellOutput(
   data: unknown,
-  state: RecordedState,
-  recording: Recording,
+  state: State,
   signal: AbortSignal,
 ): Promise<HTMLElement | undefined> {
-  if (typeof data !== "object" || data === null || !("media" in data)) return;
+  if (typeof data !== "object" || data === null || !("media" in data)) {
+    return;
+  }
   const media = data.media;
-  if (typeof media !== "object" || media === null || !("data" in media)) return;
-  if (typeof media.data !== "string" || !("mimetype" in media)) return;
+  if (typeof media !== "object" || media === null || !("data" in media)) {
+    return;
+  }
+  if (typeof media.data !== "string" || !("mimetype" in media)) {
+    return;
+  }
 
   if (media.mimetype === "text/html") {
     const body = document.createElement("template");
@@ -36,12 +40,10 @@ async function cellOutput(
     await Promise.all(
       Array.from(body.content.querySelectorAll("img[src]"), async (img) => {
         const src = img.getAttribute("src")!.replace(/^(?:\.\/|\/)/, "");
-        const file = Object.hasOwn(state.files, src) ? state.files[src] : undefined;
-        if (file && file.mimetype.startsWith("image/")) {
-          img.setAttribute(
-            "src",
-            await imageData(await recording.media(file, { signal }), file.mimetype),
-          );
+        const fileMeta = state.fileMeta(src);
+        if (fileMeta && fileMeta.mimetype.startsWith("image/")) {
+          const file = await state.file(src, { signal });
+          img.setAttribute("src", await imageData(file.bytes, file.mimetype));
         }
       }),
     );
@@ -68,11 +70,11 @@ async function start(root: HTMLElement) {
   heading.textContent = document.title;
   const selector = document.createElement("select");
   selector.setAttribute("aria-label", "State");
-  for (const state of recording.manifest.states) {
+  for (const state of recording.states) {
     const option = document.createElement("option");
     option.value = state.names[0]!;
     option.textContent = option.value;
-    option.selected = state.names.includes(recording.manifest.default);
+    option.selected = state.names.includes(recording.defaultState);
     selector.add(option);
   }
   const content = document.createElement("section");
@@ -85,54 +87,67 @@ async function start(root: HTMLElement) {
     active = controller;
     const { signal } = controller;
     try {
-      const state: RecordedState = await recording.state(name, { signal });
+      const state: State = await recording.state(name, { signal });
       const next = document.createDocumentFragment();
       const displays = await Promise.all(
-        state.notebook
-          .filter((event) => event.kind === "output")
-          .map((event) => cellOutput(event.data.output, state, recording, signal)),
+        state
+          .snapshot()
+          .events.filter((event) => event.kind === "output")
+          .map((event) => cellOutput(event.data.output, state, signal)),
       );
       for (const item of displays) {
-        if (item) next.append(item);
+        if (item) {
+          next.append(item);
+        }
       }
-      for (const [alias, read] of Object.entries(state.reads)) {
+      for (const alias of state.readNames) {
+        const meta = state.readMeta(alias);
+        if (!meta) {
+          continue;
+        }
         const label = document.createElement("h2");
         label.textContent = alias;
         next.append(label);
-        if (read.media.mimetype === "application/json" || read.media.mimetype.startsWith("text/")) {
-          const bytes = await recording.media(read.media, { signal });
+        if (meta.media.mimetype === "application/json" || meta.media.mimetype.startsWith("text/")) {
+          const value = await state.read(alias, { signal });
           const text = document.createElement("pre");
-          text.textContent = new TextDecoder().decode(bytes);
+          text.textContent = value.text();
           next.append(text);
         } else {
           const button = document.createElement("button");
-          button.textContent = `Download ${read.media.mimetype}`;
+          button.textContent = `Download ${meta.media.mimetype}`;
           button.addEventListener("click", async () => {
             try {
-              const bytes = await recording.media(read.media, { signal });
+              const value = await state.read(alias, { signal });
               signal.throwIfAborted();
-              const blob = new Blob([new Uint8Array(bytes)], { type: read.media.mimetype });
+              const blob = new Blob([new Uint8Array(value.bytes)], { type: value.mimetype });
               const link = document.createElement("a");
               link.href = URL.createObjectURL(blob);
               link.download = alias;
               link.click();
               setTimeout(() => URL.revokeObjectURL(link.href), 0);
             } catch (error) {
-              if (!signal.aborted) button.textContent = String(error);
+              if (!signal.aborted) {
+                button.textContent = String(error);
+              }
             }
           });
           next.append(button);
         }
       }
       signal.throwIfAborted();
-      if (!next.childNodes.length) next.append("This state has no displayable results.");
+      if (!next.childNodes.length) {
+        next.append("This state has no displayable results.");
+      }
       content.replaceChildren(next);
     } catch (error) {
-      if (!signal.aborted) content.textContent = String(error);
+      if (!signal.aborted) {
+        content.textContent = String(error);
+      }
     }
   }
   selector.addEventListener("change", () => void render(selector.value));
-  await render(recording.manifest.default);
+  await render(recording.defaultState);
 }
 
 void start(app).catch((error: unknown) => {

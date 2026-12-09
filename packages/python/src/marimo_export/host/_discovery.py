@@ -41,7 +41,12 @@ class _Record(_Header):
     token: str
 
 
-def _directory(environment: Mapping[str, str] | None = None) -> Path:
+def hosts_directory(environment: Mapping[str, str] | None = None) -> Path:
+    """marimo's `hosts-v1` directory for a process with `environment`.
+
+    It resolves `XDG_STATE_HOME` and `HOME`, or `USERPROFILE` on Windows,
+    from `environment`, or from this process's environment when None.
+    """
     env = os.environ if environment is None else environment
     if os.name == "posix":
         import pwd
@@ -126,13 +131,13 @@ def _headers(
 
 
 def _require_v1(header: _Header) -> None:
-    from ._client import TESTED_HOST, HostError
+    from ._client import HostError
 
     if header.version != 1:
         raise HostError(
             "unsupported-protocol",
             f"The owned host published protocol version {header.version}. "
-            f"Expected host protocol v1. {TESTED_HOST}",
+            "Expected host protocol v1.",
         )
 
 
@@ -184,7 +189,16 @@ def owned_records(directory: Path, pids: Collection[int]) -> Iterator[HostRecord
                 _require_v1(header)
 
 
-def discover_hosts(*, directory: Path | None = None) -> tuple[HostRecord, ...]:
-    """Read validated host records in marimo's hosts-v1 directory or in `directory`."""
+def discover_hosts(
+    *, directory: Path | None = None, environment: Mapping[str, str] | None = None
+) -> tuple[HostRecord, ...]:
+    """Read validated host records in marimo's hosts-v1 directory or in `directory`.
 
-    return tuple(_records(_directory() if directory is None else directory))
+    `environment` resolves marimo's state directory from its `XDG_STATE_HOME`
+    and `HOME`, or `USERPROFILE` on Windows, in place of this process's
+    environment.
+    """
+
+    if directory is not None and environment is not None:
+        raise ValueError("Pass either directory or environment.")
+    return tuple(_records(hosts_directory(environment) if directory is None else directory))

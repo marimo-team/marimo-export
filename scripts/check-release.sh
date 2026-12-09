@@ -28,7 +28,7 @@ npm_versions="$(
 	node -e '
 const { readFileSync } = require("node:fs");
 for (const path of [
-  "packages/browser/package.json",
+  "packages/js/package.json",
 ]) {
   process.stdout.write(`${JSON.parse(readFileSync(path, "utf8")).version}\n`);
 }

@@ -1,6 +1,6 @@
 {
   "repository": "marimo-team/marimo-export",
-  "files": ["packages/python/pyproject.toml", "uv.lock", "packages/browser/package.json"],
+  "files": ["packages/python/pyproject.toml", "uv.lock", "packages/js/package.json"],
   "command": ["./scripts/release.sh"],
   "docs": "RELEASING.md",
   "checks": [["uv", "lock", "--check"]],

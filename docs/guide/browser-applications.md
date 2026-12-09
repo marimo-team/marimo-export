@@ -22,8 +22,7 @@ import { openRecording } from "@marimo-team/marimo-export";
 
 const recording = await openRecording(new URL("./recording/", document.baseURI));
 const monthly = await recording.state("monthly");
-const bytes = await recording.media(monthly.reads.summary.media);
-const summary = JSON.parse(new TextDecoder().decode(bytes));
+const summary = (await monthly.read("summary")).json() as { label: string };
 const heading = document.createElement("h1");
 heading.textContent = summary.label;
 document.body.append(heading);
@@ -37,12 +36,13 @@ permitted to fetch the recording if the files are hosted elsewhere.
 
 ## Change state
 
-Populate a control from `recording.manifest.states`. To resolve a complete
-input vector, call `await recording.state({days: 7})`. The reader fetches the matching state document.
+Populate a control from `recording.states`. To select a complete input
+vector, call `await recording.state({ days: 7 })`. The reader fetches the
+matching state document.
 
 When a second selection arrives before the first finishes, abort the first
 request with an [AbortController](https://developer.mozilla.org/en-US/docs/Web/API/AbortController).
-Pass its `signal` to both `state()` and `media()` and check it before
+Pass its `signal` to both `state()` and `read()` and check it before
 updating the page. Your application owns presentation, decoder choice,
 and cleanup.
 

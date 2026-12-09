@@ -7,10 +7,10 @@ retrieve the stored representations after the notebook closes.
 
 Start at [`recording.json`](fixtures/report/recording.json). In this fixture the
 `weekly` state has `{"days":7}` as its complete input vector. Its
-[state document](fixtures/report/states/66a4bfbc82fe5e82d6c25ddf8853ee08b895ccbdc67772d82cc6972fd669dc6c.json)
+[state document](fixtures/report/states/f494263b7ad79d63a4dabc7e738bbdbb2fb019e82d30a76ad792d77f71fd2f87.json)
 contains both rendered output and a read named `total`. The read selected
-`/total` from the variable `summary` as `application/json`. Its media file
-contains the two UTF-8 bytes [`42`](fixtures/report/media/73475cb40a568e8da8a045ced110137e159f890ac4da883b6b17dc651b3a8049).
+`/total` from the variable `summary` and accepted `application/json`. Its
+media file contains the two UTF-8 bytes [`42`](fixtures/report/media/73475cb40a568e8da8a045ced110137e159f890ac4da883b6b17dc651b3a8049).
 
 ## Directory layout
 
@@ -38,19 +38,31 @@ reference the same bytes.
 
 ## Manifest
 
-| Field        | Value                                                                                                                                      |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `version`    | Integer `1`                                                                                                                                |
-| `provenance` | Object with host notebook ID `notebook_id`, source label `source` (string or null), and document identity `document_etag` (string or null) |
-| `catalog`    | Ordered snapshot of host catalog events                                                                                                    |
-| `inputs`     | Map of input name to `"control"` or `"ordinary"`                                                                                           |
-| `states`     | Nonempty array of state entries                                                                                                            |
-| `default`    | One of the recorded state aliases                                                                                                          |
-| `outputs`    | Cell output selection, either `"all"` or an array of distinct nonempty host cell IDs                                                       |
-| `extensions` | Application records shared across states                                                                                                   |
+| Field        | Value                                                                                                                                               |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`    | Integer `1`                                                                                                                                         |
+| `provenance` | Object with host notebook ID `notebook_id`, source label `source` (string or null), document identity `document_etag` (string or null), and `rules` |
+| `catalog`    | Ordered snapshot of host catalog events                                                                                                             |
+| `inputs`     | Map of input name to `"control"` or `"ordinary"`                                                                                                    |
+| `states`     | Nonempty array of state entries                                                                                                                     |
+| `default`    | One of the recorded state aliases                                                                                                                   |
+| `outputs`    | Cell output selection, either `"all"` or an array of distinct nonempty host cell IDs                                                                |
+| `extensions` | Application records shared across states                                                                                                            |
 
-Each state entry has `names` (a nonempty array of aliases), `inputs` (a
-complete input vector), and `state` (a blob reference). Each alias belongs to
+`rules` lists the rules sources the recorder applied to every read, in session
+order, as source identities. An empty array means the reads used the default
+rules. A source identity has two fields: `language`, a lowercase name matching
+`[a-z][a-z0-9_+-]{0,31}` such as `python`, and `sha256`, the digest of the
+canonical JSON object of the source's fields. A rules digest covers
+`language` and `source`. A transform digest covers `call`, `language`, and
+`source`. The recording stores no source code. The
+[values-only fixture](fixtures/values-only/recording.json) applied one rules
+module.
+
+An input name is any nonempty string, such as a host variable name in the
+notebook's language. Each state entry has `names` (a nonempty array of
+aliases), `inputs` (a complete input vector), and `state` (a blob
+reference). Each alias belongs to
 exactly one entry. Each vector contains precisely the keys in the manifest's
 `inputs`. Vectors must be distinct under portable JSON equality. Object key
 order has no effect on selection. The fixture has two aliases for its first
@@ -74,15 +86,19 @@ empty output or have no output item at all.
 To interpret an explicit selection, pair each `output` or `console`
 item's `execution_id` with its retained `execution` record. That execution
 must identify one authored `cell_id` in `outputs`. Reject an item whose
-owner is absent, ambiguous, or outside the selection. The report fixture
+owner is absent, ambiguous, or outside the selection. Each `execution`
+record in the state needs a nonempty `id` and a `cell_id` that is a
+nonempty cell ID or null. Reject a state with any other execution record,
+even one that owns no items. The report fixture
 selects `["c2"]`. Its snapshots still describe the slider in `c1`, and
 retain the rendered report produced by `c2`.
 
 Use `[]` to record named variable reads and structural records without
 capturing any output or console items. The
 [values-only fixture](fixtures/values-only/recording.json) retains both cells
-and the named read `total`. The read has independent media and can select
-any accessible variable. Preserve inline output data in the host's recorded
+and the named reads `total`, `doubled`, and `display`, plus the read problem
+`missing`. Each read has independent media and can select any accessible
+variable. Preserve inline output data in the host's recorded
 event shape, including large media and embedded HTML.
 
 ## State document
@@ -129,20 +145,83 @@ Preserve model payloads for the renderer that understands them.
 | `variable`    | Name of the notebook variable                                                                                                 |
 | `variable_id` | Host variable item ID at the time of the read                                                                                 |
 | `pointer`     | [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) selecting part of the variable, or an empty string for the whole value |
+| `transform`   | Optional source identity of the transform applied after the pointer                                                           |
 | `accept`      | Array of media preferences in request order                                                                                   |
+| `accepted`    | The entry of `accept` that produced the answer, or `*/*` when `accept` is empty                                               |
 | `revision`    | Object with the binding's `execution_id` and nonnegative integer `update`                                                     |
 | `media`       | Media reference for the accepted representation                                                                               |
 
 The pointer is at most 4,096 UTF-8 bytes long with at most 64 reference
-tokens. Accept at most 32 distinct preferences. An empty list requests native
-rendering. A preference can be a concrete media type or `*/*`. A nonempty
-list must include the returned `media.mimetype` or the wildcard `*/*`.
+tokens. Accept at most 32 distinct preferences. A preference can be a
+concrete media type or `*/*`. A concrete type asks for data under the
+session's rules. `*/*` and an empty list ask for the notebook's display
+form. A read without a transform omits `transform`.
 
-A read problem has the same variable binding, pointer, preferences, and
+`accepted` records which preference answered. A concrete `accepted` equals
+`media.mimetype`. `accepted` of `*/*` marks a display answer, whose media can
+have any type, including `application/json`. In the values-only fixture,
+`display` requested `[]` and recorded `text/plain` display media with
+`accepted` of `*/*`. Its `doubled` read applied a transform and recorded
+its source identity in `transform`.
+
+A read problem has the same variable, pointer, transform, preferences, and
 revision as a successful read. Its `problem` field takes the place of
-`media` and carries a nonempty `type` and `title`, a `status` of 400, 404,
-406, or 409, and an optional string `detail`. A read name may appear
-in one map per state. A variable absent from the state has no read entry.
+`accepted` and `media` and carries a nonempty `type` and `title`, a `status`
+from the read problem table below, and an optional string `detail`. A read
+name may appear in one map per state. A variable absent from the state has
+no read entry.
+
+### Read problems
+
+A recorded problem is a property of the value in that state. A failure of
+the setup, such as its sources, determinism, or permissions, fails the
+export. The status of a host's problem answer decides which one it is:
+
+| Status        | Kind                                                                                                                                                                 | Recorded                                            |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| 404           | The variable is not defined in this state, or the pointer selects nothing                                                                                            | yes                                                 |
+| 406           | No accept entry has a representation of the value (including a nested value with no data rule), with `available` and `fix` live                                      | yes                                                 |
+| 413           | Every acceptable representation exceeds the size limit                                                                                                               | yes                                                 |
+| anything else | Invalid request or source (400), forbidden (403), nondeterministic (409), a raising transform or caller rule, unsupported operation (501), transport or host failure | no, the capture fails and the prior recording stays |
+
+A recorder records a problem only when the host answered with a problem
+object, and keeps the host's `type`, `title`, and `status`. A live problem
+can also name the failing `path` and a `fix`. The recorded `detail` keeps
+the host's detail and adds `Path: <path>.` and `Fix: <fix>.` for each one
+the detail does not already contain. For example, a string read as
+`image/png` records the detail
+`builtins:str has no representation as image/png. Fix: accept "text/plain".`
+A reader rejects a recorded problem with any other status.
+
+### Replay by media preference
+
+A reader answers a named read with its recorded answer. A caller can also
+pass its own media preferences. The reader then negotiates them against the
+offers of the recorded answer. A successful read offers its `accepted`
+entry. A read problem offers every entry of its `accept`, or `*/*` when
+`accept` is empty.
+
+1. Walk the preferences in order. An empty list means `["*/*"]`.
+2. A concrete type matches an equal offer. `*/*` matches only an offer of
+   `*/*`. Entries compare case-insensitively. Type ranges such as `image/*`
+   and media type parameters match nothing.
+3. A matching successful read returns its media. A matching read problem
+   replays as that problem, with an empty `available` list.
+4. No match is `not-acceptable` (status 406), even for a read that recorded
+   a problem. It lists the `accepted` entry of a successful read as
+   available. A read problem makes no type available, so its list is empty.
+
+A display answer never answers a data request. In the values-only fixture,
+`display` answers `["*/*"]` and refuses `["text/plain"]` even though its
+media is `text/plain`. Its `missing` problem was recorded for
+`["application/json", "text/plain"]`, so it replays for either type and
+refuses `["*/*"]` with no available type. The `replay` cases in
+[`cases.json`](cases.json) pin these outcomes for both readers.
+
+Both readers export this choice as a pure function over a list of offers,
+each an `accepted` entry. `negotiate(accept, offers)` returns the index of
+the chosen offer, or no index. A server that holds several answers for one
+read can pass all their `accepted` entries.
 
 A media reference is a blob reference with a concrete `mimetype` of the
 form `type/subtype`. Each part matches `[a-z0-9][a-z0-9!#$&^_.+-]{0,126}`
@@ -151,6 +230,12 @@ each hold a nonnegative safe integer or null. The bytes use the representation
 identified by the [media type](https://www.rfc-editor.org/rfc/rfc6838).
 Decode the report's `total` as JSON. A reader of an Arrow stream would pass
 the verified bytes to an Arrow stream decoder.
+
+UTF-8 text media types are `text/*`, JSON and XML types with their `+json`
+and `+xml` suffixes, `application/javascript`, and marimo's
+`application/vnd.marimo+error`, `application/vnd.marimo+mimebundle`, and
+`application/vnd.marimo+traceback`. Other types are bytes. Both readers
+export this rule.
 
 A logical path in `files` names a notebook resource, such as
 `public/trend.svg`. Look up that path in the current state's `files` and
@@ -221,3 +306,12 @@ The [shared validity table](cases.json) groups rejected mutations under
 in the designated manifest or first state. When writing a changed state back
 as a test input, update the manifest's reference to its new bytes so the test
 exercises the changed field.
+
+The same file pins the media type rules. Each `negotiate` case gives
+`accept`, `offers`, and the `chosen` offer index or `null`. Each `text` case
+gives a `media_type` and whether it is UTF-8 `text`.
+Each `replay` case reads the named `read` of the
+[values-only fixture](fixtures/values-only/) with `accept`, or without
+preferences when `accept` is `null`. Its `answer` is `media`,
+`read-problem`, or `not-acceptable`, and a `read-problem` or `not-acceptable`
+case lists the `available` entries.

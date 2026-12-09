@@ -75,6 +75,9 @@ jobs:
       - name: Type-check
         run: make typecheck
 
+      - name: Check the export lifecycle model
+        run: pnpm --filter ./tests/model-check --fail-if-no-match test
+
   test-python:
     name: Python ${{ matrix.python-version }} / ${{ matrix.os }}
     needs: changes
@@ -162,6 +165,12 @@ jobs:
 
       - name: Set up JavaScript workspace
         uses: ./.github/actions/setup-js
+
+      # The read program tests run the packaged program in the locked Python environment.
+      - name: Set up uv
+        uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          enable-cache: true
 
       - name: Test frontend
         run: >-

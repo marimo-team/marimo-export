@@ -235,7 +235,7 @@ def _validate_requires_python(value: str) -> str:
 
 
 def _export_root(candidate: Path, *, required: bool) -> Path | None:
-    browser = candidate / "packages/browser/package.json"
+    browser = candidate / "packages/js/package.json"
     python = candidate / "packages/python/pyproject.toml"
     if browser.is_file() and python.is_file():
         return candidate

@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
-import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Literal, Protocol
 
@@ -14,24 +11,32 @@ import anyio
 import msgspec
 
 from marimo_export._json import JsonObject, canonical_bytes
-from marimo_export.host import Control as LiveControl
-from marimo_export.host import HostClient, HostError, HostEvent, MediaHandle
-from marimo_export.recording import (
+from marimo_export.host import (
     Control,
-    Event,
-    Extension,
-    Media,
-    ReadProblem,
+    HostClient,
+    HostDrivers,
+    HostError,
+    HostEvent,
+    InputSnapshot,
+    MediaHandle,
+    require_driver,
+)
+from marimo_export.operation import DETACHED, Export
+from marimo_export.recording import Extension, Media, RecordingLimits
+from marimo_export.recording._model import (
+    ControlRecord,
+    EventRecord,
+    ReadProblemRecord,
     RecordedRead,
     RecordedReadProblem,
     RecordedState,
-    RecordingLimits,
-    Revision,
-    WidgetState,
+    RevisionRecord,
+    SourceRecord,
+    WidgetRecord,
 )
-from marimo_export.values import Size, normalize_accept
+from marimo_export.values import ReadSpec, Rules, Transform, is_text
 
-from ._files import data_files, media_files, text_media
+from ._controls import media_controls
 
 _KINDS = (
     "notebook",
@@ -46,12 +51,25 @@ _KINDS = (
     "input",
 )
 _ITEMS = frozenset({"output", "console", "input", "variable"})
-_READ_PROBLEM_STATUS = {
-    "invalid-request": 400,
-    "not-found": 404,
-    "not-acceptable": 406,
-    "conflict": 409,
-}
+# The read problem table of the recording specification: a missing value, no
+# acceptable representation, and every acceptable representation too large
+# are properties of the value in that state. Every other failure fails the
+# capture.
+_RECORDED_STATUSES = frozenset({404, 406, 413})
+
+
+def _recorded_problem(problem: JsonObject) -> ReadProblemRecord:
+    """Keep a problem's type, title, and status, and fold its path and fix into the detail."""
+    detail = problem.get("detail")
+    parts = [detail] if isinstance(detail, str) and detail else []
+    for label, key in (("Path", "path"), ("Fix", "fix")):
+        value = problem.get(key)
+        if isinstance(value, str) and value and all(value not in part for part in parts):
+            parts.append(f"{label}: {value}.")
+    recorded = {key: problem[key] for key in ("type", "title", "status")}
+    if parts:
+        recorded["detail"] = " ".join(parts)
+    return msgspec.convert(recorded, type=ReadProblemRecord)
 
 
 class _Writer(Protocol):
@@ -63,36 +81,10 @@ class _Writer(Protocol):
     ) -> Media: ...
 
 
-@dataclass(frozen=True, slots=True)
-class ReadSpec:
-    """A bound variable, an optional JSON Pointer and ordered representation preferences."""
-
-    variable: str
-    pointer: str = ""
-    accept: tuple[str, ...] = ()
-    size: Size | None = None
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.variable, str) or not self.variable:
-            raise ValueError("A read needs a variable name.")
-        if (
-            not isinstance(self.pointer, str)
-            or (self.pointer and not self.pointer.startswith("/"))
-            or len(self.pointer.encode("utf-8")) > 4096
-            or self.pointer.count("/") > 64
-            or re.search(r"~(?![01])", self.pointer)
-        ):
-            raise ValueError("A read needs a JSON Pointer with at most 64 tokens and 4096 bytes.")
-        if self.size is not None and not isinstance(self.size, Size):
-            raise TypeError("size must be a Size.")
-        if isinstance(self.accept, str):
-            raise TypeError("accept must be a sequence of media types.")
-        accepted = tuple(
-            mime if mime == "*/*" else normalize_accept((mime,))[0] for mime in self.accept
-        )
-        if len(accepted) > 32 or len(set(accepted)) != len(accepted):
-            raise ValueError("A read accepts at most 32 distinct media types.")
-        object.__setattr__(self, "accept", accepted)
+def _source(transform: Transform | None) -> SourceRecord | msgspec.UnsetType:
+    if transform is None:
+        return msgspec.UNSET
+    return SourceRecord(transform.language, transform.sha256)
 
 
 def _freeze(
@@ -101,10 +93,9 @@ def _freeze(
     *,
     document_etag: str,
     runtime_id: str | None,
-    operations: Sequence[str],
     outputs: Literal["all"] | tuple[str, ...],
     required_variables: set[str],
-) -> tuple[Event, ...]:
+) -> tuple[EventRecord, ...]:
     cells = {f.data["cell"]["id"]: f.data["cell"] for f in frames if f.kind == "cell"}
     selected = cells.keys() if outputs == "all" else set(outputs)
     missing = sorted(selected - cells.keys())
@@ -141,13 +132,13 @@ def _freeze(
             if variable is not None and variable["execution_id"] not in required:
                 required.add(variable["execution_id"])
                 pending.append(variable["execution_id"])
-    rows: list[Event] = []
+    rows: list[EventRecord] = []
     seen_document = False
     current = None
     for f in frames:
         kind = f.kind
         if kind == "ready":
-            rows.append(Event("ready", {}, f.id))
+            rows.append(EventRecord("ready", {}, f.id))
             continue
         if kind not in _KINDS:
             continue
@@ -178,18 +169,18 @@ def _freeze(
             path = row.get("path")
             row = {
                 **row,
-                "operations": list(operations),
+                "operations": [],
                 "path": PurePosixPath(path.replace("\\", "/")).name
                 if isinstance(path, str)
                 else None,
             }
-        rows.append(Event(kind, {kind: row}, f.id))
+        rows.append(EventRecord(kind, {kind: row}, f.id))
     if not seen_document or current != runtime_id:
         raise HostError("conflict", "The document or runtime changed during recording.")
     return tuple(rows)
 
 
-def _signature(events: Sequence[Event]) -> dict[tuple[str, str], bytes]:
+def _signature(events: Sequence[EventRecord]) -> dict[tuple[str, str], bytes]:
     # Each new subscription has its own ready cursor, even when the notebook
     # records are identical. Compare retained records by identity and content.
     return {
@@ -199,19 +190,6 @@ def _signature(events: Sequence[Event]) -> dict[tuple[str, str], bytes]:
         for e in events
         if e.kind != "ready"
     }
-
-
-def _inline(data: str, mimetype: str) -> bytes:
-    if text_media(mimetype):
-        return data.encode("utf-8")
-    if data.startswith("data:"):
-        head, sep, data = data.partition(",")
-        if not sep or head.lower() != f"data:{mimetype};base64":
-            raise HostError("invalid-response", "The host returned an invalid binary data URL.")
-    try:
-        return base64.b64decode(data, validate=True)
-    except ValueError as error:
-        raise HostError("invalid-response", "The host returned invalid base64 media.") from error
 
 
 async def _frames(
@@ -280,8 +258,9 @@ async def capture_state(
     host: HostClient,
     notebook_id: str,
     reads: Mapping[str, ReadSpec],
-    controls: Mapping[str, LiveControl],
+    controls: Mapping[str, Control],
     *,
+    drivers: HostDrivers,
     inputs: JsonObject,
     document_etag: str,
     runtime_id: str | None,
@@ -289,18 +268,30 @@ async def capture_state(
     widgets: bool,
     include_code: bool = False,
     record_read_problems: bool = False,
+    rules: tuple[Rules, ...] = (),
     outputs: Literal["all"] | tuple[str, ...] = "all",
     extend: Callable[[RecordedState], Awaitable[Mapping[str, Extension]]] | None = None,
+    export: Export = DETACHED,
 ) -> RecordedState:
-    operations: list[str] = []
-    if reads:
-        operations.append("studio.variable.read")
-    if widgets:
-        operations.append("studio.widget.read")
-    if controls:
-        operations.append("studio.widget.send")
+    names = tuple(controls)
 
-    async def snapshot() -> tuple[Event, ...]:
+    async def input_state() -> InputSnapshot:
+        inputs = require_driver(drivers.inputs, "read input controls")
+        live = await inputs.read_state(notebook_id, names=names)
+        if live.runtime_id is not None and live.runtime_id != runtime_id:
+            raise HostError("runtime-changed", "Widget state belongs to a different runtime.")
+        return live
+
+    def frozen(live: InputSnapshot) -> bytes:
+        return canonical_bytes(
+            {
+                "widgets": None if live.widgets is None else msgspec.to_builtins(live.widgets),
+                "controls": {name: msgspec.to_builtins(c) for name, c in live.controls.items()},
+                "values": dict(live.values),
+            }
+        )
+
+    async def snapshot() -> tuple[EventRecord, ...]:
         try:
             with anyio.fail_after(host.timeout):
                 frames = await _frames(
@@ -325,7 +316,6 @@ async def capture_state(
             notebook_id,
             document_etag=document_etag,
             runtime_id=runtime_id,
-            operations=operations,
             outputs=outputs,
             required_variables={read.variable for read in reads.values()} | set(controls),
         )
@@ -337,29 +327,33 @@ async def capture_state(
         for event in notebook
         if event.kind == "variable"
     }
-    frozen_widgets = None
+    live = None
     bindings = {}
     paths: set[str] = set()
+    resources = drivers.resources
     safe_controls = {control.object_id for control in controls.values()}
+
+    def scan(data: bytes, mimetype: str, found: set[str], parent: str | None = None) -> None:
+        media_controls(data, mimetype, found)
+        if resources is not None:
+            paths.update(resources.references(data, mimetype, parent=parent))
+
     if widgets or controls:
-        live = await host.widgets.read(notebook_id)
-        if live.runtime_id != runtime_id:
-            raise HostError("runtime-changed", "Widget state belongs to a different runtime.")
+        live = await input_state()
         for name, binding in controls.items():
             row = variables.get(name)
-            if row is None or (row["id"], row["revision"]) != (
-                binding.variable_id,
-                msgspec.to_builtins(binding.revision),
+            if (
+                row is None
+                or (row["id"], row["revision"])
+                != (binding.variable_id, msgspec.to_builtins(binding.revision))
+                or live.controls.get(name) != binding
             ):
                 raise HostError("conflict", f"Control {name!r} changed before capture.")
-            if canonical_bytes(
-                live.values.get(binding.object_id, binding.initial)
-            ) != canonical_bytes(inputs[name]):
+            if canonical_bytes(live.values[name]) != canonical_bytes(inputs[name]):
                 raise HostError("conflict", f"Control {name!r} no longer holds the selected value.")
-            bindings[name] = Control(binding.object_id, binding.domain)
-        frozen_widgets = WidgetState(live.runtime_id, live.values, live.models)
-        if widgets:
-            paths.update(data_files(live.models))
+            bindings[name] = ControlRecord(binding.object_id, binding.domain)
+        if widgets and live.widgets is not None:
+            scan(msgspec.json.encode(live.widgets.models), "application/json", set())
     for event in notebook:
         if event.kind == "output":
             media = event.data["output"].get("media")
@@ -367,91 +361,102 @@ async def capture_state(
             media = event.data["console"]["content"].get("media")
         else:
             continue
-        if media is not None and text_media(media["mimetype"]):
-            paths.update(
-                media_files(
-                    media["data"].encode("utf-8"), media["mimetype"], control_ids=safe_controls
-                )
-            )
+        if media is not None and is_text(media["mimetype"]):
+            scan(media["data"].encode("utf-8"), media["mimetype"], safe_controls)
 
     captured = {}
     problems = {}
     for name, request in reads.items():
-        row = variables.get(request.variable)
-        if row is None:
-            if record_read_problems:
-                continue
-            raise HostError("not-found", f"The notebook has no variable {request.variable!r}.")
         try:
-            read = await host.read_value(
-                notebook_id,
-                row["id"],
-                pointer=request.pointer,
-                accept=request.accept,
-                size=request.size,
-                max_bytes=writer.limits.member_bytes,
-            )
-        except HostError as error:
+            row = variables.get(request.variable)
+            if row is None:
+                missing = HostError(
+                    "not-found", f"The notebook has no variable {request.variable!r}."
+                )
+                if not record_read_problems:
+                    raise missing
+                export.read_failure(name, missing, "omitted")
+                continue
+            try:
+                read = await require_driver(drivers.values, "read variable values").read(
+                    notebook_id,
+                    row["id"],
+                    variable_name=request.variable,
+                    pointer=request.pointer,
+                    transform=request.transform,
+                    accept=request.accept,
+                    size=request.size,
+                    rules=rules,
+                    max_bytes=writer.limits.member_bytes,
+                )
+            except HostError as error:
+                if (
+                    not record_read_problems
+                    or error.problem is None
+                    or error.problem["status"] not in _RECORDED_STATUSES
+                ):
+                    raise
+                problems[name] = RecordedReadProblem(
+                    variable=request.variable,
+                    variable_id=row["id"],
+                    pointer=request.pointer,
+                    transform=_source(request.transform),
+                    accept=request.accept,
+                    revision=msgspec.convert(row["revision"], type=RevisionRecord),
+                    problem=_recorded_problem(error.problem),
+                )
+                export.read_failure(name, error, "recorded")
+                continue
             if (
-                not record_read_problems
-                or error.problem is None
-                or error.problem["status"] != _READ_PROBLEM_STATUS.get(error.code)
-                or error.problem["type"] != f"urn:marimo:problem:{error.code}"
+                read.variable_id != row["id"]
+                or msgspec.to_builtins(read.revision) != row["revision"]
             ):
-                raise
-            problems[name] = RecordedReadProblem(
-                request.variable,
-                row["id"],
-                request.pointer,
-                request.accept,
-                msgspec.convert(row["revision"], type=Revision),
-                msgspec.convert(error.problem, type=ReadProblem),
+                raise HostError(
+                    "conflict", f"Variable {request.variable!r} changed during capture."
+                )
+            value = read.content
+            data = (
+                await require_driver(drivers.values, "read variable values").read_media(
+                    notebook_id, value, max_bytes=writer.limits.member_bytes
+                )
+                if isinstance(value, MediaHandle)
+                else value.decoded()
             )
-            continue
-        if read.variable_id != row["id"] or msgspec.to_builtins(read.revision) != row["revision"]:
-            raise HostError("conflict", f"Variable {request.variable!r} changed during capture.")
-        value = read.content
-        data = (
-            await host.read_media(notebook_id, value, max_bytes=writer.limits.member_bytes)
-            if isinstance(value, MediaHandle)
-            else _inline(value.data, value.mimetype)
-        )
-        ref = writer.add_media(data, value.mimetype, width=value.width, height=value.height)
-        captured[name] = RecordedRead(
-            request.variable,
-            read.variable_id,
-            request.pointer,
-            request.accept,
-            Revision(read.revision.execution_id, read.revision.update),
-            ref,
-        )
-        paths.update(media_files(data, value.mimetype, control_ids=safe_controls))
+            ref = writer.add_media(data, value.mimetype, width=value.width, height=value.height)
+            captured[name] = RecordedRead(
+                variable=request.variable,
+                variable_id=read.variable_id,
+                pointer=request.pointer,
+                transform=_source(request.transform),
+                accept=request.accept,
+                accepted=read.accepted,
+                revision=RevisionRecord(read.revision.execution_id, read.revision.update),
+                media=ref,
+            )
+            scan(data, value.mimetype, safe_controls)
+        except Exception as error:
+            export.read_failure(name, error, "fatal")
+            raise
     files: dict[str, Media] = {}
     while paths:
         path = paths.pop()
         if path in files:
             continue
-        content_type, data = await host.read_file(
+        content_type, data = await require_driver(resources, "read referenced files").read_file(
             notebook_id, path, max_bytes=writer.limits.member_bytes
         )
         mime = content_type.partition(";")[0].strip().lower()
         files[path] = writer.add_media(data, mime)
-        paths.update(media_files(data, mime, parent=path))
+        scan(data, mime, set(), parent=path)
     widget_state = None
-    if widgets and frozen_widgets is not None:
-        values = {
-            key: value for key, value in frozen_widgets.values.items() if key in safe_controls
-        }
-        widget_state = WidgetState(frozen_widgets.runtime_id, values, frozen_widgets.models)
+    if widgets and live is not None and live.widgets is not None:
+        values = {key: value for key, value in live.widgets.values.items() if key in safe_controls}
+        widget_state = WidgetRecord(live.widgets.runtime_id, values, live.widgets.models)
     state = RecordedState(notebook, bindings, widget_state, captured, files, {}, problems)
     if extend is not None:
         state = msgspec.structs.replace(state, extensions=dict(await extend(state)))
-    if frozen_widgets is not None:
-        latest = await host.widgets.read(notebook_id)
-        if canonical_bytes(msgspec.to_builtins(frozen_widgets)) != canonical_bytes(
-            msgspec.to_builtins(WidgetState(latest.runtime_id, latest.values, latest.models))
-        ):
-            raise HostError("conflict", "Widget state changed while reading notebook results.")
+    if live is not None and frozen(await input_state()) != frozen(live):
+        raise HostError("conflict", "Widget state changed while reading notebook results.")
     if _signature(await snapshot()) != signature:
         raise HostError("conflict", "Notebook results changed during recording.")
     return state

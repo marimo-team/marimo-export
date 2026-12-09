@@ -6,7 +6,7 @@ interface NavigationPage {
 interface NavigationGroup {
   readonly text: string;
   readonly collapsed?: boolean;
-  readonly items: readonly NavigationItem[];
+  readonly items: ReadonlyArray<NavigationItem>;
 }
 
 type NavigationItem = NavigationPage | NavigationGroup;
@@ -14,7 +14,7 @@ type NavigationItem = NavigationPage | NavigationGroup;
 interface DocumentationSection {
   readonly key: string;
   readonly text: string;
-  readonly items: readonly NavigationItem[];
+  readonly items: ReadonlyArray<NavigationItem>;
 }
 
 const introductionItems = [
@@ -22,7 +22,7 @@ const introductionItems = [
   { text: "Overview", link: "/overview" },
   { text: "When to use marimo-export", link: "/why" },
   { text: "Get started", link: "/guide/getting-started" },
-] satisfies readonly NavigationItem[];
+] satisfies ReadonlyArray<NavigationItem>;
 
 const guideItems = [
   {
@@ -45,11 +45,11 @@ const guideItems = [
       { text: "Troubleshooting", link: "/guide/troubleshooting" },
     ],
   },
-] satisfies readonly NavigationItem[];
+] satisfies ReadonlyArray<NavigationItem>;
 
 const exampleItems = [
   { text: "Market dashboard", link: "/guide/market-dashboard" },
-] satisfies readonly NavigationItem[];
+] satisfies ReadonlyArray<NavigationItem>;
 
 const referenceItems = [
   { text: "Reference overview", link: "/reference/" },
@@ -64,16 +64,16 @@ const referenceItems = [
   { text: "Recording reader and format", link: "/reference/recording" },
   { text: "Portable JSON", link: "/reference/portable-json" },
   { text: "Compatibility", link: "/reference/compatibility" },
-] satisfies readonly NavigationItem[];
+] satisfies ReadonlyArray<NavigationItem>;
 
 export const documentationSections = [
   { key: "introduction", text: "Introduction", items: introductionItems },
   { key: "guide", text: "Guide", items: guideItems },
   { key: "examples", text: "Examples", items: exampleItems },
   { key: "reference", text: "Reference", items: referenceItems },
-] satisfies readonly DocumentationSection[];
+] satisfies ReadonlyArray<DocumentationSection>;
 
-const flattenNavigationPages = (items: readonly NavigationItem[]): NavigationPage[] =>
+const flattenNavigationPages = (items: ReadonlyArray<NavigationItem>): Array<NavigationPage> =>
   items.flatMap((item) => ("link" in item ? [item] : flattenNavigationPages(item.items)));
 
 export const documentationPages = documentationSections.flatMap((section) =>
@@ -84,7 +84,9 @@ const pageByLink = new Map(documentationPages.map((page) => [page.link, page]));
 
 const page = (link: string): NavigationPage => {
   const item = pageByLink.get(link);
-  if (!item) throw new Error(`Navigation route is not declared: ${link}`);
+  if (!item) {
+    throw new Error(`Navigation route is not declared: ${link}`);
+  }
   return item;
 };
 

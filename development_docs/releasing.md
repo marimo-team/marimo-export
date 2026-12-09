@@ -27,12 +27,13 @@ These manifests carry the same version:
 | Package                      | Version source                   |
 | ---------------------------- | -------------------------------- |
 | `marimo-export`              | `packages/python/pyproject.toml` |
-| `@marimo-team/marimo-export` | `packages/browser/package.json`  |
+| `@marimo-team/marimo-export` | `packages/js/package.json`       |
 
-The portable JSON workspace owns the shared TypeScript value contract. Vite+
-bundles that implementation into the browser package, so consumers install one
-npm package. The artifact verifier rejects workspace, link, file, and catalog
-dependency sources in published package metadata.
+`@marimo-team/marimo-export` lives in `packages/js` and publishes the
+recording reader (`.`), portable JSON (`./portable-json`), and internal read
+program (`./internal/read-program`, `./internal/read-program.py`) as one
+zero-dependency npm package. The artifact verifier rejects workspace, link,
+file, and catalog dependency sources in published package metadata.
 
 The [release PR workflow](../RELEASING.md) updates both versions and the Python lockfile.
 
