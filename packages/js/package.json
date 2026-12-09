@@ -1,6 +1,6 @@
 {
   "name": "@marimo-team/marimo-export",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Read and verify finite-state notebook recordings in JavaScript and browser applications",
   "homepage": "https://marimo-team.github.io/marimo-export/",
   "bugs": {
