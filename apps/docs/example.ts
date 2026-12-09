@@ -6,7 +6,7 @@ export const documentationExamples = {
     source: {
       application: `${repository}/tree/main/examples/vite-vanilla/src`,
       notebook: `${repository}/blob/main/examples/vite-vanilla/finance.py`,
-      spec: `${repository}/blob/main/examples/vite-vanilla/finance.export.yaml`,
+      plan: `${repository}/blob/main/examples/vite-vanilla/finance.plan.yaml`,
     },
     tabs: [
       {
@@ -18,7 +18,7 @@ export const documentationExamples = {
         title: "Original finance notebook",
       },
       {
-        boundary: "No Python runtime or notebook source",
+        boundary: "Reads the static recording",
         href: "/examples/market-dashboard/application/index.html",
         key: "application",
         label: "Exported app",
@@ -32,7 +32,7 @@ export const documentationExamples = {
     source: {
       application: `${repository}/tree/main/examples/quickstart/src`,
       notebook: `${repository}/blob/main/examples/quickstart/report.py`,
-      spec: `${repository}/blob/main/examples/quickstart/report.export.yaml`,
+      plan: `${repository}/blob/main/examples/quickstart/report.plan.yaml`,
     },
     tabs: [
       {
@@ -44,12 +44,12 @@ export const documentationExamples = {
         title: "Original quickstart notebook",
       },
       {
-        boundary: "No Python runtime or notebook source",
+        boundary: "Reads the static recording",
         href: "/examples/quickstart/application/index.html",
         key: "application",
         label: "Exported app",
         status: "Static application",
-        title: "Prepared report static application",
+        title: "Recorded report static application",
       },
     ],
   },

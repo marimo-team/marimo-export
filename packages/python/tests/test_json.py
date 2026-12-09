@@ -17,7 +17,6 @@ from marimo_export.wire import (
     canonical_json_sha256,
     parse_canonical_json,
     portable_json,
-    state_fingerprint,
 )
 
 
@@ -121,7 +120,6 @@ def test_public_portable_json_api_detaches_and_fingerprints_vectors() -> None:
     encoded = b'{"items":[1,0],"label":"ready"}'
     assert canonical_json_bytes(portable) == encoded
     assert canonical_json_sha256(portable) == sha256(encoded).hexdigest()
-    assert state_fingerprint(cast(dict[str, object], portable)) == sha256(encoded).hexdigest()
 
     with pytest.raises(ValueError, match="JavaScript safe range"):
         portable_json({"large": 2**53 + 1})

@@ -1,126 +1,45 @@
 ---
-title: Compatibility
-description: Supported Python, marimo, browser, package, and protocol boundaries.
+title: "Compatibility"
+description: "Install the client and notebook runtime and select mutually readable recording and host protocols."
 ---
 
 # Compatibility
 
-marimo-export coordinates a Python producer, an optional live marimo session,
-and one or more consumers. Check the boundary that matches your workflow.
-
 ## Python and marimo
 
-| Component     | Contract                                                                                                                                                                                                                                    |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Python        | The supported range and classifiers are declared in the [package metadata](https://github.com/marimo-team/marimo-export/blob/main/packages/python/pyproject.toml). Continuous integration runs each declared version on Ubuntu and Windows. |
-| marimo        | The Python package metadata pins the exact supported marimo release.                                                                                                                                                                        |
-| marimo-export | A live capture client and the selected kernel must load the same package version and implementation identity.                                                                                                                               |
-
-Run the compatibility diagnostic in the producer environment:
+Install `marimo-export` on Python 3.10–3.14 for the CLI, host client, recorder,
+and local reader. The notebook environment supplies the `marimo` executable
+and its own data and rendering packages. You can install both in the same
+environment for local recording.
 
 ```bash
-uv run marimo-export doctor
+uv add marimo-export "marimo==0.26.0"
 ```
 
-`doctor` reports the Python executable, package version, effective repository,
-and marimo adapter status. A failed marimo check means the environment cannot
-construct the supported marimo adapter. Install the supported version before a
-producer operation that needs notebook inspection or execution. Exact repository
-reuse and consumer readers can complete without constructing that adapter.
+The workspace tests the official [marimo 0.26.0 release](https://pypi.org/project/marimo/0.26.0/)
+as the notebook host. Follow that release's Python requirements in the
+notebook environment. The client discovers the host's protocol version and
+checks which operations the notebook permits. A more recent host can
+serve compatible operations. `open_host(command=...)` selects a different
+executable for that notebook. See [Host client](python/host-client).
 
-## Browser package
+## Recording and browser compatibility
 
-`@marimo-team/marimo-export` uses
-[ECMAScript modules](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Modules),
-the browser-native JavaScript module format, and targets ES2022. Opening and
-verifying an export require standard web APIs including `fetch`, `URL`, and an
-optional `AbortSignal`.
+marimo-export reads [notebook recording v1](recording). The format version
+in `recording.json` determines the required structure of state documents
+and referenced media. Both the Python and browser readers validate the
+format before exposing its records. An application interprets data under
+the extension namespaces it recognizes.
 
-Loading and mounting add representation-specific browser requirements:
-
-| Representation                                    | Peer range or browser capability                                                                                                                                                                                         |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| JSON, scalar, text, HTML, NumPy, marimo snapshots | None beyond the browser package                                                                                                                                                                                          |
-| Image                                             | Document Object Model, Blob, and object URL APIs                                                                                                                                                                         |
-| Apache Arrow                                      | `@uwdata/flechette` and `lz4js`, using the versions in the [pnpm catalog](https://github.com/marimo-team/marimo-export/blob/main/pnpm-workspace.yaml)                                                                    |
-| Parquet                                           | `hyparquet`, using the version in the [pnpm catalog](https://github.com/marimo-team/marimo-export/blob/main/pnpm-workspace.yaml)                                                                                         |
-| Vega-Lite                                         | `vega-embed`, using the version in the [pnpm catalog](https://github.com/marimo-team/marimo-export/blob/main/pnpm-workspace.yaml)                                                                                        |
-| AnyWidget                                         | `@anywidget/types`, using the version in the [pnpm catalog](https://github.com/marimo-team/marimo-export/blob/main/pnpm-workspace.yaml), for TypeScript types, plus embedded, data, HTTP, or HTTPS widget module support |
-
-See [Output representations](representations) for install commands and
-loader contracts. Browser mounts, Blob URLs, canvas rendering, dynamic imports,
-and widget styles belong in a client-side boundary when the application also
-uses server rendering.
-
-## Protocol versions
-
-marimo-export validates its closed public protocols by exact schema or codec
-identifier. Custom BlobAsset representations use extensible, syntactically
-validated media types.
-
-| Boundary               | Current identifier                                                  |
-| ---------------------- | ------------------------------------------------------------------- |
-| Export specification   | `marimo-export.spec.v2`                                             |
-| State space            | `marimo-export.states.v1`                                           |
-| Notebook export        | `marimo-export.export.v1`                                           |
-| Prepared manifest      | `marimo-export.prepared.v1`                                         |
-| Native output envelope | Versioned codec listed in [Output representations](representations) |
-
-A reader rejects an unknown closed schema or codec before exposing the affected
-object. Update the producer and consumer together when one of those protocols
-changes. Version a custom media type when its payload changes incompatibly.
-
-An export can gain content under the same schema identifier. Python and
-browser readers reject fields and values outside the bounds they know, so
-upgrade consumers before a producer writes the content in this table:
-
-| Export content                                                                                | Oldest reader that accepts it |
-| --------------------------------------------------------------------------------------------- | ----------------------------- |
-| Control binding `domain`                                                                      | 0.2.1                         |
-| [Unavailable output](export-format#unavailable-outputs) from an `optional` output             | The release after 0.2.2       |
-| marimo snapshot whose `resources.functions` lists functions, written for a `read_only` output | The release after 0.2.2       |
-| `index.json` with more than 100,000 JSON values                                               | The release after 0.2.2       |
-
-An export without that content stays readable by every
-`marimo-export.export.v1` reader.
-
-## Changes after 0.2.2
-
-The release after 0.2.2 changes these public contracts. Update callers when
-you upgrade.
-
-| Changed contract                  | Required action                                                                                                                                                                                                                                                                                                                |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `resolvePreparedQueryState()`     | Call `resolvePreparedQuery(current, query)` from `@marimo-team/marimo-export/prepared`. It reads the export from `current`                                                                                                                                                                                                     |
-| `resolvePreparedQuerySelection()` | Call `resolvePreparedQuery(current, query)`. A query that names no exported input returns `current` in place of `undefined`                                                                                                                                                                                                    |
-| Browser `ExportOutput`            | It is the union `AvailableExportOutput \| UnavailableExportOutput`. Narrow on `output.unavailable === null` before reading `codec`, `mediaType`, or `descriptor`. `load()` and `loadOutputs()` reject, and `resolveOutputLoader()` throws, with `output_unavailable` for an unavailable output                                 |
-| Environment identity              | It covers the modules the notebook imports. List modules loaded by name, packages a library imports on demand, and custom exporter modules the notebook never imports under [`[tool.marimo-export] imports`](../concepts/preparation-and-reuse#declare-modules-loaded-by-name), so that edits to them prepare the states again |
-
-## Release coordination
-
-The public `marimo-export` Python and browser packages use coordinated release
-versions. Keep those package versions aligned when one application produces and
-consumes the same export. The export records the producer versions and
-implementation identity for inspection and diagnostics.
-
-Portable JSON is a protocol and value contract within those public packages.
-Browser applications import its TypeScript types from
-`@marimo-team/marimo-export`. Python applications import conversion and
-canonical-encoding functions from `marimo_export.wire`.
+Install `@marimo-team/marimo-export` for the browser client. Its API
+requires a browser with Fetch and Web Crypto on HTTPS or localhost. Use
+the matching Python and browser release when producing and reading a
+recording in one project.
 
 ### Try a preview build
 
 The rolling [preview release](https://github.com/marimo-team/marimo-export/releases/tag/preview)
-contains packages from `main` commits that passed CI and documentation checks.
-Its notes include matching Python wheel and browser tarball URLs. Use those
-exact URLs in a project or downstream CI:
-
-```bash
-uv add "marimo-export @ WHEEL_URL"
-pnpm add "TARBALL_URL"
-```
-
-Python preview versions use `X.Y.Z.devN`, and the matching browser package uses
-`X.Y.Z-dev.N`. A live capture client and its kernel must use the same preview.
-The release retains the newest 30 builds. Use registry releases for dependencies
-that must remain available beyond that window.
+lists the wheel and npm tarball associated with each available build.
+Use the URLs from the same build when testing Python and browser changes
+together. Install the notebook runtime separately in the notebook
+environment.

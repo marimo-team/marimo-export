@@ -74,11 +74,11 @@ The notes show the newest build's source commit and exact installation commands.
 Use the URLs from those notes to install matching Python and browser packages:
 
 ```console
-uv add "marimo-export @ WHEEL_URL"
+uv add marimo "marimo-export @ WHEEL_URL"
 pnpm add "TARBALL_URL"
 ```
 
-For an isolated CLI, run `uv tool install --force "marimo-export @ WHEEL_URL"`.
+For an isolated CLI, run `uv tool install --with marimo --force "marimo-export @ WHEEL_URL"`.
 Notebooks can declare the same direct Python dependency in inline script
 metadata. Downstream CI should pin both versioned URLs when testing a particular
 commit.

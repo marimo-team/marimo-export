@@ -1,68 +1,61 @@
-"""Stage application files around prepared exports and commit one directory."""
+"""Stage and atomically publish complete notebook recording directories."""
 
 from __future__ import annotations
 
 import os
 import shutil
-import time
+import stat
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from threading import RLock
 
-from marimo_export._delivery_validation import (
-    discard as _discard,
-)
-from marimo_export._delivery_validation import (
-    materialization_path as _materialization_path,
-)
-from marimo_export._delivery_validation import (
-    relative_directory as _relative_directory,
-)
-from marimo_export._delivery_validation import (
-    verified_file_count as _verified_file_count,
-)
-from marimo_export._delivery_validation import (
-    verify_materialized as _verify_materialized,
-)
 from marimo_export._directory import (
-    DirectoryIdentity,
     DirectoryTarget,
     DirectoryTransactionError,
     commit_directory,
-    directory_identity,
     new_staging_directory,
     preflight_directory,
 )
-from marimo_export._directory import (
-    sync_directory as _sync_directory,
-)
-from marimo_export._services.write_export import (
-    materialize_prepared_export as _materialize_prepared_export,
-)
-from marimo_export.errors import NotebookExportError
-from marimo_export.prepared import PreparedExport
-from marimo_export.progress import ProgressEvent
-from marimo_export.result import ExportResult, ExportWarning
-from marimo_export.spec import StrPath
+from marimo_export._directory import sync_directory as _sync_directory
+from marimo_export.errors import DeliveryError
+
+
+@dataclass(frozen=True, slots=True)
+class DeliveryWarning:
+    code: str
+    message: str
+    details: dict[str, str]
 
 
 @dataclass(frozen=True, slots=True)
 class DeliveryResult:
-    """Committed application-directory facts."""
+    """Published directory and any subsequent filesystem warnings."""
 
     path: Path
     files: int
-    warnings: tuple[ExportWarning, ...] = ()
+    warnings: tuple[DeliveryWarning, ...] = ()
 
-    def __post_init__(self) -> None:
-        if not isinstance(self.path, Path) or not self.path.is_absolute():
-            raise ValueError("delivery result path must be absolute")
-        if not isinstance(self.files, int) or isinstance(self.files, bool) or self.files < 0:
-            raise ValueError("delivery result files must be a nonnegative integer")
-        if any(not isinstance(warning, ExportWarning) for warning in self.warnings):
-            raise TypeError("delivery result warnings must contain ExportWarning values")
+
+def _verified_file_count(root: Path) -> int:
+    files = 0
+    for candidate in root.rglob("*"):
+        details = candidate.lstat()
+        if stat.S_ISLNK(details.st_mode):
+            raise DeliveryError(
+                "delivery staging contains a symbolic link",
+                code="export_commit_failed",
+            )
+        if stat.S_ISDIR(details.st_mode):
+            continue
+        if not stat.S_ISREG(details.st_mode):
+            raise DeliveryError(
+                "delivery staging contains a special file",
+                code="export_commit_failed",
+            )
+        files += 1
+    return files
 
 
 class StagedDelivery:
@@ -73,16 +66,12 @@ class StagedDelivery:
         "_closed",
         "_finalizer",
         "_lock",
-        "_materialized",
-        "_notifying",
         "_path",
         "_target",
     )
     _closed: bool
     _finalizer: weakref.finalize
     _lock: RLock
-    _materialized: dict[str, tuple[str, DirectoryIdentity]]
-    _notifying: bool
     _path: Path
     _target: DirectoryTarget
 
@@ -94,11 +83,9 @@ class StagedDelivery:
         self = object.__new__(cls)
         self._target = target
         self._path = path
-        self._materialized = {}
-        self._notifying = False
         self._lock = RLock()
         self._closed = False
-        self._finalizer = weakref.finalize(self, _discard, path)
+        self._finalizer = weakref.finalize(self, shutil.rmtree, path, ignore_errors=True)
         return self
 
     @property
@@ -109,103 +96,38 @@ class StagedDelivery:
             self._require_open()
             return self._path
 
-    def materialize(
-        self,
-        prepared: PreparedExport,
-        at: str | os.PathLike[str],
-        *,
-        progress: Callable[[ProgressEvent], None] | None = None,
-    ) -> ExportResult:
-        """Write and verify one prepared export below the staging directory."""
+    def commit(self, *, guard: Callable[[], None] | None = None) -> DeliveryResult:
+        """Publish this staging tree if the destination still matches preflight."""
 
-        if not isinstance(prepared, PreparedExport):
-            raise TypeError("prepared must be a PreparedExport")
-        if progress is not None and not callable(progress):
-            raise TypeError("progress must be callable or None")
-        relative = _relative_directory(at)
         with self._lock:
             self._require_open()
-            key = relative.as_posix()
-            if any(
-                relative == PurePosixPath(existing)
-                or relative.is_relative_to(PurePosixPath(existing))
-                or PurePosixPath(existing).is_relative_to(relative)
-                for existing in self._materialized
-            ):
-                raise ValueError(f"prepared export materialization overlaps {key!r}")
-            destination = _materialization_path(self._path, relative)
-            events: list[ProgressEvent] = []
-            result = _materialize_prepared_export(
-                prepared,
-                destination,
-                progress=events.append if progress is not None else None,
-            )
-            closure = directory_identity(destination)
-            if closure is None:
-                raise AssertionError("materialized export directory is unavailable")
-            self._materialized[key] = (result.identity, closure)
-            for event in events:
-                self._emit_progress(progress, event)
-            return result
-
-    def commit(
-        self,
-        *,
-        guard: Callable[[], None] | None = None,
-        progress: Callable[[ProgressEvent], None] | None = None,
-    ) -> DeliveryResult:
-        """Verify nested exports and install the complete directory with rollback."""
-
-        if guard is not None and not callable(guard):
-            raise TypeError("guard must be callable or None")
-        if progress is not None and not callable(progress):
-            raise TypeError("progress must be callable or None")
-        with self._lock:
-            self._require_open()
-            retired: Path | None = None
             try:
-                self._emit_progress(
-                    progress,
-                    ProgressEvent(kind="delivery_verification_started"),
-                )
-                started = time.monotonic()
-                _verify_materialized(self._path, self._materialized)
                 files = _verified_file_count(self._path)
                 if guard is not None:
                     guard()
-                if progress is not None:
-                    self._emit_progress(
-                        progress,
-                        ProgressEvent(
-                            kind="delivery_commit_started",
-                            elapsed_seconds=time.monotonic() - started,
-                        ),
-                    )
-                    _verify_materialized(self._path, self._materialized)
-                    files = _verified_file_count(self._path)
                 retired = commit_directory(
                     self._path,
                     self._target,
                     retain_replaced=True,
                 )
             except DirectoryTransactionError as error:
-                raise NotebookExportError(
+                raise DeliveryError(
                     str(error),
                     code=error.code,
                 ) from error
             except OSError as error:
-                raise NotebookExportError(
+                raise DeliveryError(
                     f"delivery commit failed: {error}",
                     code="export_commit_failed",
                 ) from error
             self._closed = True
             self._finalizer.detach()
-            warnings: list[ExportWarning] = []
+            warnings: list[DeliveryWarning] = []
             try:
                 _sync_directory(self._target.path.parent)
             except OSError:
                 warnings.append(
-                    ExportWarning(
+                    DeliveryWarning(
                         code="export_parent_sync_failed",
                         message=(
                             "The delivery is visible, but its directory entry was not synced."
@@ -218,7 +140,7 @@ class StagedDelivery:
                     shutil.rmtree(retired)
                 except OSError:
                     warnings.append(
-                        ExportWarning(
+                        DeliveryWarning(
                             code="retired_destination_cleanup_failed",
                             message="The previous delivery remains beside the destination.",
                             details={"path": str(retired)},
@@ -232,8 +154,6 @@ class StagedDelivery:
 
     def close(self) -> None:
         with self._lock:
-            if self._notifying:
-                raise RuntimeError("A staged delivery progress callback is active.")
             if self._closed:
                 return
             self._closed = True
@@ -249,43 +169,52 @@ class StagedDelivery:
         self.close()
 
     def _require_open(self) -> None:
-        if self._notifying:
-            raise RuntimeError("A staged delivery progress callback is active.")
         if self._closed:
             raise RuntimeError("The staged delivery is closed.")
 
-    def _emit_progress(
-        self,
-        callback: Callable[[ProgressEvent], None] | None,
-        event: ProgressEvent,
-    ) -> None:
-        if callback is None:
-            return
-        self._notifying = True
-        try:
-            callback(event)
-        finally:
-            self._notifying = False
+
+def preflight_recording_destination(
+    destination: str | os.PathLike[str],
+    *,
+    replace: bool,
+    sources: Iterable[Path] = (),
+) -> DirectoryTarget:
+    """Validate the recording target before any notebook code runs."""
+    try:
+        resolved = Path(destination).expanduser().resolve()
+        if any(source.resolve().is_relative_to(resolved) for source in sources):
+            raise DeliveryError(
+                "The recording destination contains its source notebook.",
+                code="destination_invalid",
+            )
+        return preflight_directory(destination, replace=replace)
+    except DirectoryTransactionError as error:
+        raise DeliveryError(str(error), code=error.code) from error
+    except OSError as error:
+        raise DeliveryError(
+            f"Could not inspect the recording destination: {error}", code="export_commit_failed"
+        ) from error
 
 
 def stage(
-    destination: StrPath,
+    destination: str | os.PathLike[str],
     *,
     replace: bool = False,
+    sources: Iterable[Path] = (),
 ) -> StagedDelivery:
     """Preflight a destination and return its owned sibling staging directory."""
 
     try:
-        target = preflight_directory(destination, replace=replace)
+        target = preflight_recording_destination(destination, replace=replace, sources=sources)
         path = new_staging_directory(target.path)
     except DirectoryTransactionError as error:
-        raise NotebookExportError(str(error), code=error.code) from error
+        raise DeliveryError(str(error), code=error.code) from error
     except OSError as error:
-        raise NotebookExportError(
+        raise DeliveryError(
             f"delivery staging failed: {error}",
             code="export_commit_failed",
         ) from error
     return StagedDelivery._create(target, path)
 
 
-__all__ = ["DeliveryResult", "StagedDelivery", "stage"]
+__all__ = ["DeliveryResult", "DeliveryWarning", "StagedDelivery", "stage"]

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from marimo_export._json import JsonObject, decode_json
+from marimo_export._json import JsonObject, canonical_bytes, decode_json
 from marimo_export.wire import canonical_json_bytes, portable_json
 
 _FIXTURE = Path(__file__).parents[3] / "tests" / "fixtures" / "portable-json.json"
@@ -38,3 +38,17 @@ def test_python_portable_json_accepts_aliases_and_rejects_cycles() -> None:
     cycle["self"] = cycle
     with pytest.raises(ValueError, match="maximum JSON nesting depth"):
         portable_json(cycle)
+
+
+def test_canonical_json_fixtures_match_python_producer() -> None:
+    cases = cast(
+        list[dict[str, object]],
+        json.loads(
+            (Path(__file__).parents[3] / "tests/fixtures/canonical-json" / "cases.json").read_text(
+                encoding="utf-8"
+            )
+        ),
+    )
+
+    for case in cases:
+        assert canonical_bytes(case["value"]).decode() == case["canonical"]

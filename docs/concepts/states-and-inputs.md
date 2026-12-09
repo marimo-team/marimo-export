@@ -1,107 +1,25 @@
 ---
-title: States
-description: See how omitted inputs get values, identical states share work, and readers select a state.
+title: "States and inputs"
+description: "Understand baselines, aliases, and complete input vectors in a recording."
 ---
 
-# States
+# States and inputs
 
-The quickstart notebook begins with one input:
+A **state** assigns one value to each input the recording varies. A report
+might name the vector `{"days": 7}` as `weekly`. After opening the recording,
+a reader can select the state by that name or resolve the complete vector.
 
-```text
-days = 7
-```
+The **baseline** is the state of the notebook when recording begins. A named
+row can leave values unspecified. The recorder fills them from that baseline,
+including when the preceding row used different values. A matrix takes one
+value from each declared input domain to form complete rows. Multiple names
+for the same completed vector become aliases of one recorded state.
 
-Its `ExportSpec` declares two sparse state rows:
+A **control input** takes the value marimo's frontend sends, such as an integer
+for a slider. An **ordinary input** is a named Python variable the recorder
+overrides by editing its defining cell on the private notebook copy. Give
+ordinary inputs explicitly in the [recording plan](../reference/recording-plan).
 
-```yaml
-default_state: weekly
-states:
-  weekly: {}
-  monthly:
-    days: 30
-```
-
-Planning fills omitted values from the captured baseline:
-
-| State alias | State row      | Complete input vector |
-| ----------- | -------------- | --------------------- |
-| `weekly`    | `{}`           | `{"days": 7}`         |
-| `monthly`   | `{"days": 30}` | `{"days": 30}`        |
-
-A **state row** is the sparse object an author writes. An **exported state** has
-a complete input vector and the outputs prepared for that vector.
-
-Switch the quickstart app between `weekly` and `monthly`. Each choice selects the
-matching complete input vector from the same notebook export.
-
-<StaticApp example="quickstart" />
-
-## How marimo-export finds inputs
-
-An input is a notebook definition whose value can vary between exported states.
-Planning infers input names from:
-
-- supported [marimo](https://marimo.io/) controls in the notebook cells needed
-  for the selected outputs
-- ordinary definitions named by a state row
-
-The quickstart's published `summary` and `report` depend on the `days` slider, so
-`days` becomes an input.
-
-Run `marimo-export inspect NOTEBOOK --json` before authoring a spec when a
-definition name, current value, or input shape is unclear. File inspection runs
-the notebook's initial autorun with the producer's file, credential, package, and
-network access. The initial autorun is marimo's first automatic notebook run.
-
-Planning rejects a missing, sensitive, unavailable, or nonportable input. The
-[ExportSpec reference](../reference/export-spec) defines supported controls,
-AnyWidget patch inputs, ordinary definitions, and exact value limits.
-
-## Complete input values identify a state
-
-marimo-export converts each complete input vector to [Portable
-JSON](../reference/portable-json) with one canonical byte form. Its SHA-256
-digest is the **state fingerprint**.
-
-Two state rows that complete to the same vector share one fingerprint and run
-once. They keep both authored names as **state aliases**.
-
-```yaml
-states:
-  weekly: {}
-  current: {}
-```
-
-If the captured baseline is `{"days": 7}`, both aliases select the same exported
-state.
-
-## The default alias chooses the starting state
-
-`ExportSpec.default_state` names an authored default alias. The export index
-stores the fingerprint selected by that alias. A reader returns the corresponding
-default exported state when the caller supplies no selection.
-
-## Readers select states already in the export
-
-| Operation              | Selection                                        |
-| ---------------------- | ------------------------------------------------ |
-| `state(alias)`         | Authored state alias                             |
-| `resolve(inputs)`      | Exact complete input vector                      |
-| `state.resolve(patch)` | Shallow root replacement over the current vector |
-
-`state.resolve(patch)` replaces each supplied root value. It does not deep-merge
-nested objects. Every form returns a state already present in the notebook
-export. Another vector requires another producer run.
-
-## Use observations to choose states
-
-An observation records input values from one successful notebook run. Planning
-keeps the values that match its current input names so an author can choose
-which ones to add as state rows.
-
-Observations remain authoring evidence until a chosen vector becomes an explicit
-state row. Run `marimo-export observations list NOTEBOOK --spec FILE` to inspect
-them.
-
-Related: [Outputs](outputs-and-representations) follows `summary`
-and `report` from notebook results to consumer values.
+The manifest names a default alias. Selecting it reads the previously
+recorded files. Choosing an input vector outside the manifest requires
+another recording or a live notebook.

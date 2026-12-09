@@ -1,4 +1,4 @@
-"""Canonical portable JSON and prepared-state identity."""
+"""Canonical portable JSON for recording inputs and host metadata."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from marimo_export._json import (
     JsonValue,
     canonical_bytes,
     decode_json,
-    portable_json_object,
     portable_json_value,
     sha256_bytes,
 )
@@ -67,12 +66,6 @@ def parse_canonical_json(
     return parsed
 
 
-def state_fingerprint(inputs: Mapping[str, object]) -> str:
-    """Return the durable identity for one complete portable input vector."""
-
-    return sha256_bytes(canonical_bytes(portable_json_object(inputs, "state inputs")))
-
-
 def _freeze_json(value: JsonValue) -> FrozenJsonValue:
     """Return a recursively immutable view of detached JSON."""
 
@@ -91,5 +84,4 @@ __all__ = [
     "canonical_json_sha256",
     "parse_canonical_json",
     "portable_json",
-    "state_fingerprint",
 ]

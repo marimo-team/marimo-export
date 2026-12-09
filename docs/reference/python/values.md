@@ -5,11 +5,10 @@ description: Parse value selectors, resolve them against notebook globals, and r
 
 # Select and represent values
 
-`marimo_export.values` holds the selector grammar used by every selected-value
-output and the media negotiation behind the `media` exporter. Hosts that read
-live notebook values use the same functions, so a selector, a figure, and a
-table render the same way in a live kernel and in an export that has the same
-libraries.
+`marimo_export.values` selects a value from a Python namespace and renders it
+as a requested media type. In a [recording plan](../recording-plan), identify a
+bound variable by name and a nested value by JSON Pointer. Use the functions on
+this page when working directly with Python objects.
 
 ```python
 from marimo_export.values import Size, ValueSelector, represent
@@ -47,8 +46,6 @@ a `SelectorStep(kind, key)` named tuple, where `kind` is `"attribute"` or
 A selector has no surrounding whitespace, contains at most `MAX_SELECTOR_BYTES`
 (4,096) UTF-8 bytes and `MAX_SELECTOR_STEPS` (64) steps, and must be
 well-formed Unicode. Other text raises `SelectorError`, a `ValueError`.
-`OutputSpec` factories report the same failure as `SpecError` with code
-`spec_output_invalid`.
 
 `resolve()` reads the root from `namespace`, then applies each step. An
 attribute step reads a mapping key when the current value is a mapping that
@@ -166,7 +163,6 @@ fails that way before its items are read, so filter or aggregate it in the
 notebook. Infinite numbers, larger integers, mappings with other keys, and other
 objects have no JSON form, and `RepresentationError` names the part that failed,
 such as `The item at ["total"] is infinite.`
-[`OutputSpec.json()`](produce#outputspec) stores the same JSON form.
 
 ### `Representation`
 
@@ -189,9 +185,6 @@ Display methods can report a size through IPython metadata, such as
 size, including the PDF and SVG that `represent()` renders, leave both fields
 `None`. A `Representation` raises `ValueError` for a malformed media type or a
 size that is not a positive integer, and `TypeError` when `data` is not bytes.
-The [`media` exporter](produce#built-in-exporters) stores the size in the
-`BlobAsset` metadata, and [`imageLoader()`](../browser/loaders#images) sizes
-the image element with it.
 
 ## `normalize_accept()`
 
@@ -204,6 +197,3 @@ is a `type/subtype` media type without parameters or wildcards. A list holds 1
 to `MAX_ACCEPTED_MEDIA_TYPES` (32) unique entries, and reading stops at the
 first entry past that limit. A bare string raises `TypeError`, and an empty,
 duplicate, or malformed entry raises `ValueError`.
-
-The [`media` exporter](produce#built-in-exporters) applies `represent()` to a
-selected value in every exported state.

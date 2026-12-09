@@ -6,7 +6,7 @@ from typing import Any, cast
 
 import pytest
 from jsonschema import Draft202012Validator
-from marimo_export import ExportSpec, OutputSpec, StateSpace
+from marimo_export import StateSpace
 from marimo_export.errors import SpecError
 from marimo_export.spec import STATE_SPACE_SCHEMA
 
@@ -60,22 +60,6 @@ def test_programmatic_state_space_uses_the_wire_contract() -> None:
         },
         "matrix": {},
     }
-
-
-def test_export_spec_combines_a_state_space_with_outputs() -> None:
-    state_space = StateSpace(
-        default_state="matrix-000000",
-        matrix={"threshold": [0.25, 0.5]},
-    )
-
-    spec = ExportSpec.from_state_space(
-        state_space,
-        outputs={"summary": OutputSpec.json("report.summary")},
-    )
-
-    assert spec.default_state == state_space.default_state
-    assert spec.states == state_space.states
-    assert tuple(spec.outputs) == ("summary",)
 
 
 def test_state_space_json_schema_accepts_explicit_and_matrix_states() -> None:

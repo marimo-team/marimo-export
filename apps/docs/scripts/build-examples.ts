@@ -23,7 +23,7 @@ const cacheRoot = join(packageRoot, ".vitepress", "cache");
 const examplesReceipt = join(cacheRoot, "examples.json");
 const quickstartRoot = join(repositoryRoot, "examples", "quickstart");
 const quickstartNotebook = join(quickstartRoot, "report.py");
-const quickstartSpec = join(quickstartRoot, "report.export.yaml");
+const quickstartPlan = join(quickstartRoot, "report.plan.yaml");
 const quickstartDestination = join(packageRoot, "public", "examples", "quickstart");
 const marketRoot = join(repositoryRoot, "examples", "vite-vanilla");
 const marketNotebook = join(marketRoot, "finance.py");
@@ -58,9 +58,9 @@ const isFile = async (path: string): Promise<boolean> => {
 
 const verifyApplicationBundle = async (bundle: string, label: string): Promise<void> => {
   const entrypoint = join(bundle, "index.html");
-  const exportIndex = join(bundle, "export", "index.json");
-  if (!(await isFile(entrypoint)) || !(await isFile(exportIndex))) {
-    throw new Error(`${label} is missing its application or export entrypoint.`);
+  const manifest = join(bundle, "recording", "recording.json");
+  if (!(await isFile(entrypoint)) || !(await isFile(manifest))) {
+    throw new Error(`${label} is missing its application or recording manifest.`);
   }
   const document = await readFile(entrypoint, "utf8");
   if (/\b(?:href|src)="\/(?!\/)/.test(document)) {
@@ -82,40 +82,15 @@ const verifyApplicationBundle = async (bundle: string, label: string): Promise<v
   if (missingReference !== undefined) {
     throw new Error(`${label} references a missing file: ${missingReference.reference}`);
   }
-  const assets = await readdir(join(bundle, "export", "assets"));
+  const assets = await readdir(join(bundle, "recording", "media"));
   if (assets.length === 0) {
-    throw new Error(`${label} contains no exported assets.`);
-  }
-};
-
-const verifyQuickstart = async (root: string): Promise<void> => {
-  const indexPath = join(root, "index.json");
-  if (!(await isFile(indexPath))) {
-    throw new Error("The quickstart export is missing index.json.");
-  }
-  const index = await readFile(indexPath, "utf8");
-  const required = ['"aliases":{"monthly":', '"inputs":["days"]', '"outputs":["report","summary"]'];
-  const missing = required.filter((value) => !index.includes(value));
-  const jsonOutputs = index.match(/"codec":"marimo\.json\.v1"/g) ?? [];
-  const reportOutputs = index.match(/"codec":"marimo\.output\.v1"/g) ?? [];
-  const stateInputs = index.match(/"inputs":\{"days":(?:7|30)\}/g) ?? [];
-  if (
-    missing.length > 0 ||
-    jsonOutputs.length !== 2 ||
-    reportOutputs.length !== 2 ||
-    stateInputs.length !== 2
-  ) {
-    throw new Error("The quickstart export state-output relation is incomplete.");
-  }
-  const assets = await readdir(join(root, "assets"));
-  if (assets.length !== 2 || assets.some((asset) => !asset.endsWith(".output.json"))) {
-    throw new Error("The quickstart export must contain two rendered report assets.");
+    throw new Error(`${label} contains no recorded media.`);
   }
 };
 
 const verifyQuickstartBundle = async (bundle: string): Promise<void> => {
   await verifyApplicationBundle(bundle, "The quickstart application bundle");
-  await verifyQuickstart(join(bundle, "export"));
+
   const files = await readdir(bundle, { recursive: true });
   if (files.some((file) => file.endsWith(".py"))) {
     throw new Error("The quickstart application bundle must not contain Python source files.");
@@ -139,6 +114,20 @@ const verifyNotebook = async (entrypoint: string, notebook: string): Promise<voi
   }
 };
 
+const renderNotebook = (source: string, destination: string) =>
+  run("uv", [
+    "run",
+    "--locked",
+    "--package",
+    "marimo-export-vite-vanilla-example",
+    "marimo",
+    "export",
+    "html",
+    source,
+    "--output",
+    destination,
+  ]);
+
 const buildQuickstart = async (): Promise<void> => {
   await mkdir(dirname(quickstartDestination), { recursive: true });
   const notebookSource = await readFile(quickstartNotebook);
@@ -151,33 +140,20 @@ const buildQuickstart = async (): Promise<void> => {
   try {
     await mkdir(publicRoot, { recursive: true });
     await mkdir(notebookRoot, { recursive: true });
-    await run("uv", [
-      "run",
-      "--locked",
-      "--package",
-      "marimo-export",
-      "marimo",
-      "export",
-      "html",
-      quickstartNotebook,
-      "--output",
-      notebookEntrypoint,
-    ]);
+    await renderNotebook(quickstartNotebook, notebookEntrypoint);
     await verifyNotebook(notebookEntrypoint, quickstartNotebook);
     await run("uv", [
       "run",
       "--locked",
       "--package",
+      "marimo-export-vite-vanilla-example",
       "marimo-export",
-      "marimo-export",
-      "build",
+      "record",
       quickstartNotebook,
-      "--spec",
-      quickstartSpec,
+      "--plan",
+      quickstartPlan,
       "--output",
-      join(publicRoot, "export"),
-      "--repository",
-      join(cacheRoot, "quickstart-repository"),
+      join(publicRoot, "recording"),
     ]);
     await run("uv", [
       "run",
@@ -186,7 +162,7 @@ const buildQuickstart = async (): Promise<void> => {
       "marimo-export",
       "marimo-export",
       "verify",
-      join(publicRoot, "export"),
+      join(publicRoot, "recording"),
     ]);
     await run("pnpm", ["--filter", "@marimo-team/marimo-export-example-quickstart", "build"], {
       ...process.env,
@@ -223,18 +199,7 @@ const buildMarketDashboard = async (): Promise<void> => {
     await cp(join(marketRoot, "public", "fonts"), join(publicRoot, "fonts"), {
       recursive: true,
     });
-    await run("uv", [
-      "run",
-      "--locked",
-      "--package",
-      "marimo-export-vite-vanilla-example",
-      "marimo",
-      "export",
-      "html",
-      marketNotebook,
-      "--output",
-      notebookEntrypoint,
-    ]);
+    await renderNotebook(marketNotebook, notebookEntrypoint);
     await verifyNotebook(notebookEntrypoint, marketNotebook);
     await run("uv", [
       "run",
@@ -242,12 +207,12 @@ const buildMarketDashboard = async (): Promise<void> => {
       "--package",
       "marimo-export-vite-vanilla-example",
       "marimo-export",
-      "build",
+      "record",
       marketNotebook,
-      "--spec",
-      join(marketRoot, "finance.export.yaml"),
+      "--plan",
+      join(marketRoot, "finance.plan.yaml"),
       "--output",
-      join(publicRoot, "export"),
+      join(publicRoot, "recording"),
     ]);
     await run("uv", [
       "run",
@@ -256,7 +221,7 @@ const buildMarketDashboard = async (): Promise<void> => {
       "marimo-export-vite-vanilla-example",
       "marimo-export",
       "verify",
-      join(publicRoot, "export"),
+      join(publicRoot, "recording"),
     ]);
     await run("pnpm", ["--filter", "@marimo-team/marimo-export-example-vite-vanilla", "build"], {
       ...process.env,
@@ -292,7 +257,6 @@ const sourceFingerprint = async (): Promise<string> => {
       "uv.lock",
       "pnpm-lock.yaml",
       "pnpm-workspace.yaml",
-      ".pnpmfile.mjs",
       "tsconfig.base.json",
       "vite.config.ts",
       "packages",

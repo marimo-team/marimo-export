@@ -6,13 +6,13 @@ SHELL := /bin/bash
 .PHONY: _anti-slop-check
 
 FORMAT_PATHS := \
-	.pnpmfile.mjs \
 	.github \
 	apps \
 	development_docs \
 	docs \
 	examples \
 	packages \
+	protocols \
 	scripts \
 	skills \
 	AGENTS.md \
@@ -27,7 +27,7 @@ FORMAT_PATHS := \
 	pyproject.toml \
 	tsconfig.base.json \
 	vite.config.ts
-LINT_PATHS := .pnpmfile.mjs apps examples packages vite.config.ts
+LINT_PATHS := apps examples packages vite.config.ts
 PYTHON_PATHS := packages/python scripts skills
 PYTEST_WORKERS ?= 4
 APPLICATION_UV_FLAGS ?=
@@ -48,7 +48,7 @@ format: ## Format Python, TypeScript, and documentation source.
 	uv run ruff format $(PYTHON_PATHS)
 
 bootstrap: ## Install the locked Python and TypeScript workspaces.
-	uv sync --all-packages --all-groups --all-extras --locked
+	uv sync --all-packages --all-groups --locked
 	pnpm install --frozen-lockfile
 
 _anti-slop-check:
@@ -67,17 +67,16 @@ typecheck: ## Type-check every Python and TypeScript package.
 	$(VP) run -r typecheck
 	uv run --group test ty check packages/python
 
-test: ## Run Python, browser core, loader, skill, and example tests.
+test: ## Run Python, browser reader, skill, and example tests.
 	$(VP) run -r test
-	uv run --group test --all-extras pytest -q -n $(PYTEST_WORKERS) --dist worksteal \
+	uv run --group test pytest -q -n $(PYTEST_WORKERS) --dist worksteal \
 		--max-worker-restart=0 \
-		-m "not serial and not application" \
+		-m "not application" \
 		packages/python/tests
-	uv run --group test --all-extras pytest -q -m serial packages/python/tests
 	@$(MAKE) --no-print-directory test-application
 
-test-application: ## Run deterministic notebook build, reuse, and capture contracts.
-	uv run $(APPLICATION_UV_FLAGS) --group test --all-extras \
+test-application: ## Run live notebook recording and host contracts.
+	uv run $(APPLICATION_UV_FLAGS) --group test \
 		pytest -q -m application packages/python/tests
 
 build: ## Build Python, npm, docs, and example packages.

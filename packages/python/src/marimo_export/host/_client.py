@@ -1,0 +1,749 @@
+"""Async HTTP client for a local marimo host and its notebook runtimes."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
+from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass
+from http.cookiejar import CookieJar, DefaultCookiePolicy
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+from urllib.parse import quote, unquote, urlsplit
+from uuid import uuid4
+
+import anyio
+import httpx
+import msgspec
+
+from marimo_export._sse import SSEError, SSEParser, SSESizeError
+
+from ._connection import Connection, HostError, closed
+
+if TYPE_CHECKING:
+    from marimo_export.host._discovery import HostRecord
+    from marimo_export.host._values import MediaHandle, ValueRead
+    from marimo_export.values import Size
+
+_API = "/api/marimo/v1"
+DEFAULT_MEDIA_BYTES = 64 * 1024 * 1024
+TESTED_HOST = "Tested with marimo 0.26.0."
+DEFAULT_EVENT_BYTES = 40 * 1024 * 1024
+_SNAPSHOT_LIMIT = 128 * 1024 * 1024
+_FORBIDDEN_HEADERS = {"authorization", "host", "cookie", "proxy-authorization", "content-length"}
+
+
+@dataclass(frozen=True, slots=True)
+class HostEvent:
+    kind: str
+    data: dict[str, Any]
+    id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class HostCapabilities:
+    """Host-wide operations, the notebook's grants, and local emulations."""
+
+    offered: frozenset[str]
+    served: frozenset[str]
+    emulated: frozenset[str]
+
+
+def segment(value: str) -> str:
+    if not isinstance(value, str) or not value or value in {".", ".."}:
+        raise ValueError("A host resource id must be a nonempty URL segment.")
+    return quote(value, safe="")
+
+
+def _object(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise HostError("invalid-response", "Expected a JSON object in the host response.")
+    return value
+
+
+def _json(data: bytes | str) -> dict[str, Any]:
+    try:
+        return _object(msgspec.json.decode(data))
+    except msgspec.DecodeError as error:
+        raise HostError("invalid-response", "The host returned invalid JSON.") from error
+
+
+def _operations(record: dict[str, Any]) -> frozenset[str]:
+    names = record.get("operations")
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        raise HostError("invalid-response", "The host returned an invalid operations list.")
+    return frozenset(names)
+
+
+def byte_limit(value: int) -> int:
+    if type(value) is not int or not 0 <= value <= 2**53 - 1:
+        raise ValueError("The byte limit must be a nonnegative safe integer.")
+    return value
+
+
+async def _bytes(response: httpx.Response, limit: int) -> bytes:
+    data = bytearray()
+    async for chunk in response.aiter_bytes():
+        if len(data) + len(chunk) > limit:
+            raise HostError("too-large", "The host response exceeded its byte limit.")
+        data.extend(chunk)
+    return bytes(data)
+
+
+async def frames(
+    response: httpx.Response, max_event_bytes: int = DEFAULT_EVENT_BYTES
+) -> AsyncIterator[HostEvent]:
+    """Decode a host or editor SSE stream, preserving its event cursors."""
+
+    parser = SSEParser(max_event_bytes)
+    try:
+        async for chunk in response.aiter_bytes():
+            for event in parser.feed(chunk):
+                yield HostEvent(event.event, _json(event.data), event.id)
+        for event in parser.close():
+            yield HostEvent(event.event, _json(event.data), event.id)
+    except SSESizeError as error:
+        raise HostError(
+            "too-large", f"A host event exceeds the {max_event_bytes}-byte limit."
+        ) from error
+    except SSEError as error:
+        raise HostError("invalid-response", str(error)) from error
+
+
+def _record(events: Sequence[HostEvent], kind: str, id: str | None = None) -> dict[str, Any]:
+    for frame in events:
+        if frame.kind == kind:
+            value = _object(frame.data.get(kind))
+            if id is None or value.get("id") == id:
+                return value
+    if kind == "host":
+        raise HostError("invalid-response", "The catalog is missing its host record.")
+    raise HostError("not-found", f"The host snapshot contains no matching {kind}.")
+
+
+class HostClient:
+    """Connect to a local host with its bearer and optional editor credential."""
+
+    def __init__(
+        self,
+        api_url: str,
+        token: str,
+        *,
+        access_token: str | None = None,
+        timeout: float = 30.0,
+        key_factory: Callable[[], str] | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        from ._controls import WidgetChannel
+        from ._values import ValueReader
+
+        url = urlsplit(api_url)
+        if (
+            url.scheme != "http"
+            or url.hostname not in {"127.0.0.1", "::1", "localhost"}
+            or url.username is not None
+            or url.password is not None
+            or url.port == 0
+            or url.query
+            or url.fragment
+            or "\\" in api_url
+            or any(c.isspace() or not c.isprintable() for c in api_url)
+            or any(s in {".", ".."} for s in unquote(url.path).split("/"))
+        ):
+            raise ValueError("The host API URL must be a local HTTP URL.")
+        for credential in (token, access_token):
+            if credential is not None and (
+                not credential or not credential.isascii() or not credential.isprintable()
+            ):
+                raise ValueError("Host credentials must be nonempty HTTP header values.")
+        if not token:
+            raise ValueError("The host bearer token is required.")
+        self.api_url = api_url.rstrip("/")
+        if access_token is not None and not self.api_url.endswith(_API):
+            raise ValueError(f"Editor access needs an API URL ending in {_API}.")
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("timeout must be positive and finite")
+        self.timeout = timeout
+        self._root = self.api_url.removesuffix(_API)
+        self._token = token
+        self._access = access_token
+        self.new_key = key_factory or (lambda: uuid4().hex)
+        self._connection = Connection(
+            httpx.AsyncClient(
+                transport=transport,
+                timeout=timeout,
+                follow_redirects=False,
+                trust_env=False,
+                headers={"Accept-Encoding": "identity"},
+                cookies=CookieJar(DefaultCookiePolicy(allowed_domains=[])),
+            )
+        )
+        self._values = ValueReader(self)
+        self.widgets = WidgetChannel(self)
+        self._owned_notebook: str | None = None
+        self._source: Path | None = None
+        self._closed = False
+        self._close_done = anyio.Event()
+
+    def owns(self, notebook_id: str) -> bool:
+        """Return whether this client owns the active private copy of this notebook."""
+        return not self._closed and self._owned_notebook == notebook_id
+
+    @classmethod
+    def from_record(
+        cls, record: HostRecord, *, access_token: str | None = None, timeout: float = 30.0
+    ) -> HostClient:
+        return cls(record.url, record.token, access_token=access_token, timeout=timeout)
+
+    @property
+    def editor_access(self) -> bool:
+        return self._access is not None
+
+    async def __aenter__(self) -> HostClient:
+        if self._closed:
+            raise HostError("closed", "The host client is closed.")
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.aclose()
+
+    async def aclose(self) -> None:
+        with anyio.CancelScope(shield=True):
+            if self._closed:
+                await self._close_done.wait()
+                return
+            self._closed = True
+            try:
+                try:
+                    await self.widgets.aclose()
+                finally:
+                    self._values.clear()
+                    await self._connection.aclose()
+            finally:
+                self._close_done.set()
+
+    @asynccontextmanager
+    async def forward(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: Mapping[str, str] | Sequence[tuple[str, str]] | None = None,
+        body: bytes | None = None,
+        editor: bool = False,
+        headers: Mapping[str, str] | Sequence[tuple[str, str]] | None = None,
+    ) -> AsyncIterator[httpx.Response]:
+        """Forward bytes to a same-origin route and stream the upstream status, headers and body."""
+
+        if self._closed:
+            raise HostError("closed", "The host client is closed.")
+        parts = urlsplit(path)
+        if (
+            parts.scheme
+            or parts.netloc
+            or parts.query
+            or parts.fragment
+            or "\\" in unquote(path)
+            or any(p in {".", ".."} for p in unquote(path).split("/"))
+        ):
+            raise ValueError("Use a route relative to the host, with query parameters in params.")
+        supplied = httpx.Headers(headers or {})
+        if _FORBIDDEN_HEADERS.intersection(name.lower() for name in supplied):
+            raise ValueError("Transport credentials and routing headers belong to the host client.")
+        bearer = self._access if editor else self._token
+        if bearer is None:
+            raise HostError("unsupported-operation", "Editor access requires a site access token.")
+        supplied["Authorization"] = f"Bearer {bearer}"
+        url = (self._root if editor else self.api_url) + "/" + path.lstrip("/")
+        query = params if params is None or isinstance(params, Mapping) else tuple(params)
+        request = self._connection.client.build_request(
+            method, url, params=query, headers=supplied, content=body
+        )
+        try:
+            async with self._connection.stream(request) as reply:
+                yield reply
+        except httpx.TimeoutException as error:
+            raise HostError("timeout", "The host operation timed out.") from error
+        except httpx.HTTPError as error:
+            raise HostError("connection-failed", "The host connection failed.") from error
+
+    @asynccontextmanager
+    async def response(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: Mapping[str, str] | None = None,
+        body: object | None = None,
+        key: str | None = None,
+        editor: bool = False,
+        headers: Mapping[str, str] | None = None,
+    ) -> AsyncIterator[httpx.Response]:
+        """Stream a same-origin request. Editor routes use the editor credential."""
+
+        supplied = httpx.Headers(headers or {})
+        if key is not None:
+            supplied["Idempotency-Key"] = key
+        content = None
+        if body is not None:
+            content = body if isinstance(body, bytes) else msgspec.json.encode(body)
+            supplied.setdefault("Content-Type", "application/json")
+        async with self.forward(
+            method, path, params=params, headers=supplied, body=content, editor=editor
+        ) as reply:
+            if not reply.is_success:
+                code = {
+                    401: "unauthorized",
+                    403: "forbidden",
+                    404: "not-found",
+                    409: "conflict",
+                    501: "unsupported-operation",
+                }.get(reply.status_code, "host-error")
+                if (
+                    reply.headers.get("content-type", "").split(";")[0]
+                    == "application/problem+json"
+                ):
+                    raw = await _bytes(reply, 65536)
+                    with suppress(HostError):
+                        kind = _json(raw).get("type")
+                        if isinstance(kind, str) and kind.startswith("urn:marimo:problem:"):
+                            code = kind.removeprefix("urn:marimo:problem:")
+                raise HostError(
+                    code,
+                    f"The host returned HTTP {reply.status_code} ({code}).",
+                    status=reply.status_code,
+                )
+            yield reply
+
+    async def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: Mapping[str, str] | None = None,
+        body: object | None = None,
+        key: str | None = None,
+        editor: bool = False,
+        headers: Mapping[str, str] | None = None,
+        max_bytes: int = DEFAULT_EVENT_BYTES,
+    ) -> dict[str, Any]:
+        """Read one bounded JSON response, raising HostError for a problem response."""
+
+        byte_limit(max_bytes)
+        try:
+            with anyio.fail_after(self.timeout):
+                async with self.response(
+                    method, path, params=params, body=body, key=key, editor=editor, headers=headers
+                ) as reply:
+                    return _json(await _bytes(reply, max_bytes))
+        except TimeoutError as error:
+            raise HostError("timeout", "The host request timed out.") from error
+
+    @asynccontextmanager
+    async def events(
+        self,
+        notebook_id: str | None = None,
+        *,
+        kinds: Collection[str] = (),
+        cursor: str | None = None,
+        run_id: str | None = None,
+        headers: Mapping[str, str] | None = None,
+        max_event_bytes: int = DEFAULT_EVENT_BYTES,
+    ) -> AsyncIterator[AsyncIterator[HostEvent]]:
+        if byte_limit(max_event_bytes) == 0:
+            raise ValueError("The event byte limit must be positive.")
+        path = "events" if notebook_id is None else f"notebooks/{segment(notebook_id)}/events"
+        params = {"kinds": ",".join(kinds)} if kinds else {}
+        if run_id is not None:
+            if notebook_id is None:
+                raise ValueError("run_id requires a notebook stream.")
+            params["run_id"] = run_id
+        request_headers = httpx.Headers(headers or {})
+        request_headers["Accept"] = "text/event-stream"
+        if notebook_id is not None and "Marimo-Attachment-Identity" not in request_headers:
+            request_headers["Marimo-Attachment-Identity"] = self.new_key()
+        if cursor is not None:
+            request_headers["Last-Event-ID"] = cursor
+        async with self.response("GET", path, params=params, headers=request_headers) as reply:
+            if reply.headers.get("content-type", "").split(";")[0] != "text/event-stream":
+                raise HostError("invalid-response", "Expected a server-sent event stream.")
+
+            async def active_events() -> AsyncIterator[HostEvent]:
+                async for event in frames(reply, max_event_bytes):
+                    if self._closed:
+                        raise closed()
+                    yield event
+
+            yield active_events()
+
+    async def snapshot(
+        self,
+        notebook_id: str | None = None,
+        *,
+        kinds: Collection[str] = (),
+        max_bytes: int = _SNAPSHOT_LIMIT,
+    ) -> tuple[HostEvent, ...]:
+        """Return snapshot records through ready, including its resume cursor."""
+
+        byte_limit(max_bytes)
+        snapshot: list[HostEvent] = []
+        size = 0
+        try:
+            with anyio.fail_after(self.timeout):
+                async with self.events(
+                    notebook_id, kinds=kinds, max_event_bytes=max(DEFAULT_EVENT_BYTES, max_bytes)
+                ) as stream:
+                    async for event in stream:
+                        if event.kind == "reset":
+                            raise HostError("reset", "The host reset the initial snapshot.")
+                        size += len(msgspec.json.encode(event.data))
+                        if size > max_bytes or len(snapshot) >= 100_000:
+                            raise HostError(
+                                "too-large", "The host snapshot exceeded its size limit."
+                            )
+                        snapshot.append(event)
+                        if event.kind == "ready":
+                            return tuple(snapshot)
+        except TimeoutError as error:
+            raise HostError("timeout", "The host snapshot timed out.") from error
+        raise HostError("invalid-response", "The host ended its snapshot before ready.")
+
+    async def resolve(self, path: Path) -> str | None:
+        catalog = await self.snapshot(kinds=("project", "notebook"))
+        roots = {
+            row["id"]: row.get("root")
+            for frame in catalog
+            if frame.kind == "project"
+            for row in [_object(frame.data.get("project"))]
+        }
+        target = path.resolve()
+        for frame in catalog:
+            if frame.kind == "notebook":
+                book = _object(frame.data.get("notebook"))
+                root, member = roots.get(book.get("project_id")), book.get("path")
+                if (
+                    isinstance(root, str)
+                    and isinstance(member, str)
+                    and (Path(root) / member).resolve() == target
+                ):
+                    return str(book["id"])
+        return None
+
+    async def emit(
+        self, notebook_id: str, event_type: str, data: object, *, key: str | None = None
+    ) -> None:
+        """Publish a namespaced custom event when this notebook permits notebook.emit."""
+
+        capabilities = await self.capabilities(notebook_id)
+        if "notebook.emit" not in capabilities.offered:
+            raise HostError("unsupported-operation", "The host does not support notebook.emit.")
+        if "notebook.emit" not in capabilities.served:
+            raise HostError("forbidden", "This notebook does not permit notebook.emit.")
+        async with self.response(
+            "POST",
+            f"notebooks/{segment(notebook_id)}/emit",
+            body={"type": event_type, "data": data},
+            key=key or self.new_key(),
+        ) as reply:
+            if reply.status_code != 204:
+                raise HostError(
+                    "invalid-response", "The host did not acknowledge the custom event."
+                )
+
+    async def operations(self, notebook_id: str | None = None) -> frozenset[str]:
+        kind = "host" if notebook_id is None else "notebook"
+        return _operations(_record(await self.snapshot(kinds=(kind,)), kind, notebook_id))
+
+    async def capabilities(self, notebook_id: str) -> HostCapabilities:
+        catalog = await self.snapshot(kinds=("host", "notebook"))
+        offered = _operations(_record(catalog, "host"))
+        book = _record(catalog, "notebook", notebook_id)
+        served = offered.intersection(_operations(book))
+        emulated = set()
+        if "studio.variable.read" not in offered and "runtime.execute" in served:
+            emulated.add("studio.variable.read")
+        if self.editor_access and book.get("path") is not None:
+            emulated.update({"studio.widget.read", "studio.widget.send"} - offered)
+        return HostCapabilities(offered, served, frozenset(emulated))
+
+    async def require(self, notebook_id: str, operations: Collection[str]) -> None:
+        """Check that the notebook grants or emulates every requested operation."""
+
+        if isinstance(operations, str) or any(
+            not isinstance(op, str) or not op for op in operations
+        ):
+            raise ValueError("operations must be a collection of operation names.")
+        try:
+            capabilities = await self.capabilities(notebook_id)
+        except HostError as error:
+            if error.code != "invalid-response" and error.status not in {404, 405}:
+                raise
+            raise HostError(
+                "unsupported-protocol",
+                f"The host did not serve a v1 catalog. {TESTED_HOST}",
+                status=error.status,
+            ) from error
+        unavailable = set(operations) - capabilities.served - capabilities.emulated
+        if unavailable:
+            denied = unavailable & capabilities.offered
+            missing = unavailable - denied
+            messages = []
+            if missing:
+                messages.append(f"Missing operations: {', '.join(sorted(missing))}.")
+            if denied:
+                messages.append(f"Forbidden operations: {', '.join(sorted(denied))}.")
+            messages.append(TESTED_HOST)
+            raise HostError("forbidden" if denied else "unsupported-operation", " ".join(messages))
+
+    async def start(
+        self,
+        notebook_id: str,
+        *,
+        key: str | None = None,
+        decisions: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        path = f"notebooks/{segment(notebook_id)}/runtime"
+        result = await self.request(
+            "PUT",
+            path,
+            key=key or self.new_key(),
+            body={"decisions": decisions} if decisions else {},
+        )
+        if result["state"]["status"] == "ready":
+            return result
+        return await self._follow(notebook_id, "runtime", result["id"], "ready")
+
+    async def stop(self, notebook_id: str, *, key: str | None = None) -> dict[str, Any]:
+        return await self.request(
+            "DELETE", f"notebooks/{segment(notebook_id)}/runtime", key=key or self.new_key()
+        )
+
+    async def run(
+        self, notebook_id: str, cells: Sequence[Mapping[str, Any]], *, key: str | None = None
+    ) -> dict[str, Any]:
+        return await self.request(
+            "POST",
+            f"notebooks/{segment(notebook_id)}/runtime/runs",
+            body={"cells": list(cells)},
+            key=key or self.new_key(),
+        )
+
+    async def execute(
+        self, notebook_id: str, code: str, *, key: str | None = None
+    ) -> dict[str, Any]:
+        return await self.request(
+            "POST",
+            f"notebooks/{segment(notebook_id)}/runtime/execute",
+            body={"code": code},
+            key=key or self.new_key(),
+        )
+
+    async def cancel(
+        self, notebook_id: str, run_id: str, *, key: str | None = None
+    ) -> dict[str, Any]:
+        return await self.request(
+            "DELETE",
+            f"notebooks/{segment(notebook_id)}/runtime/runs/{segment(run_id)}",
+            key=key or self.new_key(),
+        )
+
+    async def edit(
+        self, notebook_id: str, changes: Sequence[Mapping[str, Any]], *, key: str | None = None
+    ) -> dict[str, Any]:
+        return await self.request(
+            "POST",
+            f"notebooks/{segment(notebook_id)}/edits",
+            body={"changes": list(changes)},
+            key=key or self.new_key(),
+        )
+
+    async def _follow(
+        self, notebook_id: str, kind: str, item_id: str, status: str
+    ) -> dict[str, Any]:
+        try:
+            with anyio.fail_after(self.timeout):
+                async with self.events(
+                    notebook_id, kinds=(kind,), run_id=item_id if kind == "run" else None
+                ) as stream:
+                    seen = False
+                    async for event in stream:
+                        if event.kind == "reset" or (event.kind == "ready" and not seen):
+                            raise HostError("stale", f"The host no longer retains the {kind}.")
+                        if event.kind == f"{kind}.removed" and event.data.get("id") == item_id:
+                            raise HostError("stale", f"The host removed the {kind}.")
+                        if event.kind != kind:
+                            continue
+                        row = _object(event.data.get(kind))
+                        if row.get("id") != item_id:
+                            continue
+                        seen = True
+                        state = _object(row.get("state"))
+                        if state.get("status") == status:
+                            return row
+                        if kind == "runtime" and state.get("status") == "ended":
+                            raise HostError(
+                                "no-runtime", "The notebook runtime ended during startup."
+                            )
+        except TimeoutError as error:
+            raise HostError("timeout", f"Timed out waiting for the {kind}.") from error
+        raise HostError(
+            "connection-failed", f"The host stream closed while waiting for the {kind}."
+        )
+
+    async def follow_run(self, notebook_id: str, run_id: str) -> dict[str, Any]:
+        return await self._follow(notebook_id, "run", run_id, "completed")
+
+    async def run_cells(self, notebook_id: str) -> dict[str, Any]:
+        """Run every cell from one document snapshot and wait for its correlated outcome."""
+
+        document = await self.snapshot(notebook_id, kinds=("document", "cell"))
+        cells = {
+            frame.data["cell"]["id"]: frame.data["cell"]["etag"]
+            for frame in document
+            if frame.kind == "cell"
+        }
+        order = _record(document, "document").get("order")
+        if (
+            not isinstance(order, list)
+            or not all(isinstance(item, str) for item in order)
+            or len(order) != len(cells)
+            or set(order) != set(cells)
+        ):
+            raise HostError("invalid-response", "The host returned an incomplete document.")
+        selected = [{"id": cell_id, "etag": cells[cell_id]} for cell_id in order]
+        key = self.new_key()
+        run_id = None
+        terminal = False
+        try:
+            with anyio.fail_after(self.timeout):
+                async with self.events(notebook_id, kinds=("run",)) as stream:
+                    async for event in stream:
+                        if event.kind == "reset":
+                            raise HostError("reset", "The host reset its run stream.")
+                        if event.kind == "ready" and run_id is None:
+                            accepted = await self.run(notebook_id, selected, key=key)
+                            run_id = accepted["id"]
+                        elif event.kind == "run" and event.data.get("request_id") == key:
+                            run = _object(event.data.get("run"))
+                            if run.get("id") == run_id and run["state"]["status"] == "completed":
+                                terminal = True
+                                if run["state"]["outcome"]["kind"] != "succeeded":
+                                    raise HostError(
+                                        "run-failed",
+                                        "The notebook cell run failed or was cancelled.",
+                                    )
+                                return run
+                    raise HostError("connection-failed", "The host ended its run stream.")
+        except TimeoutError as error:
+            raise HostError("timeout", "The notebook cell run timed out.") from error
+        finally:
+            if run_id is not None and not terminal:
+                with anyio.move_on_after(min(2, self.timeout), shield=True), suppress(HostError):
+                    await self.cancel(notebook_id, run_id)
+
+    async def _notebook_file(self, notebook_id: str) -> str:
+        catalog = await self.snapshot(kinds=("project", "notebook"))
+        book = _record(catalog, "notebook", notebook_id)
+        project = _record(catalog, "project", book["project_id"])
+        root, path = project.get("root"), book.get("path")
+        if not isinstance(root, str) or not isinstance(path, str):
+            raise HostError("not-found", "The editor requires a file-backed notebook.")
+        return str(Path(root) / path)
+
+    async def read_file(
+        self, notebook_id: str, path: str, *, max_bytes: int = 64 * 1024 * 1024
+    ) -> tuple[str, bytes]:
+        """Fetch a notebook public file or virtual file from its site."""
+
+        if self._closed:
+            raise closed()
+        if type(max_bytes) is not int or not 0 <= max_bytes < 2**53:
+            raise ValueError("max_bytes must be a nonnegative safe integer.")
+        if not isinstance(path, str):
+            raise TypeError("A notebook file path must be a string.")
+        parts = path.split("/")
+        if (
+            len(parts) < 2
+            or parts[0] not in {"public", "@file"}
+            or any(part in {"", ".", ".."} for part in parts)
+            or any(ch in "\\:#?%" or ord(ch) < 32 or ord(ch) == 127 for ch in path)
+        ):
+            raise ValueError("Expected a relative notebook public or virtual file path.")
+        expected = None
+        if parts[0] == "@file":
+            length, dash, name = parts[1].partition("-")
+            if (
+                len(parts) != 2
+                or not dash
+                or not name
+                or not length.isascii()
+                or not length.isdecimal()
+                or len(length) > 20
+            ):
+                raise ValueError("Invalid marimo virtual file name.")
+            expected = int(length)
+            if expected > max_bytes:
+                raise HostError("too-large", "The notebook file exceeds the read limit.")
+        headers = {}
+        if self._access is not None:
+            headers["Authorization"] = f"Bearer {self._access}"
+            if parts[0] == "public":
+                headers["X-Notebook-Id"] = quote(await self._notebook_file(notebook_id), safe="")
+        request = self._connection.client.build_request(
+            "GET", self._root + "/" + quote(path, safe="@/"), headers=headers
+        )
+        try:
+            with anyio.fail_after(self.timeout):
+                async with self._connection.stream(request) as reply:
+                    if reply.status_code != 200:
+                        code = {401: "unauthorized", 403: "forbidden", 404: "not-found"}.get(
+                            reply.status_code, "host-error"
+                        )
+                        raise HostError(
+                            code,
+                            f"Notebook file {path!r} returned HTTP {reply.status_code}.",
+                            status=reply.status_code,
+                        )
+                    data = await _bytes(reply, max_bytes if expected is None else expected)
+                    if expected is not None and len(data) != expected:
+                        raise HostError("invalid-response", "A virtual file changed byte length.")
+                    mime = reply.headers.get("Content-Type", "application/octet-stream")
+                    return mime.partition(";")[0].strip().lower(), data
+        except (TimeoutError, httpx.TimeoutException) as error:
+            raise HostError("timeout", "The notebook file read timed out.") from error
+        except httpx.HTTPError as error:
+            raise HostError("connection-failed", "The notebook file connection failed.") from error
+
+    async def read_value(
+        self,
+        notebook_id: str,
+        variable_id: str,
+        *,
+        pointer: str = "",
+        accept: Sequence[str] = (),
+        size: Size | None = None,
+        max_bytes: int = DEFAULT_MEDIA_BYTES,
+    ) -> ValueRead:
+        try:
+            with anyio.fail_after(self.timeout):
+                return await self._values.read(
+                    notebook_id,
+                    variable_id,
+                    pointer=pointer,
+                    accept=accept,
+                    size=size,
+                    max_bytes=byte_limit(max_bytes),
+                )
+        except TimeoutError as error:
+            raise HostError("timeout", "The host value read timed out.") from error
+
+    async def read_media(
+        self, notebook_id: str, handle: MediaHandle, *, max_bytes: int = DEFAULT_MEDIA_BYTES
+    ) -> bytes:
+        try:
+            with anyio.fail_after(self.timeout):
+                return await self._values.media(
+                    notebook_id, handle, max_bytes=byte_limit(max_bytes)
+                )
+        except TimeoutError as error:
+            raise HostError("timeout", "The host media read timed out.") from error

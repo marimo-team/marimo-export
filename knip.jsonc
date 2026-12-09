@@ -10,15 +10,12 @@
         "entry": ["skills/notebook-to-static-app/assets/app/src/main.ts"],
       },
     },
-    "packages/browser": {
-      // The Arrow facade loads this optional runtime peer through its loader workspace.
-      "ignoreDependencies": ["lz4js"],
+    "examples/vite-vanilla": {
+      // The Python widget loads this module through its _esm attribute.
+      "entry": ["src/quote-detail.js"],
+      "ignoreBinaries": ["uv"],
     },
-    "packages/loader-anywidget": {
-      // Browser lifecycle tests import independent copies through query-suffixed URLs.
-      "entry": ["src/runtime/module-cache.ts"],
-    },
-    "examples/*": {
+    "examples/quickstart": {
       // uv runs the Python notebook producer from package scripts.
       "ignoreBinaries": ["uv"],
     },

@@ -1,12 +1,12 @@
 ---
 layout: home
-title: "marimo-export: Prepare notebook results. Share them anywhere."
+title: "marimo-export: Record a marimo notebook."
 titleTemplate: false
-description: Select the states and outputs to publish from a marimo notebook. marimo-export writes a portable, verified notebook export that browser applications and agents read without a Python runtime or a copy of the notebook source.
+description: Choose input states, cell outputs, and named values. Publish a notebook recording that applications can read as static files.
 
 hero:
-  text: Prepare notebook results. Share them anywhere.
-  tagline: Select the states and outputs to publish from a marimo notebook. marimo-export writes a portable, verified notebook export that browser applications and agents read without a Python runtime or a copy of the notebook source.
+  text: Record a marimo notebook.
+  tagline: Choose input states, cell outputs, and named values. Publish a notebook recording that applications can read as static files.
   image:
     light: /brand/marimo-export-lockup-stacked-light.svg
     dark: /brand/marimo-export-lockup-stacked-dark.svg
@@ -50,15 +50,15 @@ features:
       width: "24"
       height: "24"
       wrap: true
-    details: Browser applications and agents open and read the export without a Python runtime or notebook source.
-    link: ./guide/consume-an-export
-    linkText: Read an export
+    details: Open a verified recording in Python or in a browser.
+    link: ./reference/recording
+    linkText: Read a recording
 ---
 
 ## Notebook and exported app
 
 Switch between the original [marimo](https://marimo.io/) notebook and a browser
-application built from five exported states. The application reads static files
+application built from five recorded states. The application reads static files
 and starts no Python or WebAssembly runtime.
 
 <StaticApp compact />

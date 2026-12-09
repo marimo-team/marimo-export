@@ -82,8 +82,8 @@ const marketNotebookPath = marketNotebookTab.href.replace(/^\//, "");
 const quickstartApplicationPath = quickstartApplicationTab.href.replace(/^\//, "");
 const quickstartNotebookPath = quickstartNotebookTab.href.replace(/^\//, "");
 const quickstartApplicationRoot = dirname(quickstartApplicationPath);
-const marketIndexPath = join(dirname(marketApplicationPath), "export", "index.json");
-const quickstartIndexPath = join(quickstartApplicationRoot, "export", "index.json");
+const marketManifestPath = join(dirname(marketApplicationPath), "recording", "recording.json");
+const quickstartManifestPath = join(quickstartApplicationRoot, "recording", "recording.json");
 const requiredFiles = [
   ...files,
   socialImagePath,
@@ -91,11 +91,11 @@ const requiredFiles = [
   "llms-full.txt",
   "sitemap.xml",
   marketApplicationPath,
-  marketIndexPath,
+  marketManifestPath,
   marketNotebookPath,
   quickstartApplicationPath,
   quickstartNotebookPath,
-  quickstartIndexPath,
+  quickstartManifestPath,
 ];
 const missing = await missingFiles(requiredFiles);
 
@@ -193,12 +193,10 @@ const quickstartNotebook = await readFile(
   join(outputDirectory, quickstartNotebookPath),
   "utf8",
 ).catch(() => "");
-const quickstartIndex = await readFile(join(outputDirectory, quickstartIndexPath), "utf8").catch(
-  () => "",
-);
-const quickstartAssets = await readdir(
-  join(outputDirectory, quickstartApplicationRoot, "export", "assets"),
-).catch(() => []);
+const quickstartManifest = await readFile(
+  join(outputDirectory, quickstartManifestPath),
+  "utf8",
+).catch(() => "");
 const quickstartFiles = await readdir(join(outputDirectory, quickstartApplicationRoot), {
   recursive: true,
 }).catch(() => []);
@@ -252,14 +250,9 @@ const errors = [
   quickstartFiles.every((file) => !file.endsWith(".py"))
     ? []
     : ["Built quickstart application crosses the Python producer boundary."]),
-  ...(quickstartIndex.includes('"inputs":["days"]') &&
-  quickstartIndex.includes('"outputs":["report","summary"]') &&
-  quickstartIndex.includes('"codec":"marimo.json.v1"') &&
-  quickstartIndex.includes('"codec":"marimo.output.v1"') &&
-  quickstartAssets.length === 2 &&
-  quickstartAssets.every((asset) => asset.endsWith(".output.json"))
+  ...(JSON.parse(quickstartManifest || "null")?.default === "weekly"
     ? []
-    : ["Built documentation quickstart export is incomplete."]),
+    : ["The quickstart recording needs its weekly default state."]),
   ...formatList("Root-absolute references outside the configured base path", [
     ...new Set(escapedBaseReferences),
   ]),

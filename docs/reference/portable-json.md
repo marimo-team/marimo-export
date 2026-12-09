@@ -12,30 +12,21 @@ JavaScript.
 
 The Python package publishes runtime conversion and canonical encoding through
 `marimo_export.wire`. The browser package publishes the matching TypeScript
-types and applies the value checks inside its reader, prepared-manifest, JSON
-loader, and snapshot APIs.
+recording data and applies the value checks to its manifest, state documents,
+and input vectors.
 
 ## Value contract
 
 ```ts
-import type { JsonObject, JsonPrimitive, JsonValue } from "@marimo-team/marimo-export";
+import type { StateEntry } from "@marimo-team/marimo-export";
 
-const inputs: JsonObject = {
+const inputs: StateEntry["inputs"] = {
   symbols: ["AAPL", "MSFT"],
   window: 30,
 };
 ```
 
-```ts
-type JsonPrimitive = string | number | boolean | null;
-type JsonValue = JsonPrimitive | readonly JsonValue[] | JsonObject;
-
-interface JsonObject {
-  readonly [key: string]: JsonValue;
-}
-```
-
-A portable value can contain:
+The following values belong to the portable domain.
 
 - `null`, booleans, strings, and finite numbers
 - integers from `-9007199254740991` through `9007199254740991`
@@ -46,10 +37,7 @@ Strings and object keys contain Unicode scalar values. An unpaired UTF-16
 surrogate is invalid. Negative zero becomes positive zero during portable
 conversion.
 
-The TypeScript declarations describe values that already satisfy the contract.
-Export indexes, prepared manifests, state-resolution inputs, and built-in loader
-values are validated by the owning operation. A custom loader owns validation of
-its representation bytes before returning a `JsonValue`.
+The recording reader validates input vectors against this domain.
 
 ## Limits
 
@@ -59,9 +47,6 @@ its representation bytes before returning a `JsonValue`.
 | Values in one tree, including object keys |                       100,000 |
 | Integer magnitude                         | JavaScript safe-integer range |
 | Strict JSON number lexeme                 |              1,024 characters |
-
-`index.json` counts values the same way under its own 2,000,000-value limit,
-listed in [Export format](export-format#protocol-limits).
 
 Conversion rejects sparse arrays, active container cycles, nonfinite numbers,
 unsafe integers, invalid Unicode strings, and incompatible object types. A
@@ -85,12 +70,6 @@ portable_json(value: object, path: str = "value") -> JsonValue
 dictionaries. Non-string, non-byte sequences become lists. `path` labels a
 bounded validation error and has no effect on the returned value.
 
-Some reader, specification, inspection, and host-observation records expose
-recursively immutable aliases with tuples and immutable mappings. Persisted
-repository observation records expose a read-only top-level mapping with newly
-decoded mutable nested containers. Their `to_dict()` or `to_value()` methods
-return detached mutable data.
-
 ## Canonical JSON in Python
 
 ```python
@@ -98,15 +77,14 @@ from marimo_export.wire import (
     canonical_json_bytes,
     canonical_json_sha256,
     parse_canonical_json,
-    state_fingerprint,
 )
 
 inputs = {"items": [1, -0.0], "label": "ready"}
 assert canonical_json_bytes(inputs) == b'{"items":[1,0],"label":"ready"}'
-assert state_fingerprint(inputs) == canonical_json_sha256(inputs)
+assert len(canonical_json_sha256(inputs)) == 64
 ```
 
-Canonical JSON has one UTF-8 byte representation for each supported value:
+The shared encoding rules give each supported value a single UTF-8 byte representation.
 
 - object keys sort by Unicode code point
 - insignificant whitespace is absent
@@ -118,31 +96,9 @@ Canonical JSON has one UTF-8 byte representation for each supported value:
 invalid UTF-8, duplicate decoded keys, nonportable values, noncanonical key or
 number spelling, whitespace, and any input whose canonical re-encoding differs.
 
-## Browser protocol boundaries
+## Recording input equality
 
-The published browser package applies portable JSON at these entry points:
-
-| Operation                                          | Accepted or returned value              |
-| -------------------------------------------------- | --------------------------------------- |
-| `NotebookExport.resolve(inputs)`                   | Complete `JsonObject` input vector      |
-| `ExportState.resolve(patch)`                       | Sparse root-input `JsonObject`          |
-| `jsonLoader()`                                     | Detached recursively frozen `JsonValue` |
-| Prepared manifest parsing                          | Complete manifest input object          |
-| `PreparedStateController.updateInputs(patch)`      | Sparse root-input object                |
-| `PreparedStateController.updateControl(id, value)` | One portable control value              |
-| `NotebookExportError.details`                      | Optional frozen diagnostic object       |
-
-Import browser types from the public package root:
-
-```ts
-import type { JsonObject, JsonPrimitive, JsonValue } from "@marimo-team/marimo-export";
-```
-
-These are compile-time types. The published browser package has no standalone
-portable JSON converter or parser. A custom representation loader must validate
-its decoded value before returning it.
-
-Use [Format records and errors](python/format-records-and-errors) for the Python
-signatures. Use [Browser reader](browser/reader) and [Prepared
-publications](browser/prepared-publications) for the TypeScript operations that
-validate portable values.
+Aliases can refer to the same state. A state also has one complete input
+vector. Object key order is immaterial when the Python or browser
+reader compares two input vectors. Its state and media references identify
+the exact file bytes by digest. See [Notebook recordings](recording).

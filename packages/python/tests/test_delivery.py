@@ -3,213 +3,21 @@ from __future__ import annotations
 import os
 import stat
 import sys
-from collections.abc import Callable
 from pathlib import Path
 from threading import Event, Thread
-from types import SimpleNamespace
-from typing import cast
 
 import marimo_export._directory as directory_module
 import marimo_export.delivery as delivery_module
 import pytest
-from marimo_export import open_export
 from marimo_export._diagnostics import cleanup_failures
 from marimo_export._directory_native import exchange_directories
-from marimo_export._writer import write_export
 from marimo_export.delivery import StagedDelivery, stage
-from marimo_export.descriptors import Provenance, ScalarDescriptor
-from marimo_export.errors import IntegrityError, NotebookExportError
-from marimo_export.index import (
-    ExportIndex,
-    NotebookProvenance,
-    ProducerProvenance,
-    StateEntry,
-)
-from marimo_export.prepared import PreparedExport
-from marimo_export.progress import ProgressEvent
-from marimo_export.wire import state_fingerprint
-
-
-def _index() -> ExportIndex:
-    fingerprint = state_fingerprint({})
-    return ExportIndex(
-        spec_sha256="d" * 64,
-        default_state=fingerprint,
-        notebook=NotebookProvenance(
-            filename="notebook.py",
-            document_sha256="a" * 64,
-        ),
-        producer=ProducerProvenance(
-            marimo="0.24.0",
-            marimo_export="0.0.0",
-            implementation_sha256="c" * 64,
-        ),
-        inputs=(),
-        control_bindings={},
-        outputs=("value",),
-        aliases={"baseline": fingerprint},
-        states={
-            fingerprint: StateEntry(
-                inputs={},
-                outputs={
-                    "value": ScalarDescriptor(
-                        value=42,
-                        provenance=Provenance(python_type="builtins.int"),
-                    )
-                },
-            )
-        },
-    )
+from marimo_export.errors import DeliveryError
 
 
 def _site(path: Path, value: str) -> None:
     path.mkdir()
     path.joinpath("index.html").write_text(value, encoding="utf-8")
-
-
-class _PreparedFixture:
-    def __init__(self) -> None:
-        self.index = _index()
-
-    def write(
-        self,
-        output: Path,
-        *,
-        replace: bool = False,
-        progress: object = None,
-    ) -> object:
-        assert replace is False
-        written = write_export(self.index, {}, output, replace=False)
-        result = SimpleNamespace(path=written.path, identity=open_export(output).identity)
-        if progress is not None:
-            cast(Callable[[ProgressEvent], None], progress)(ProgressEvent(kind="write_finished"))
-        return result
-
-
-@pytest.fixture
-def prepared(monkeypatch: pytest.MonkeyPatch) -> PreparedExport:
-    monkeypatch.setattr(delivery_module, "PreparedExport", _PreparedFixture)
-    monkeypatch.setattr(
-        delivery_module,
-        "_materialize_prepared_export",
-        lambda prepared, output, *, progress: prepared.write(output, progress=progress),
-    )
-    return cast(PreparedExport, _PreparedFixture())
-
-
-def test_delivery_materializes_and_commits_a_verified_nested_export(
-    tmp_path: Path,
-    prepared: PreparedExport,
-) -> None:
-    output = tmp_path / "site"
-
-    with stage(output) as staged:
-        staged.path.joinpath("index.html").write_text("site", encoding="utf-8")
-        materialized = staged.materialize(prepared, "data/export")
-        result = staged.commit()
-
-    assert result.path == output
-    assert result.files == 2
-    assert materialized.identity == open_export(output / "data/export").identity
-    assert open_export(output / "data/export").verify().states == 1
-    assert output.joinpath("index.html").read_text(encoding="utf-8") == "site"
-
-
-def test_delivery_reports_materialization_and_precommit_progress(
-    tmp_path: Path,
-    prepared: PreparedExport,
-) -> None:
-    output = tmp_path / "site"
-    events: list[ProgressEvent] = []
-
-    with stage(output) as staged:
-        staged.path.joinpath("index.html").write_text("site", encoding="utf-8")
-
-        def materialization_progress(event: ProgressEvent) -> None:
-            events.append(event)
-            with pytest.raises(RuntimeError, match="progress callback is active"):
-                staged.commit()
-
-        staged.materialize(
-            prepared,
-            "data/export",
-            progress=materialization_progress,
-        )
-
-        def progress(event: ProgressEvent) -> None:
-            events.append(event)
-            if event.kind == "delivery_commit_started":
-                assert not output.exists()
-
-        staged.commit(progress=progress)
-
-    assert [event.kind for event in events] == [
-        "write_finished",
-        "delivery_verification_started",
-        "delivery_commit_started",
-    ]
-    assert events[-1].elapsed_seconds is not None
-
-
-def test_delivery_reverifies_callback_changes_before_commit(
-    tmp_path: Path,
-    prepared: PreparedExport,
-) -> None:
-    output = tmp_path / "site"
-
-    with stage(output) as staged:
-        staged_path = staged.path
-        staged.materialize(prepared, "data/export")
-
-        def change_nested_export(event: ProgressEvent) -> None:
-            if event.kind == "delivery_commit_started":
-                staged_path.joinpath("data/export/index.json").write_text(
-                    "changed",
-                    encoding="utf-8",
-                )
-
-        with pytest.raises((IntegrityError, NotebookExportError)):
-            staged.commit(progress=change_nested_export)
-
-    assert not output.exists()
-
-
-def test_materialization_progress_failure_keeps_registered_export(
-    tmp_path: Path,
-    prepared: PreparedExport,
-) -> None:
-    output = tmp_path / "site"
-
-    with stage(output) as staged:
-
-        def fail(event: ProgressEvent) -> None:
-            assert event.kind == "write_finished"
-            raise RuntimeError("progress failed")
-
-        with pytest.raises(RuntimeError, match="progress failed"):
-            staged.materialize(prepared, "data/export", progress=fail)
-        staged.commit()
-
-    assert open_export(output / "data/export").verify().states == 1
-
-
-def test_delivery_progress_failure_before_commit_preserves_destination(
-    tmp_path: Path,
-) -> None:
-    output = tmp_path / "site"
-    _site(output, "old")
-
-    with stage(output, replace=True) as staged:
-        staged.path.joinpath("index.html").write_text("new", encoding="utf-8")
-
-        def fail_before_commit(event: ProgressEvent) -> None:
-            if event.kind == "delivery_commit_started":
-                raise RuntimeError("progress failed")
-
-        with pytest.raises(RuntimeError, match="progress failed"):
-            staged.commit(progress=fail_before_commit)
-
-    assert output.joinpath("index.html").read_text(encoding="utf-8") == "old"
 
 
 @pytest.mark.skipif(
@@ -249,68 +57,6 @@ def test_native_exchange_keeps_the_reader_path_available(tmp_path: Path) -> None
     assert observed == {"old", "new"}
 
 
-def test_delivery_reverifies_materialized_exports_before_commit(
-    tmp_path: Path,
-    prepared: PreparedExport,
-) -> None:
-    output = tmp_path / "site"
-
-    with stage(output) as staged:
-        staged.materialize(prepared, "data/export")
-        staged.path.joinpath("data/export/index.json").write_text(
-            "changed",
-            encoding="utf-8",
-        )
-        with pytest.raises((IntegrityError, NotebookExportError)):
-            staged.commit()
-
-    assert not output.exists()
-
-
-def test_delivery_rejects_changes_to_a_materialized_export_tree(
-    tmp_path: Path,
-    prepared: PreparedExport,
-) -> None:
-    output = tmp_path / "site"
-
-    with stage(output) as staged:
-        staged.materialize(prepared, "data/export")
-        staged.path.joinpath("data/export/extra.txt").write_text(
-            "extra",
-            encoding="utf-8",
-        )
-        with pytest.raises(IntegrityError, match="changed"):
-            staged.commit()
-
-    assert not output.exists()
-
-
-def test_delivery_rejects_overlapping_materialization_roots(
-    tmp_path: Path,
-    prepared: PreparedExport,
-) -> None:
-    with stage(tmp_path / "site") as staged:
-        staged.materialize(prepared, "data/export")
-        with pytest.raises(ValueError, match="overlaps"):
-            staged.materialize(prepared, "data/export/nested")
-
-
-@pytest.mark.skipif(os.name == "nt", reason="creating a symlink may require elevation")
-def test_delivery_rejects_a_symlinked_materialization_parent(
-    tmp_path: Path,
-    prepared: PreparedExport,
-) -> None:
-    outside = tmp_path / "outside"
-    outside.mkdir()
-
-    with stage(tmp_path / "site") as staged:
-        staged.path.joinpath("data").symlink_to(outside, target_is_directory=True)
-        with pytest.raises(NotebookExportError, match="real directory"):
-            staged.materialize(prepared, "data/export")
-
-    assert not outside.joinpath("export").exists()
-
-
 def test_delivery_guard_preserves_the_previous_directory(
     tmp_path: Path,
 ) -> None:
@@ -339,7 +85,7 @@ def test_delivery_preserves_a_destination_created_after_preflight(
         staged.path.joinpath("index.html").write_text("new", encoding="utf-8")
         output.mkdir()
         output.joinpath("concurrent.txt").write_text("keep", encoding="utf-8")
-        with pytest.raises(NotebookExportError) as raised:
+        with pytest.raises(DeliveryError) as raised:
             staged.commit()
 
     assert raised.value.code == "destination_changed"
@@ -356,7 +102,7 @@ def test_delivery_restores_a_changed_replacement_target(
     with stage(output, replace=True) as staged:
         staged.path.joinpath("index.html").write_text("new", encoding="utf-8")
         output.joinpath("concurrent.txt").write_text("keep", encoding="utf-8")
-        with pytest.raises(NotebookExportError) as raised:
+        with pytest.raises(DeliveryError) as raised:
             staged.commit()
 
     assert raised.value.code == "destination_changed"
@@ -388,7 +134,7 @@ def test_delivery_rejects_an_empty_destination_root_replacement(
         previous = tmp_path / "previous"
         os.replace(output, previous)
         output.mkdir()
-        with pytest.raises(NotebookExportError) as raised:
+        with pytest.raises(DeliveryError) as raised:
             staged.commit()
 
     assert raised.value.code == "destination_changed"
@@ -420,7 +166,7 @@ def test_delivery_rejects_destination_root_mode_drift(
     with stage(output, replace=True) as staged:
         staged.path.joinpath("index.html").write_text("new", encoding="utf-8")
         os.chmod(output, 0o700)
-        with pytest.raises(NotebookExportError) as raised:
+        with pytest.raises(DeliveryError) as raised:
             staged.commit()
 
     assert raised.value.code == "destination_changed"
@@ -453,7 +199,7 @@ def test_delivery_rejects_destination_root_revision_drift(
             output,
             ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000),
         )
-        with pytest.raises(NotebookExportError) as raised:
+        with pytest.raises(DeliveryError) as raised:
             staged.commit()
 
     assert raised.value.code == "destination_changed"
@@ -633,19 +379,6 @@ def test_delivery_reports_locked_replaced_file_on_windows(
             handle.close()
         for retired in tmp_path.glob(".site.recovery-*"):
             delivery_module.shutil.rmtree(retired)
-
-
-@pytest.mark.parametrize("relative", ("", ".", "../export", "/export", "bad\\path"))
-def test_delivery_rejects_nonportable_materialization_paths(
-    tmp_path: Path,
-    prepared: PreparedExport,
-    relative: str,
-) -> None:
-    with (
-        stage(tmp_path / "site") as staged,
-        pytest.raises(ValueError, match="portable relative directory"),
-    ):
-        staged.materialize(prepared, relative)
 
 
 def test_closed_delivery_rejects_further_writes(tmp_path: Path) -> None:

@@ -1,7 +1,7 @@
 {
   "name": "@marimo-team/marimo-export",
   "version": "0.2.2",
-  "description": "Open and load verified marimo notebook exports in browser applications",
+  "description": "Read and verify finite-state notebook recordings in browser applications",
   "homepage": "https://marimo-team.github.io/marimo-export/",
   "bugs": {
     "url": "https://github.com/marimo-team/marimo-export/issues"
@@ -19,18 +19,8 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts",
-    "./prepared": "./src/prepared/index.ts",
-    "./loader/anywidget": "./src/loader/anywidget.ts",
-    "./loader/arrow": "./src/loader/arrow.ts",
-    "./loader/html": "./src/loader/html.ts",
-    "./loader/json": "./src/loader/json.ts",
-    "./loader/marimo-cell": "./src/loader/marimo-cell.ts",
-    "./loader/marimo-output": "./src/loader/marimo-output.ts",
-    "./loader/numpy": "./src/loader/numpy.ts",
-    "./loader/parquet": "./src/loader/parquet.ts",
-    "./loader/text": "./src/loader/text.ts",
-    "./loader/vegalite": "./src/loader/vegalite.ts",
+    ".": "./src/recording/index.ts",
+    "./recording": "./src/recording/index.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -39,49 +29,9 @@
         "types": "./dist/index.d.mts",
         "import": "./dist/index.mjs"
       },
-      "./prepared": {
-        "types": "./dist/prepared/index.d.mts",
-        "import": "./dist/prepared/index.mjs"
-      },
-      "./loader/anywidget": {
-        "types": "./dist/loader/anywidget.d.mts",
-        "import": "./dist/loader/anywidget.mjs"
-      },
-      "./loader/arrow": {
-        "types": "./dist/loader/arrow.d.mts",
-        "import": "./dist/loader/arrow.mjs"
-      },
-      "./loader/html": {
-        "types": "./dist/loader/html.d.mts",
-        "import": "./dist/loader/html.mjs"
-      },
-      "./loader/json": {
-        "types": "./dist/loader/json.d.mts",
-        "import": "./dist/loader/json.mjs"
-      },
-      "./loader/marimo-cell": {
-        "types": "./dist/loader/marimo-cell.d.mts",
-        "import": "./dist/loader/marimo-cell.mjs"
-      },
-      "./loader/marimo-output": {
-        "types": "./dist/loader/marimo-output.d.mts",
-        "import": "./dist/loader/marimo-output.mjs"
-      },
-      "./loader/numpy": {
-        "types": "./dist/loader/numpy.d.mts",
-        "import": "./dist/loader/numpy.mjs"
-      },
-      "./loader/parquet": {
-        "types": "./dist/loader/parquet.d.mts",
-        "import": "./dist/loader/parquet.mjs"
-      },
-      "./loader/text": {
-        "types": "./dist/loader/text.d.mts",
-        "import": "./dist/loader/text.mjs"
-      },
-      "./loader/vegalite": {
-        "types": "./dist/loader/vegalite.d.mts",
-        "import": "./dist/loader/vegalite.mjs"
+      "./recording": {
+        "types": "./dist/index.d.mts",
+        "import": "./dist/index.mjs"
       },
       "./package.json": "./package.json"
     },
@@ -96,45 +46,12 @@
     "test:workspace": "node tests/clean-workspace.mjs",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": {
-    "@marimo-export/internal-loader-anywidget": "workspace:*",
-    "@msgpack/msgpack": "^3.1.3"
-  },
   "devDependencies": {
-    "@anywidget/types": "catalog:",
     "@marimo-team/portable-json": "workspace:*",
     "@types/node": "catalog:",
-    "@uwdata/flechette": "catalog:",
-    "hyparquet": "catalog:",
-    "lz4js": "catalog:",
     "picomatch": "catalog:",
     "typescript": "catalog:",
-    "vega-embed": "catalog:",
     "vite-plus": "catalog:",
     "yaml": "catalog:"
-  },
-  "peerDependencies": {
-    "@anywidget/types": "^0.4.0",
-    "@uwdata/flechette": "^2.5.0",
-    "hyparquet": "^1.26.2",
-    "lz4js": "^0.2.0",
-    "vega-embed": "^7.1.0"
-  },
-  "peerDependenciesMeta": {
-    "@anywidget/types": {
-      "optional": true
-    },
-    "@uwdata/flechette": {
-      "optional": true
-    },
-    "hyparquet": {
-      "optional": true
-    },
-    "lz4js": {
-      "optional": true
-    },
-    "vega-embed": {
-      "optional": true
-    }
   }
 }
