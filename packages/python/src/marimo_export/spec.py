@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import itertools
-import keyword
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -31,7 +30,7 @@ from marimo_export._json import (
 )
 from marimo_export._limits import MAX_NAME_BYTES, MAX_STATES
 from marimo_export.errors import SpecError
-from marimo_export.wire import FrozenJsonObject, _freeze_json
+from marimo_export.wire import FrozenJsonObject, freeze_json
 
 STATE_SPACE_SCHEMA = "marimo-export.states.v1"
 
@@ -46,8 +45,6 @@ _UNICODE_STRING_PATTERN = rf"^{_UNICODE_SCALAR_LOOKAHEAD}[\s\S]*{_TRUE_END}"
 _EXPORT_NAME_PATTERN = (
     rf"^{_UNICODE_SCALAR_LOOKAHEAD}(?![\s\S]*[\u0000-\u001f\u007f])[\s\S]+{_TRUE_END}"
 )
-_IDENTIFIER_COMPONENT = r"(?:[A-Za-z_]|[^\u0000-\u007f])(?:[A-Za-z0-9_]|[^\u0000-\u007f])*"
-_IDENTIFIER_PATTERN = rf"^{_UNICODE_SCALAR_LOOKAHEAD}{_IDENTIFIER_COMPONENT}{_TRUE_END}"
 
 
 def _validate_export_name(value: object) -> object:
@@ -64,17 +61,11 @@ def _validate_export_name(value: object) -> object:
     return value
 
 
-def _validate_identifier(value: object) -> object:
+def _validate_input_name(value: object) -> object:
     if not isinstance(value, str):
         return value
-    if (
-        not value.isidentifier()
-        or keyword.iskeyword(value)
-        or len(value.encode("utf-8")) > MAX_NAME_BYTES
-    ):
-        raise ValueError(
-            f"must be a non-keyword Python identifier of at most {MAX_NAME_BYTES} UTF-8 bytes"
-        )
+    if not value or len(value.encode("utf-8")) > MAX_NAME_BYTES:
+        raise ValueError(f"must be a nonempty input name of at most {MAX_NAME_BYTES} UTF-8 bytes")
     return value
 
 
@@ -93,12 +84,12 @@ _ExportNameWire = TypeAliasType(
         BeforeValidator(_validate_export_name),
     ],
 )
-_IdentifierWire = TypeAliasType(
-    "_IdentifierWire",
+_InputNameWire = TypeAliasType(
+    "_InputNameWire",
     Annotated[
         str,
-        StringConstraints(strict=True, pattern=_IDENTIFIER_PATTERN),
-        BeforeValidator(_validate_identifier),
+        StringConstraints(strict=True, pattern=_UNICODE_STRING_PATTERN, min_length=1),
+        BeforeValidator(_validate_input_name),
     ],
 )
 _SafeIntegerWire = Annotated[
@@ -146,17 +137,17 @@ class _StateSpaceWire(BaseModel):
 
     schema_: Literal["marimo-export.states.v1"] = Field(alias="schema")
     default_state: _ExportNameWire
-    states: dict[_ExportNameWire, dict[_IdentifierWire, _PortableValueWire]] = Field(
+    states: dict[_ExportNameWire, dict[_InputNameWire, _PortableValueWire]] = Field(
         default_factory=dict
     )
-    matrix: dict[_IdentifierWire, _PortableDomainWire] = Field(default_factory=dict)
+    matrix: dict[_InputNameWire, _PortableDomainWire] = Field(default_factory=dict)
 
 
 class _StateSpaceSchemaGenerator(GenerateJsonSchema):
     _NAMES: ClassVar[dict[str, str]] = {
         "_UnicodeStringWire": "unicode_string",
         "_ExportNameWire": "export_name",
-        "_IdentifierWire": "python_identifier",
+        "_InputNameWire": "input_name",
         "_PortableValueWire": "portable_input_value",
         "_PortableDomainWire": "portable_input_domain",
     }
@@ -227,9 +218,7 @@ class StateSpace:
 
     @classmethod
     def _create(cls, wire: _StateSpaceWire) -> StateSpace:
-        expanded: dict[str, JsonObject] = {
-            name: cast(JsonObject, dict(wire.states[name])) for name in wire.states
-        }
+        expanded: dict[str, JsonObject] = {name: dict(wire.states[name]) for name in wire.states}
         if wire.matrix:
             names = sorted(wire.matrix)
             domains = [wire.matrix[name] for name in names]
@@ -284,7 +273,7 @@ class StateSpace:
             instance,
             "states",
             MappingProxyType(
-                {name: cast(FrozenJsonObject, _freeze_json(ordered[name])) for name in ordered}
+                {name: cast(FrozenJsonObject, freeze_json(ordered[name])) for name in ordered}
             ),
         )
         object.__setattr__(instance, "digest", sha256(wire_bytes).hexdigest())
@@ -376,7 +365,7 @@ def _validation_message(error: ValidationError, *, root: str = "spec") -> str:
         elif kind == "too_short" and "matrix" in item.get("loc", ()):
             message = f"{location}: must contain at least one value"
         else:
-            detail = str(item.get("msg", "validation failed")).removeprefix("Value error, ")
+            detail = item.get("msg", "validation failed").removeprefix("Value error, ")
             message = f"{location}: {detail}"
         if message not in messages:
             messages.append(message)

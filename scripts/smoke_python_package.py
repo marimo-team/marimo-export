@@ -7,6 +7,7 @@ import json
 import re
 import subprocess
 import sys
+import tarfile
 import tempfile
 from importlib import metadata
 from pathlib import Path
@@ -38,7 +39,7 @@ _AGENT_PLUGIN_FILES = {
 }
 
 
-def main(expected_version: str | None = None) -> None:
+def main(expected_version: str | None = None, browser_package: Path | None = None) -> None:
     source_requires_python, project_requirements = _source_project()
     package_version = metadata.version("marimo-export")
     if expected_version is not None and package_version != expected_version:
@@ -62,12 +63,18 @@ def main(expected_version: str | None = None) -> None:
 
     from marimo_export import RecordingPlan, open_recording, record_notebook
     from marimo_export import agent as export_agent
-    from marimo_export.host import discover_hosts
+    from marimo_export.host import discover_hosts, read_program_source
 
     if not callable(record_notebook) or not callable(RecordingPlan.from_file):
         raise RuntimeError("The wheel must provide the standalone recording API.")
     if "marimo" in sys.modules:
         raise RuntimeError("The host client imported the notebook runtime.")
+    if browser_package is not None:
+        with tarfile.open(browser_package, "r:gz") as archive:
+            resource = archive.extractfile("package/dist/read-program.py")
+            if resource is None or resource.read() != read_program_source().encode("utf-8"):
+                raise RuntimeError("The Python wheel and npm package ship different read programs.")
+
     fixture = Path(__file__).resolve().parents[1] / "protocols/recording/fixtures/report"
     recording = open_recording(fixture)
     recording.verify()
@@ -172,4 +179,6 @@ def _verify_installed_scaffold(skill: Path, package_version: str) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--expected-version")
-    main(parser.parse_args().expected_version)
+    parser.add_argument("--browser-package", type=Path)
+    args = parser.parse_args()
+    main(args.expected_version, args.browser_package)

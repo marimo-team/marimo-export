@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import functools
 import math
 import os
 import secrets
@@ -13,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import AsyncIterator, Collection, Iterator, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager, contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -24,8 +25,9 @@ import msgspec
 
 from marimo_export._diagnostics import record_cleanup_failure
 
-from ._copy import copy_notebook
+from ._copy import copy_notebook, link_cache
 from ._discovery import HostRecord, _directory, _read, _Record, owned_records
+from ._startup_output import StartupOutput
 
 if TYPE_CHECKING:
     from marimo_export.host._windows_job import WindowsJob
@@ -165,21 +167,50 @@ def _remove_record(record: HostRecord, directory: Path) -> None:
         path.unlink(missing_ok=True)
 
 
+def _share_nested_caches(
+    files: Mapping[str, Path],
+    project: Path,
+    copied: Path,
+    source_prefix: Path | None,
+    target_prefix: Path | None,
+) -> None:
+    for directory in {file.parent for file in files.values()}:
+        if (
+            directory != copied
+            and directory.resolve() == directory
+            and directory.is_relative_to(copied)
+        ):
+            original = project / directory.relative_to(copied)
+            if original.is_dir() and original.resolve() == original:
+                link_cache(original, directory, source_prefix, target_prefix)
+
+
 @asynccontextmanager
 async def open_host(
     notebook: str | Path,
     *,
     command: Sequence[str] = ("marimo",),
-    timeout: float = 60.0,
+    arguments: Sequence[str] = (),
+    environment: Mapping[str, str] | None = None,
+    key_factory: Callable[[], str] | None = None,
+    copy: bool = True,
+    share_cache: bool = True,
+    copy_limit: int | None = None,
+    exclude: Collection[str] = (),
+    startup_timeout: float = 60.0,
+    timeout: float = 30.0,
     cache_cells: bool | None = None,
     required_operations: Collection[str] = ("runtime.start", "runtime.run"),
-) -> AsyncIterator[tuple[HostClient, str]]:
-    """Start a host and yield its client and copied notebook ID.
+) -> AsyncIterator[tuple[HostClient, tuple[str, ...]]]:
+    """Serve a notebook file or directory and yield the client and cataloged notebook IDs.
 
-    The host executes in a private copy of the notebook folder. Its
-    `__marimo__/cache` links to the author's. marimo resolves its own cache
-    configuration unless `cache_cells` supplies an explicit override. Pass
-    the argv of a marimo executable in the notebook's environment as `command`.
+    A private copy shares the author's computation cache by default. Pass
+    `share_cache=False` to give the copy a fresh cache for this launch.
+    Pass `copy=False` to edit the author's notebook in place, using its own
+    cache. `copy_limit` bounds bytes written on a filesystem that requires a
+    full copy. `arguments` follows the notebook path on the marimo edit command.
+    `environment` supplies the child's environment, including the executable
+    search path and state directory.
     """
 
     from ._client import TESTED_HOST, HostClient, HostError
@@ -190,25 +221,82 @@ async def open_host(
         or not all(isinstance(arg, str) and arg for arg in command)
     ):
         raise ValueError("command must be a nonempty sequence of executable arguments.")
+    if isinstance(arguments, str) or not all(isinstance(arg, str) for arg in arguments):
+        raise TypeError("arguments must be a sequence of edit arguments.")
+    if not isinstance(copy, bool):
+        raise TypeError("copy must be a boolean.")
+    if not isinstance(share_cache, bool):
+        raise TypeError("share_cache must be a boolean.")
+    if not copy and not share_cache:
+        raise ValueError("share_cache=False requires a private copy.")
+    if copy_limit is not None and (type(copy_limit) is not int or copy_limit < 0 or not copy):
+        raise ValueError("copy_limit requires a private copy and a nonnegative byte count.")
+    if exclude and not copy:
+        raise ValueError("exclude requires a private copy.")
+    if key_factory is not None and not callable(key_factory):
+        raise TypeError("key_factory must be callable.")
+    managed_options = {
+        "--",
+        "--host",
+        "--port",
+        "-p",
+        "--token-password",
+        "--token-password-file",
+        "--no-token",
+    }
+    if any(arg.partition("=")[0] in managed_options for arg in arguments):
+        raise ValueError("open_host manages the edit host, port, and access token.")
     if cache_cells is not None and not isinstance(cache_cells, bool):
         raise TypeError("cache_cells must be a boolean or None.")
+    if not math.isfinite(startup_timeout) or startup_timeout <= 0:
+        raise ValueError("startup_timeout must be finite and positive.")
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("timeout must be finite and positive.")
     source = Path(notebook).expanduser().absolute()
-    if source.is_symlink() or not source.is_file():
-        raise ValueError(f"The notebook must be a regular file: {source}")
+    directory = source.is_dir()
+    if source.is_symlink() or not (directory or source.is_file()):
+        raise ValueError(f"Expected a notebook file or project directory: {source}")
     source = source.resolve(strict=True)
-    executable = shutil.which(command[0])
+    project = source if directory else source.parent
+    child_env = dict(os.environ if environment is None else environment)
+    executable = shutil.which(command[0], path=os.pathsep.join(os.get_exec_path(child_env)))
     if executable is None:
-        raise FileNotFoundError(f"Executable not found: {command[0]}")
+        raise FileNotFoundError(errno.ENOENT, "Executable not found", command[0])
     executable = os.path.abspath(executable)
-    temporary = tempfile.TemporaryDirectory(prefix="marimo-export-host-")
-    directory = Path(temporary.name).resolve()
-    records = _directory()
+    temporary = tempfile.TemporaryDirectory(prefix="marimo-export-host-") if copy else None
     try:
-        copied = await anyio.to_thread.run_sync(
-            copy_notebook, source, directory / (source.parent.name or "notebook")
-        )
+        served = source
+        source_prefix = target_prefix = None
+        if temporary is not None:
+            scratch = Path(temporary.name).resolve()
+            target = scratch / (project.name or "project")
+            for key, value in child_env.items():
+                if not value or (
+                    key != "PYTHONPYCACHEPREFIX"
+                    and (os.name != "nt" or key.upper() != "PYTHONPYCACHEPREFIX")
+                ):
+                    continue
+                # Interpret a relative prefix in the author's project. Session
+                # state and bytecode stay under the launch's temporary directory.
+                source_prefix = (project / value).resolve()
+                target_prefix = scratch / f"{target.name}.pycache"
+                child_env[key] = str(target_prefix)
+            served = await anyio.to_thread.run_sync(
+                functools.partial(
+                    copy_notebook,
+                    source,
+                    target,
+                    copy_limit,
+                    exclude,
+                    share_cache=share_cache and source_prefix is None,
+                )
+            )
+            if share_cache and source_prefix is not None:
+                await anyio.to_thread.run_sync(
+                    link_cache, project, target, source_prefix, target_prefix
+                )
+        working_directory = served if directory else served.parent
+        records = working_directory / _directory(child_env)
         token = secrets.token_urlsafe(32)
         cache_options = (
             ()
@@ -219,48 +307,58 @@ async def open_host(
             executable,
             *command[1:],
             "edit",
-            str(copied),
+            str(served),
             "--headless",
             "--skip-update-check",
+            *arguments,
             *cache_options,
             "--host",
             "127.0.0.1",
+            "--token",
             "--token-password-file",
             "-",
         )
-        deadline = anyio.current_time() + timeout
+        deadline = anyio.current_time() + startup_timeout
         while True:
             port = _port_number()
             owner = secrets.token_hex(16)
             launched = time.time()
             process = subprocess.Popen(
                 [*argv, "--port", str(port)],
-                cwd=copied.parent,
-                env={**os.environ, "MARIMO_ANCESTOR_PID": str(os.getpid()), _PROCESS_OWNER: owner},
+                cwd=working_directory,
+                env={**child_env, "MARIMO_ANCESTOR_PID": str(os.getpid()), _PROCESS_OWNER: owner},
                 stdin=subprocess.PIPE,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                bufsize=0,
                 start_new_session=os.name == "posix",
                 creationflags=0 if os.name != "nt" else 0x00000004,
             )
             job = None
             record = None
+            output = None
+            started = False
             try:
+                assert process.stdout is not None
+                output = StartupOutput(process.stdout)
                 if os.name == "nt":
                     from marimo_export.host._windows_job import WindowsJob
 
                     job = WindowsJob.create_for_process(process.pid)
                 assert process.stdin is not None
-                with process.stdin as stream:
+                # A launcher that exits immediately may close stdin before the
+                # token write. Report its exit through discovery with its output.
+                with suppress(BrokenPipeError), process.stdin as stream:
                     stream.write(token.encode("ascii") + b"\n")
                 with anyio.move_on_after(max(0, deadline - anyio.current_time())) as wait:
                     while record is None:
                         if process.poll() is not None:
-                            if _port_busy(port):
+                            if _port_busy(port) and anyio.current_time() < deadline:
                                 break
-                            raise RuntimeError(
+                            raise HostError(
+                                "no-host-record",
                                 f"The marimo command exited ({process.returncode}) before "
-                                f"publishing its host protocol v1 record. {TESTED_HOST}"
+                                f"publishing its host protocol v1 record. {TESTED_HOST}",
                             )
                         record = await anyio.to_thread.run_sync(
                             _record_for_process, records, process.pid, port
@@ -269,35 +367,86 @@ async def open_host(
                             await anyio.sleep(0.05)
                 if wait.cancelled_caught:
                     raise HostError(
-                        "timeout",
+                        "no-host-record",
                         f"The owned host did not publish a usable host protocol v1 record "
-                        f"within {timeout:g} s. {TESTED_HOST}",
+                        f"within {startup_timeout:g} s. {TESTED_HOST}",
                     )
                 if record is None:
                     continue
-                client = HostClient(record.url, record.token, access_token=token, timeout=timeout)
+                client = HostClient(
+                    record.url,
+                    record.token,
+                    access_token=token,
+                    timeout=startup_timeout,
+                    key_factory=key_factory,
+                )
                 try:
                     with anyio.fail_after(max(0, deadline - anyio.current_time())):
-                        notebook_id = await client.resolve(copied)
-                        while notebook_id is None:
-                            await anyio.sleep(0.05)
-                            notebook_id = await client.resolve(copied)
-                        await client.require(notebook_id, required_operations)
-                        client._owned_notebook = notebook_id
-                        client._source = source
-                    yield client, notebook_id
+                        files = await client._opened_files(served, directory, required_operations)
+                        if copy and share_cache:
+                            await anyio.to_thread.run_sync(
+                                _share_nested_caches,
+                                files,
+                                project,
+                                working_directory,
+                                source_prefix,
+                                target_prefix,
+                            )
+                        if copy:
+                            client._copy_roots = project, working_directory
+                            client._opened_paths = files
+                    client.timeout = timeout
+                    started = True
+                    output.discard()
+                    yield client, tuple(files)
                 finally:
                     with _cleanup("host HTTP client"):
                         await client.aclose()
                 return
+            except Exception as error:
+                if started or output is None:
+                    raise
+                sensitive = [
+                    value
+                    for key, value in child_env.items()
+                    if any(
+                        word in key.upper()
+                        for word in ("TOKEN", "KEY", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH")
+                    )
+                ]
+                sensitive.extend((token, owner))
+                if record is not None:
+                    sensitive.append(record.token)
+                detail = output.diagnostic(sensitive, exited=process.poll() is not None)
+                if isinstance(error, TimeoutError):
+                    error = HostError(
+                        "timeout",
+                        f"The owned host did not become ready within {startup_timeout:g} s. "
+                        f"{TESTED_HOST}",
+                    )
+                if not detail:
+                    raise error
+                if isinstance(error, HostError):
+                    raise HostError(
+                        error.code,
+                        f"{error} Child output: {detail}",
+                        status=error.status,
+                        problem=error.problem,
+                    ) from error
+                raise RuntimeError(f"{error} Child output: {detail}") from error
             finally:
                 try:
                     with _cleanup("owned host process"):
                         await anyio.to_thread.run_sync(_stop, process, job, owner, launched)
+                        if output is not None:
+                            await anyio.to_thread.run_sync(output.join)
+                        elif process.stdout is not None:
+                            process.stdout.close()
                 finally:
                     if record is not None:
                         with _cleanup("owned discovery record"):
                             _remove_record(record, records)
     finally:
-        with _cleanup("private notebook directory"):
-            await anyio.to_thread.run_sync(temporary.cleanup)
+        if temporary is not None:
+            with _cleanup("private notebook directory"):
+                await anyio.to_thread.run_sync(temporary.cleanup)

@@ -21,7 +21,9 @@
   "exports": {
     ".": "./src/recording/index.ts",
     "./recording": "./src/recording/index.ts",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./read-program": "./src/read-program.ts",
+    "./read-program.py": "./dist/read-program.py"
   },
   "publishConfig": {
     "exports": {
@@ -33,7 +35,12 @@
         "types": "./dist/index.d.mts",
         "import": "./dist/index.mjs"
       },
-      "./package.json": "./package.json"
+      "./package.json": "./package.json",
+      "./read-program": {
+        "types": "./dist/read-program.d.mts",
+        "import": "./dist/read-program.mjs"
+      },
+      "./read-program.py": "./dist/read-program.py"
     },
     "access": "public"
   },

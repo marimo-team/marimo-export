@@ -66,13 +66,13 @@ def parse_canonical_json(
     return parsed
 
 
-def _freeze_json(value: JsonValue) -> FrozenJsonValue:
+def freeze_json(value: JsonValue) -> FrozenJsonValue:
     """Return a recursively immutable view of detached JSON."""
 
     if isinstance(value, list):
-        return tuple(_freeze_json(item) for item in value)
+        return tuple(freeze_json(item) for item in value)
     if isinstance(value, dict):
-        return MappingProxyType({key: _freeze_json(item) for key, item in value.items()})
+        return MappingProxyType({key: freeze_json(item) for key, item in value.items()})
     return value
 
 
@@ -82,6 +82,7 @@ __all__ = [
     "JsonValue",
     "canonical_json_bytes",
     "canonical_json_sha256",
+    "freeze_json",
     "parse_canonical_json",
     "portable_json",
 ]

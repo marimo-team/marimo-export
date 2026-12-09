@@ -254,6 +254,52 @@
           }
         }
       }
+    },
+    {
+      "name": "read-name-with-media-and-problem",
+      "target": "state",
+      "path": ["read_problems"],
+      "value": {
+        "total": {
+          "variable": "summary",
+          "variable_id": "e-7-summary",
+          "pointer": "/missing",
+          "accept": ["application/json"],
+          "revision": {
+            "execution_id": "e-7",
+            "update": 0
+          },
+          "problem": {
+            "type": "urn:marimo:problem:not-found",
+            "title": "Not found",
+            "status": 404,
+            "detail": "The pointer selects no value."
+          }
+        }
+      }
+    },
+    {
+      "name": "recorded-server-failure",
+      "target": "state",
+      "path": ["read_problems"],
+      "value": {
+        "missing": {
+          "variable": "summary",
+          "variable_id": "e-7-summary",
+          "pointer": "/missing",
+          "accept": ["application/json"],
+          "revision": {
+            "execution_id": "e-7",
+            "update": 0
+          },
+          "problem": {
+            "type": "urn:marimo:problem:not-found",
+            "title": "Not found",
+            "status": 500,
+            "detail": "The pointer selects no value."
+          }
+        }
+      }
     }
   ],
   "valid": [
@@ -350,6 +396,29 @@
               "stream": "stdout",
               "text": "total = 42\n"
             }
+          }
+        }
+      }
+    },
+    {
+      "name": "recorded-read-problem",
+      "target": "state",
+      "path": ["read_problems"],
+      "value": {
+        "missing": {
+          "variable": "summary",
+          "variable_id": "e-7-summary",
+          "pointer": "/missing",
+          "accept": ["application/json"],
+          "revision": {
+            "execution_id": "e-7",
+            "update": 0
+          },
+          "problem": {
+            "type": "urn:marimo:problem:not-found",
+            "title": "Not found",
+            "status": 404,
+            "detail": "The pointer selects no value."
           }
         }
       }

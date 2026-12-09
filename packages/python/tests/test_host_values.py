@@ -214,12 +214,15 @@ async def test_sliced_read_restarts_on_update_and_handle_expires(
 
 
 def test_reading_a_missing_mapping_key_preserves_the_notebook_value() -> None:
-    from marimo_export.host._read_program import answer
+    from marimo_export.host import build_read_code
 
     counts: defaultdict[str, int] = defaultdict(int, {"existing": 4})
-    result = answer(
-        {"counts": counts}, {"name": "counts", "tokens": ["missing"], "nonce": "read"}, {}
-    )
+    body = ast.parse(build_read_code({"name": "counts", "tokens": ["missing"], "nonce": "read"}))
+    expression = body.body.pop()
+    assert isinstance(expression, ast.Expr)
+    namespace: dict[str, Any] = {"counts": counts}
+    exec(compile(body, "scratch", "exec"), namespace)
+    result = eval(compile(ast.Expression(expression.value), "scratch", "eval"), namespace)
     assert json.loads(result.text)["code"] == "not-found"
     assert dict(counts) == {"existing": 4}
 

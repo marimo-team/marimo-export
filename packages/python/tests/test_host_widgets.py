@@ -1,12 +1,18 @@
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Iterable
+from itertools import count
+from pathlib import Path
 
 import anyio
 import httpx
 import pytest
-from marimo_export.host import HostClient, HostError, WidgetState
+from marimo_export.host import HostClient, HostError, WidgetState, discover_hosts, open_host
+
+# A host reports absolute native paths, which carry a drive on Windows.
+_ROOT = Path("/work").resolve()
 
 
 def _snapshot(records: Iterable[tuple[str, dict]]) -> httpx.Response:
@@ -23,7 +29,7 @@ def _catalog(operations: tuple[str, ...], grants: tuple[str, ...]) -> httpx.Resp
     return _snapshot(
         (
             ("host", {"operations": operations}),
-            ("project", {"id": "project", "root": "/work"}),
+            ("project", {"id": "project", "root": str(_ROOT)}),
             (
                 "notebook",
                 {"id": "n", "project_id": "project", "path": "report.py", "operations": grants},
@@ -178,3 +184,126 @@ async def test_scoped_host_confirms_controls_through_revision_bound_value_reads(
         else:
             snapshot = await host.widgets.set_values("n", {"amount": 4}, key="write")
             assert snapshot.values == {"A": 4}
+
+
+@pytest.mark.asyncio
+async def test_editor_refusal_before_submission_releases_the_write_key() -> None:
+    runtime = {"id": "r", "notebook_id": "n", "state": {"status": "ready"}}
+    available = False
+    writes = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/api/marimo/v1/"):
+            return _catalog(("runtime.run",), ("runtime.run",))
+        if request.url.path == "/sse":
+            records = (("runtime", runtime), ("marimo", {"op": "kernel-ready"}))
+            return _snapshot(records if available else (("close", {}),))
+        writes.append(json.loads(request.content))
+        return httpx.Response(200, json={"success": True})
+
+    async with HostClient(
+        "http://localhost/api/marimo/v1",
+        "host",
+        access_token="editor",
+        transport=httpx.MockTransport(reply),
+    ) as host:
+        with pytest.raises(HostError) as refused:
+            await host.widgets.send("n", {"kind": "set_values", "values": {"x": 1}}, key="change")
+        assert refused.value.code == "no-runtime"
+        available = True
+        accepted = await host.widgets.send(
+            "n", {"kind": "set_values", "values": {"x": 2}}, key="change"
+        )
+        assert accepted == runtime
+    assert writes == [{"objectIds": ["x"], "values": [2]}]
+
+
+@pytest.mark.asyncio
+async def test_editor_write_with_lost_response_is_submitted_once() -> None:
+    writes = 0
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        nonlocal writes
+        if request.url.path.startswith("/api/marimo/v1/"):
+            return _catalog(("runtime.run",), ("runtime.run",))
+        if request.url.path == "/sse":
+            return _snapshot(
+                (
+                    ("runtime", {"id": "r", "state": {"status": "ready"}}),
+                    ("marimo", {"op": "kernel-ready"}),
+                )
+            )
+        writes += 1
+        raise httpx.ReadError("The response was lost.", request=request)
+
+    async with HostClient(
+        "http://localhost/api/marimo/v1",
+        "host",
+        access_token="editor",
+        transport=httpx.MockTransport(reply),
+    ) as host:
+        for _ in range(2):
+            with pytest.raises(HostError) as failed:
+                await host.widgets.send(
+                    "n", {"kind": "set_values", "values": {"x": 1}}, key="change"
+                )
+            assert failed.value.code == "connection-failed"
+    assert writes == 1
+
+
+@pytest.mark.application
+@pytest.mark.asyncio
+async def test_widget_emulation_attachments_use_the_client_key_factory(tmp_path: Path) -> None:
+    source = tmp_path / "slider.py"
+    source.write_text(
+        """import marimo
+app = marimo.App()
+
+@app.cell
+def _():
+    import marimo as mo
+    slider = mo.ui.slider(1, 9, value=1)
+    slider
+    return (slider,)
+
+@app.cell
+def _(slider):
+    total = slider.value * 2
+    total
+    return (total,)
+""",
+        encoding="utf-8",
+    )
+    keys = count()
+    async with open_host(
+        source,
+        command=(sys.executable, "-m", "marimo"),
+        key_factory=lambda: f"widget-client-{next(keys)}",
+    ) as (host, (notebook,)):
+        await host.start(notebook)
+        await host.run_cells(notebook)
+        (slider,) = await host.widgets.discover(notebook, ("slider",))
+        record = next(item for item in discover_hosts() if item.url == host.api_url)
+        async with (
+            HostClient.from_record(record) as observer,
+            observer.events(notebook, kinds=("attachment", "run")) as events,
+        ):
+            async for event in events:
+                if event.kind == "ready":
+                    break
+            await host.widgets.send(
+                notebook, {"kind": "set_values", "values": {slider.object_id: 2}}, key="set"
+            )
+            identities = []
+            with anyio.fail_after(5):
+                async for event in events:
+                    if event.kind == "attachment":
+                        identities.append(event.data["attachment"]["identity"])
+                    if event.kind == "run":
+                        run = event.data["run"]
+                        if (
+                            run["origin"]["kind"] == "runtime"
+                            and run["state"]["status"] == "completed"
+                        ):
+                            break
+            assert identities and all(ident.startswith("widget-client-") for ident in identities)

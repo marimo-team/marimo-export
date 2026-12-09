@@ -46,15 +46,18 @@ views own per-view grants for both the read and its media.
 ## Owning a notebook process
 
 `open_host()` launches the notebook environment's `marimo` executable on
-a private copy of the notebook folder. This keeps relative inputs
-accessible and directs document edits into the copy.
+a notebook file or a project directory. A private copy shares project
+environments and external data links. The client uses the host's catalog
+to resolve authored paths to notebook IDs. Only notebook files in the
+private copy qualify for ordinary input edits.
 
 The host inherits the notebook environment's marimo cache settings.
 `cache_cells=True` or `False` explicitly overrides the setting for an
 owned host. The copy links `__marimo__/cache` to the source folder's
-cache for reuse when native cell caching is enabled. If
-`PYTHONPYCACHEPREFIX` is set, marimo resolves a cache path beneath that
-prefix for the temporary copy. A new copy gets a different cache path.
+cache for reuse when native cell caching is enabled. With
+`PYTHONPYCACHEPREFIX` set, the launcher rehomes the prefix in the temporary
+directory and links the copy's mirrored cache to the author's mirrored cache.
+`share_cache=False` gives each copy a fresh cache.
 
 On marimo 0.26.0, a cached rerun of a notebook containing a matplotlib
 figure can fail in later cells during matplotlib cleanup. Run that

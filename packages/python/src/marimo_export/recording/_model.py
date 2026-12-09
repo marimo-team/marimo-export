@@ -90,13 +90,12 @@ class Revision(_Record, frozen=True):
     update: _Integer
 
 
-class RecordedRead(_Record, frozen=True):
+class _ReadBinding(_Record, frozen=True):
     variable: _Name
     variable_id: _Name
     pointer: str
     accept: tuple[str, ...]
     revision: Revision
-    media: Media
 
     def __post_init__(self) -> None:
         if self.pointer and (
@@ -114,8 +113,26 @@ class RecordedRead(_Record, frozen=True):
             or any(mime != "*/*" and _MIME.fullmatch(mime) is None for mime in self.accept)
         ):
             raise RecordingError("Expected up to 32 distinct accepted media types.")
+
+
+class RecordedRead(_ReadBinding, frozen=True):
+    media: Media
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
         if self.accept and "*/*" not in self.accept and self.media.mimetype not in self.accept:
             raise RecordingError("The recorded media type must satisfy the read's accept list.")
+
+
+class ReadProblem(_Record, frozen=True, omit_defaults=True):
+    type: _Name
+    title: _Name
+    status: Literal[400, 404, 406, 409]
+    detail: str | msgspec.UnsetType = msgspec.UNSET
+
+
+class RecordedReadProblem(_ReadBinding, frozen=True):
+    problem: ReadProblem
 
 
 class Control(_Record, frozen=True):
@@ -169,16 +186,19 @@ class Manifest(_Record, frozen=True):
             raise RecordingError("The default must name a recorded state.")
 
 
-class RecordedState(_Record, frozen=True):
+class RecordedState(_Record, frozen=True, omit_defaults=True):
     notebook: tuple[Event, ...]
     controls: dict[_Name, Control]
     widgets: WidgetState | None
     reads: dict[_Name, RecordedRead]
     files: dict[str, Media]
     extensions: dict[str, Extension]
+    read_problems: dict[_Name, RecordedReadProblem] = msgspec.field(default_factory=dict)
 
     def __post_init__(self) -> None:
         _snapshot(self.notebook)
+        if self.reads.keys() & self.read_problems.keys():
+            raise RecordingError("A read name must have one recorded answer.")
         _namespaces(self.extensions)
         if len({control.object_id for control in self.controls.values()}) != len(self.controls):
             raise RecordingError("Control object IDs must be distinct within a state.")

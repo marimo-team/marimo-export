@@ -142,12 +142,20 @@ def _names(values: Sequence[str], label: str) -> tuple[str, ...]:
     return names
 
 
+def _notebook_file(path: str | os.PathLike[str]) -> Path:
+    source = Path(path).expanduser()
+    if source.is_dir():
+        raise ValueError(f"Select a notebook file in {source}.")
+    return source
+
+
 async def record_notebook(
     notebook: str | os.PathLike[str],
     destination: str | os.PathLike[str],
     *,
     plan: RecordingPlan | None = None,
     command: Sequence[str] = ("marimo",),
+    startup_timeout: float = 60.0,
     timeout: float = 60.0,
     cache_cells: bool | None = None,
     replace: bool = False,
@@ -156,10 +164,15 @@ async def record_notebook(
     if plan is not None and not isinstance(plan, RecordingPlan):
         raise TypeError("plan must be a RecordingPlan.")
     selected = RecordingPlan() if plan is None else plan
-    preflight_recording_destination(destination, replace=replace, sources=(Path(notebook),))
+    source = _notebook_file(notebook)
+    preflight_recording_destination(destination, replace=replace, sources=(source,))
     async with open_host(
-        Path(notebook), command=command, timeout=timeout, cache_cells=cache_cells
-    ) as (host, notebook_id):
+        source,
+        command=command,
+        startup_timeout=startup_timeout,
+        timeout=timeout,
+        cache_cells=cache_cells,
+    ) as (host, (notebook_id,)):
         await host.start(notebook_id)
         await host.run_cells(notebook_id)
         return await selected.record(host, notebook_id, destination, replace=replace)

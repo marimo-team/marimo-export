@@ -6,11 +6,13 @@ import shutil
 import sys
 from contextlib import suppress
 from datetime import datetime, timezone
+from itertools import count
 from pathlib import Path
 
 import psutil
 import pytest
-from marimo_export.host._copy import copy_notebook
+from marimo_export.host import CopyLimitError, HostClient, HostError, ValueMedia
+from marimo_export.host._copy import _clone, copy_notebook
 from marimo_export.host._discovery import discover_hosts
 from marimo_export.host._managed import open_host
 
@@ -74,17 +76,6 @@ def test_private_notebook_shares_computation_cache_and_owns_other_files(tmp_path
     assert (source / "__marimo__" / "cache" / "entry").read_bytes() == b"shared"
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX symlinks")
-def test_private_notebook_refuses_link_outside_source(tmp_path: Path) -> None:
-    source = tmp_path / "notebooks"
-    source.mkdir()
-    notebook = source / "report.py"
-    notebook.touch()
-    (source / "parent").symlink_to(source.parent, target_is_directory=True)
-    with pytest.raises(ValueError, match="outside the copy"):
-        copy_notebook(notebook, tmp_path / "copy")
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("authored", "override", "expected"),
@@ -127,9 +118,9 @@ async def test_owned_hosts_apply_cell_cache_policy_to_private_copies(
             notebook, command=(sys.executable, "-m", "marimo"), cache_cells=override
         ) as (
             host,
-            notebook_id,
+            (notebook_id,),
         ):
-            assert await host.resolve(notebook) is None
+            assert await host.resolve(notebook) == notebook_id
             await host.start(notebook_id)
             run = await host.run_cells(notebook_id)
             assert run["state"]["outcome"]["kind"] == "succeeded"
@@ -182,7 +173,7 @@ def _(mo):
     for override in (True, None):
         async with open_host(
             notebook, command=(sys.executable, "-m", "marimo"), cache_cells=override
-        ) as (host, notebook_id):
+        ) as (host, (notebook_id,)):
             await host.start(notebook_id)
             await host.run_cells(notebook_id)
             controls = await host.widgets.discover(notebook_id, names=("color",))
@@ -193,25 +184,22 @@ def _(mo):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("record_directory", ["hosts-v1", "hosts-v2"])
 async def test_owned_discovery_reports_only_its_process_version(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record_directory: str
+    tmp_path: Path, record_directory: str
 ) -> None:
-    from marimo_export.host._client import HostError
-
     project = tmp_path / "project"
     project.mkdir()
     notebook = project / "report.py"
     notebook.touch()
     state = tmp_path / "state"
-    monkeypatch.setenv("XDG_STATE_HOME", str(state))
-    monkeypatch.setattr(
-        "marimo_export.host._managed._directory", lambda: state / "marimo" / "hosts-v1"
-    )
+    env = dict(os.environ)
+    env.update(XDG_STATE_HOME=str(state), USERPROFILE=str(state))
+    records = state / ("marimo" if os.name == "posix" else ".marimo") / record_directory
     script = tmp_path / "future_host.py"
     script.write_text(
         "import json, os, time, psutil\n"
         "from datetime import datetime, timezone\n"
         "from pathlib import Path\n"
-        f"directory = Path({str(state / 'marimo' / record_directory)!r})\n"
+        f"directory = Path({str(records)!r})\n"
         "directory.mkdir(mode=0o700, parents=True)\n"
         "p = psutil.Process()\n"
         "stamp = datetime.fromtimestamp(p.create_time(), timezone.utc).isoformat()\n"
@@ -223,7 +211,9 @@ async def test_owned_discovery_reports_only_its_process_version(
         encoding="utf-8",
     )
     with pytest.raises(HostError, match="version 2") as info:
-        async with open_host(notebook, command=(sys.executable, str(script)), timeout=10):
+        async with open_host(
+            notebook, command=(sys.executable, str(script)), environment=env, startup_timeout=10
+        ):
             pytest.fail("The incompatible host was accepted")
     assert info.value.code == "unsupported-protocol"
 
@@ -232,18 +222,16 @@ async def test_owned_discovery_reports_only_its_process_version(
 async def test_owned_command_with_no_discovery_record_names_expected_protocol(
     tmp_path: Path,
 ) -> None:
-    from marimo_export.host._client import HostError
-
     notebook = tmp_path / "report.py"
     notebook.touch()
     with pytest.raises(HostError, match=r"host protocol v1.*Tested with marimo") as info:
         async with open_host(
             notebook,
             command=(sys.executable, "-c", "import time; time.sleep(120)"),
-            timeout=0.25,
+            startup_timeout=0.25,
         ):
             pytest.fail("The command exposed no host")
-    assert info.value.code == "timeout"
+    assert info.value.code == "no-host-record"
 
 
 @pytest.mark.asyncio
@@ -262,7 +250,7 @@ async def test_owned_command_exit_reaps_its_detached_child(tmp_path: Path) -> No
         "os._exit(7)\n"
     )
     try:
-        with pytest.raises(RuntimeError, match="exited"):
+        with pytest.raises(HostError, match="exited"):
             async with open_host(notebook, command=(sys.executable, "-c", command)):
                 pytest.fail("The failed launcher exposed no host")
         if psutil.pid_exists(int(pid_path.read_text())):
@@ -271,3 +259,192 @@ async def test_owned_command_exit_reaps_its_detached_child(tmp_path: Path) -> No
         if pid_path.exists():
             with suppress(psutil.NoSuchProcess):
                 psutil.Process(int(pid_path.read_text())).kill()
+
+
+@pytest.mark.asyncio
+async def test_in_place_host_serves_original_file_with_child_environment_and_request_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = tmp_path / "source"
+    src.mkdir()
+    notebook = src / "in_place.py"
+    notebook.write_text(
+        """import marimo
+app = marimo.App()
+
+@app.cell
+def _():
+    import os
+    from pathlib import Path
+    value = [os.getenv("EXPORT_CHILD_LABEL"), os.getenv("EXPORT_PARENT_LABEL")]
+    Path("computed.txt").write_text("done")
+    return (value,)
+""",
+        encoding="utf-8",
+    )
+    state = tmp_path / "state"
+    environment = dict(os.environ)
+    environment.update(
+        XDG_STATE_HOME=str(state), USERPROFILE=str(state), EXPORT_CHILD_LABEL="child"
+    )
+    monkeypatch.setenv("EXPORT_PARENT_LABEL", "parent")
+    keys = count()
+    async with open_host(
+        notebook,
+        copy=False,
+        command=(sys.executable, "-m", "marimo"),
+        arguments=("--base-url", "/reader"),
+        environment=environment,
+        key_factory=lambda: f"private-host-{next(keys)}",
+    ) as (host, (notebook_id,)):
+        assert await host.resolve(notebook) == notebook_id
+        assert not host.owns(notebook_id)
+        records = state / ("marimo" if os.name == "posix" else ".marimo") / "hosts-v1"
+        assert [r.url for r in discover_hosts(directory=records)] == [host.api_url]
+        assert host.api_url.endswith("/reader/api/marimo/v1")
+        await host.start(notebook_id)
+        await host.run_cells(notebook_id)
+        snapshot = await host.snapshot(notebook_id, kinds=("variable", "attachment"))
+        variable = next(
+            e.data["variable"]
+            for e in snapshot
+            if e.kind == "variable" and e.data["variable"]["name"] == "value"
+        )
+        read = await host.read_value(notebook_id, variable["id"], accept=("application/json",))
+        assert isinstance(read.content, ValueMedia) and json.loads(read.content.data) == [
+            "child",
+            None,
+        ]
+        assert (src / "computed.txt").read_text() == "done"
+        assert any(
+            e.kind == "attachment"
+            and (e.data["attachment"]["identity"] or "").startswith("private-host-")
+            for e in snapshot
+        )
+    assert not discover_hosts(directory=records)
+
+
+@pytest.mark.asyncio
+async def test_private_copy_limit_applies_to_bytes_that_must_be_copied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    notebook = source / "analysis.py"
+    notebook.write_bytes(b"12345")
+    monkeypatch.setattr("marimo_export.host._copy._clone", lambda source, target: False)
+    with pytest.raises(CopyLimitError) as caught:
+        async with open_host(notebook, command=(sys.executable,), copy_limit=4):
+            pytest.fail("The five-byte notebook exceeds the copy limit")
+    assert (caught.value.path, caught.value.size, caught.value.limit) == (source, 5, 4)
+
+
+@pytest.mark.asyncio
+async def test_failed_launch_reports_redacted_child_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notebook = tmp_path / "analysis.py"
+    notebook.touch()
+    # Use deterministic non-credentials to check filtering at the diagnostic boundary.
+    monkeypatch.setattr(
+        "marimo_export.host._managed.secrets.token_urlsafe", lambda _: "example-startup-token"
+    )
+    launcher = (
+        "import os, sys\n"
+        "print('Sandbox selected' if '--sandbox' in sys.argv else 'Missing edit flag')\n"
+        "print('Cannot load package in the selected environment', file=sys.stderr)\n"
+        "print(sys.stdin.readline().strip(), os.environ['EXAMPLE_API_KEY'])\n"
+        "sys.exit(17)\n"
+    )
+    with pytest.raises(HostError, match=r"exited \(17\)") as caught:
+        async with open_host(
+            notebook,
+            command=(sys.executable, "-c", launcher),
+            arguments=("--sandbox",),
+            environment={**os.environ, "EXAMPLE_API_KEY": "example-redaction-value"},
+        ):
+            pytest.fail("The launcher should exit")
+    assert caught.value.code == "no-host-record"
+    message = str(caught.value)
+    assert "Sandbox selected" in message
+    assert "Cannot load package" in message
+    assert "example-startup-token" not in message and "example-redaction-value" not in message
+
+
+def test_private_copy_can_clone_a_large_file_under_a_zero_copy_budget(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    notebook = source / "sample.py"
+    notebook.write_text("amount = 42", encoding="utf-8")
+    data = source / "data.bin"
+    data.write_bytes(bytes(1_000_000))
+    if not _clone(data, tmp_path / "probe"):
+        pytest.skip("This filesystem needs full copies.")
+    copied = copy_notebook(notebook, tmp_path / "snapshot", copy_limit=0)
+    assert (copied.parent / "data.bin").read_bytes() == data.read_bytes()
+    (copied.parent / "data.bin").write_bytes(b"edited")
+    assert data.stat().st_size == 1_000_000
+
+
+@pytest.mark.asyncio
+async def test_start_timeout_reports_flushed_lines_and_omits_partial_credentials(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "report.py"
+    source.touch()
+    launcher = (
+        "import sys,time\n"
+        "print('Waiting to open the notebook', file=sys.stderr, flush=True)\n"
+        "print('incomplete-example', end='', flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    with pytest.raises(HostError, match="Waiting to open the notebook") as caught:
+        async with open_host(source, command=(sys.executable, "-c", launcher), startup_timeout=1.0):
+            pytest.fail("The host should time out")
+    assert caught.value.code == "no-host-record"
+    assert "incomplete-example" not in str(caught.value)
+
+
+@pytest.mark.asyncio
+async def test_catalog_timeout_after_discovery_uses_client_timeout_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "report.py"
+    source.write_text("import marimo\napp = marimo.App()\n", encoding="utf-8")
+
+    async def catalog_timeout(*args: object) -> None:
+        raise TimeoutError
+
+    monkeypatch.setattr(HostClient, "_opened_files", catalog_timeout)
+    with pytest.raises(HostError, match="become ready") as caught:
+        async with open_host(source, command=(sys.executable, "-m", "marimo")):
+            pytest.fail("The catalog should time out")
+    assert caught.value.code == "timeout"
+
+
+@pytest.mark.asyncio
+async def test_host_readiness_and_client_calls_have_independent_deadlines(tmp_path: Path) -> None:
+    source = tmp_path / "report.py"
+    source.write_text(
+        "import marimo\napp = marimo.App()\n\n"
+        "@app.cell\ndef _():\n    import time\n\n    time.sleep(1)\n    return\n",
+        encoding="utf-8",
+    )
+    async with open_host(
+        source, command=(sys.executable, "-m", "marimo"), startup_timeout=30.0, timeout=0.000001
+    ) as (host, (notebook_id,)):
+        # The run outlasts the deadline even on a clock that ticks every 15 ms.
+        with pytest.raises(HostError) as caught:
+            await host.run_cells(notebook_id)
+        assert caught.value.code == "timeout"
+
+
+@pytest.mark.asyncio
+async def test_missing_host_executable_identifies_the_requested_filename(tmp_path: Path) -> None:
+    notebook = tmp_path / "report.py"
+    notebook.touch()
+    executable = str(tmp_path / "missing-marimo")
+    with pytest.raises(FileNotFoundError, match="Executable not found") as caught:
+        async with open_host(notebook, command=(executable,)):
+            pytest.fail("The requested executable is absent")
+    assert caught.value.filename == executable

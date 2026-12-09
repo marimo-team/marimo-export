@@ -1,14 +1,15 @@
 """Kernel-side value selection and transport for a host scratch execution."""
 
-from __future__ import annotations
-
 import base64
 import hashlib
 import io
 import json
 import sys
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from marimo_export.values import RepresentationTooLarge, Size, _json_bytes, represent
 
 _ARROW = "application/vnd.apache.arrow.stream"
 
@@ -79,7 +80,7 @@ class _Envelope:
         return "application/json", self.text
 
 
-def answer(namespace: dict[str, Any], request: dict[str, Any], renderer: dict[str, Any]) -> Any:
+def read_value(namespace: dict[str, Any], request: dict[str, Any]) -> Any:
     nonce = request["nonce"]
     try:
         value = _selected(namespace[request["name"]], request["tokens"])
@@ -111,13 +112,13 @@ def answer(namespace: dict[str, Any], request: dict[str, Any], renderer: dict[st
                 data = file.getvalue()
             else:
                 size = request["size"]
-                size = None if size is None else renderer["Size"](**size)
+                size = None if size is None else Size(**size)
                 if mime == "application/json":
                     # A host JSON read returns the value itself even when its type defines a
                     # different display representation for application/json.
-                    data = renderer["_json_bytes"](value)
+                    data = _json_bytes(value)
                 else:
-                    rep = renderer["represent"](value, (mime,), size=size)
+                    rep = represent(value, (mime,), size=size)
                     data, width, height = rep.data, rep.width, rep.height
             if len(data) > limit:
                 raise OverflowError("The representation exceeds the read limit.")
@@ -134,7 +135,7 @@ def answer(namespace: dict[str, Any], request: dict[str, Any], renderer: dict[st
                 width=width,
                 height=height,
             )
-        except (OverflowError, renderer["RepresentationTooLarge"]) as error:
+        except (OverflowError, RepresentationTooLarge) as error:
             return _Envelope(nonce, kind="error", code="too-large", message=str(error))
         except Exception as error:
             reasons.append(str(error))

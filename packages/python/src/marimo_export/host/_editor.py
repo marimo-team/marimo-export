@@ -6,7 +6,6 @@ import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
-from uuid import uuid4
 
 import msgspec
 
@@ -21,6 +20,22 @@ _TOKEN = re.compile(rb'<marimo-server-token\b[^>]*\bdata-token="([^"]+)"')
 _REPLAY_LIMIT = 64 * 1024 * 1024
 
 
+class EditorWrite:
+    def __init__(self, request: JsonObject, key: str) -> None:
+        self.path, self.body = _call(request, key)
+        self.submitted = False
+
+    async def submit(self, host: HostClient, headers: dict[str, str]) -> None:
+        self.submitted = True
+        try:
+            await host.request("POST", self.path, body=self.body, headers=headers, editor=True)
+        except HostError as error:
+            # These editor responses reject the command before it reaches the kernel.
+            if error.status in {400, 401, 403, 404, 409, 422, 501}:
+                self.submitted = False
+            raise
+
+
 class EditorWidgets:
     def __init__(self, host: HostClient) -> None:
         self.host = host
@@ -31,7 +46,7 @@ class EditorWidgets:
         self, notebook_id: str, runtime_id: str | None
     ) -> AsyncIterator[tuple[str, JsonObject, JsonObject, AsyncIterator[HostEvent]]]:
         path = await self.host._notebook_file(notebook_id)
-        session_id = uuid4().hex
+        session_id = self.host.new_key()
         params = {
             "session_id": session_id,
             "file": path,
@@ -111,15 +126,14 @@ class EditorWidgets:
             raise HostError("runtime-changed", "The widget replay ended before its attachment.")
 
     async def send(
-        self, notebook_id: str, request: JsonObject, key: str, runtime_id: str | None
+        self, notebook_id: str, write: EditorWrite, runtime_id: str | None
     ) -> JsonObject:
-        path, body = _call(request, key)
         async with self._open(notebook_id, runtime_id) as (session_id, runtime, _, _events):
             headers = {"Marimo-Session-Id": session_id}
             if self._skew is not None:
                 headers["Marimo-Server-Token"] = self._skew
             try:
-                await self.host.request("POST", path, body=body, headers=headers, editor=True)
+                await write.submit(self.host, headers)
             except HostError as error:
                 if error.status != 401:
                     raise
@@ -140,7 +154,7 @@ class EditorWidgets:
                     ) from error
                 self._skew = token.group(1).decode("ascii")
                 headers["Marimo-Server-Token"] = self._skew
-                await self.host.request("POST", path, body=body, headers=headers, editor=True)
+                await write.submit(self.host, headers)
             return runtime
 
 

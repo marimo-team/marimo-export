@@ -25,7 +25,7 @@ In an async application, use `await record_notebook(...)` directly.
 ```python
 async def record_notebook(
     notebook, destination, *, plan=None, command=("marimo",),
-    timeout=60.0, cache_cells=None, replace=False,
+    startup_timeout=60.0, timeout=60.0, cache_cells=None, replace=False,
 ) -> Recording: ...
 ```
 
