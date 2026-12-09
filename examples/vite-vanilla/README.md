@@ -16,7 +16,8 @@ as JSON, the price history as an
 From the repository root:
 
 ```bash
-make bootstrap
+pnpm install
+uv sync
 cd examples/vite-vanilla
 pnpm run record
 pnpm run verify:recording

@@ -80,14 +80,14 @@ run both readers against the shared recording fixtures before describing
 the new behavior. For changes to host claims, observe the granted
 operation and its result through a live client.
 
-`make docs-examples` produces the application examples for the site.
+`vp run docs:examples` produces the application examples for the site.
 `apps/docs/scripts/build-examples.ts` owns the example build commands
 and publication paths. Each static example must open its recording and
 load its media from the deployed path. After changing an example's
 notebook, recording plan, application, or dependency inputs, rebuild it before
 checking the rendered page.
 
-`make docs-build`, `make build`, and `make check` build the examples
+`vp run docs:build`, `vp run build`, and `vp run ready` build the examples
 before rendering the documentation. The final site check verifies routes,
 metadata, notebook pages, and application bundles. GitHub Pages publishes
 `apps/docs/.vitepress/dist` as a static site.
@@ -98,8 +98,8 @@ Run:
 
 ```bash
 node apps/docs/scripts/check-navigation.ts
-make docs-build
-make docs-serve
+vp run docs:build
+vp run docs:dev
 ```
 
 [Portless](https://portless.sh/) assigns the VitePress server an available port

@@ -171,7 +171,7 @@ def _js_verdicts(corpus: Path) -> dict[str, str | None]:
     return _load(corpus / "verdicts.json")
 
 
-@pytest.mark.skipif(_VP is None, reason="requires the JavaScript workspace from make bootstrap")
+@pytest.mark.skipif(_VP is None, reason="requires the JavaScript workspace from pnpm install")
 @settings(
     max_examples=10,
     deadline=None,
@@ -196,7 +196,7 @@ def test_python_and_js_readers_accept_the_same_recordings(cases: list[Mutation])
         assert not disagreements
 
 
-@pytest.mark.skipif(_VP is None, reason="requires the JavaScript workspace from make bootstrap")
+@pytest.mark.skipif(_VP is None, reason="requires the JavaScript workspace from pnpm install")
 def test_python_and_js_readers_judge_read_answer_fields_alike(tmp_path: Path) -> None:
     cases = (*_READ_FIELDS, *_VALID_READ_FIELDS)
     for index, case in enumerate(cases):

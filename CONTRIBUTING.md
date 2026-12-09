@@ -18,17 +18,21 @@ Supported versions are declared in `pyproject.toml`, `package.json`, package
 manifests, and lockfiles.
 
 ```console
-make bootstrap
+pnpm install
+uv sync
 ```
+
+[Vite+](https://viteplus.dev/guide) runs the workspace tasks through its `vp`
+command. With no global `vp`, run a task as `pnpm exec vp run <task>`.
 
 Use focused package checks while working. Run the complete local gate before
 asking for review:
 
 ```console
-make check
+vp run ready
 ```
 
-`make check` verifies formatting, lint, unused JavaScript and TypeScript code and
+`vp run ready` verifies formatting, lint, unused JavaScript and TypeScript code and
 dependencies, Python and TypeScript types, unit and integration tests, package
 builds, documentation, and isolated release
 artifacts. [Validation](development_docs/validation.md) maps each product
@@ -37,8 +41,8 @@ boundary to a smaller command.
 For public documentation changes, also inspect the rendered site:
 
 ```console
-make docs-build
-make docs-serve
+vp run docs:build
+vp run docs:dev
 ```
 
 The development command prints the local Portless URL. Check desktop and narrow

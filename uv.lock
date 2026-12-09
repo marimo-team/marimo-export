@@ -18,6 +18,7 @@ members = [
     "marimo-export",
     "marimo-export-vite-vanilla-example",
 ]
+default-groups = ["dev", "test"]
 constraints = [
     { name = "marimo", specifier = "==0.26.0" },
     { name = "pymdown-extensions", specifier = ">=11.0.1" },

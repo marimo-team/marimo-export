@@ -86,7 +86,7 @@ def main(expected_version: str | None = None, browser_package: Path | None = Non
             if resource is None or resource.read() != read_program_source().encode("utf-8"):
                 raise RuntimeError("The Python wheel and npm package ship different read programs.")
 
-    fixture = Path(__file__).resolve().parents[1] / "protocols/recording/fixtures/report"
+    fixture = Path(__file__).resolve().parents[3] / "protocols/recording/fixtures/report"
     recording = open_recording(fixture)
     recording.verify()
     total = recording.state("weekly").read("total", accept=["application/json"])
@@ -126,7 +126,7 @@ def _verify_installed_cli(package_version: str) -> None:
 
 
 def _source_project() -> tuple[str, dict[str, str]]:
-    path = Path(__file__).resolve().parents[1] / "packages/python/pyproject.toml"
+    path = Path(__file__).resolve().parents[1] / "pyproject.toml"
     with path.open("rb") as stream:
         project = tomllib.load(stream)["project"]
     if not isinstance(project, dict):
