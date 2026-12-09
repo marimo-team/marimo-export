@@ -21,14 +21,14 @@ it and record the reason beside it.
 
 ## Work on a package
 
-| Task                                                                    | Command                                                                        |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Check Python types with ty and [Pyrefly](https://pyrefly.org/)          | `make typecheck`                                                               |
-| Run recording reader tests                                              | `uv run --group test pytest -q packages/python/tests/test_recording_reader.py` |
-| Run JavaScript reader and portable JSON tests                           | `pnpm --filter @marimo-team/marimo-export test`                                |
-| Check workspace dependencies and exports with [Knip](https://knip.dev/) | `make knip`                                                                    |
-| Format authored files                                                   | `make format`                                                                  |
-| Run the complete local gate                                             | `make check`                                                                   |
+| Task                                                                                         | Command                                                                        |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Check Python types with [ty](https://docs.astral.sh/ty/) and [Pyrefly](https://pyrefly.org/) | `make typecheck`                                                               |
+| Run recording reader tests                                                                   | `uv run --group test pytest -q packages/python/tests/test_recording_reader.py` |
+| Run JavaScript reader and portable JSON tests                                                | `pnpm --filter @marimo-team/marimo-export test`                                |
+| Check workspace dependencies and exports with [Knip](https://knip.dev/)                      | `make knip`                                                                    |
+| Format authored files                                                                        | `make format`                                                                  |
+| Run the complete local gate                                                                  | `make check`                                                                   |
 
 The `marimo` constraint in the root `pyproject.toml` selects the tested host
 executable for workspace tests and docs. The installed client can use a

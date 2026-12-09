@@ -1,41 +1,29 @@
 ---
 title: "Verification and trust"
-description: "Verify the recorded bytes and control what notebook content runs in your application."
+description: "Verify recorded bytes against SHA-256 digests and understand host, publisher, and renderer trust boundaries."
 ---
 
 # Verification and trust
 
-Run `marimo-export verify dist/report` before distributing a recording.
-The reader opens `recording.json` and follows its references to state
-documents and media, including media used by extensions. It checks
-each referenced file's length and [SHA-256](https://csrc.nist.gov/pubs/fips/180-4/upd1/final)
-content digest. A missing file, changed byte, or invalid record fails
-verification. See the [format reference](../reference/recording) for byte
-budgets and schema checks.
+Verify every state document and media file in a recording before distributing it:
+
+```bash
+uv run marimo-export verify dist/report
+# Verified 2 states at .../dist/report (default weekly).
+```
+
+`verify` opens `recording.json`, follows every reference to state documents, named reads, notebook files, and extension media, and checks each file's exact byte length and [SHA-256](https://csrc.nist.gov/pubs/fips/180-4/upd1/final) (cryptographic hash) digest. Any missing file, changed byte, or schema violation fails verification. See [Recording format](../reference/recording#byte-budgets) for byte budgets and validation rules.
 
 ## Trust the notebook host
 
-Recording executes Python with the environment, files, and network available
-to the notebook process. A private copy protects the authored notebook from
-recording edits. Notebook code can still use its normal Python permissions,
-including when a read invokes a property or renderer. Use a trusted notebook
-and choose the environment in which it runs.
+Recording runs Python with the environment, filesystem, and network permissions available to the host process. An owned host's private copy protects the authored notebook from recording edits, while notebook code still runs with normal process permissions (including properties, transforms, rules, and renderers invoked during a read). Run only trusted notebooks in an environment scoped to their required access.
 
-Cell source is withheld by default. A rendered output, variable preview,
-console entry, file, or widget model may itself include sensitive data.
-Review the results that will be published. `outputs: []` omits displayed
-outputs and console items but retains notebook structure and variable records.
-A host's access controls determine what the recorder can retrieve.
+Cell source is withheld by default (`include_code=False`). Cell outputs, variable previews, console entries, notebook files, and widget snapshots can still contain sensitive values. Review recorded results before publishing them. Setting `outputs: []` omits cell outputs and console items while keeping structural notebook records and named reads. Host access controls govern which operations and values the recorder can read.
 
 ## Trust the publisher and renderer
 
-A content digest checks media against the manifest you received. An attacker
-who can replace the manifest and the files can provide a different,
-internally consistent recording. Distribute recordings through a trusted
-origin and protect access to private recordings.
+A SHA-256 digest proves that state documents and media files match the manifest you received. An attacker who can replace both the manifest and its referenced files can serve a different, internally consistent recording. Serve recordings over HTTPS from a trusted origin and apply access controls across `recording.json`, `states/`, and `media/` for private data. See [CI snapshots and deployment](../guide/deploy).
 
-Opening and verifying a recording parses records and reads bytes. Rendering
-HTML, SVG, scripts, or widget modules gives that content the authority your
-application permits. To display a summary as text, assign its decoded value
-to `textContent`. Use an appropriate isolated rendering surface for interactive
-content from a different trust domain.
+Opening and verifying a recording parses JSON and reads bytes without executing notebook code. Rendering HTML, SVG, scripts, or widget modules grants that content the authority your application gives its DOM. Assign decoded plain text to `textContent`, and isolate untrusted HTML or interactive content inside a sandboxed rendering surface.
+
+Related: [Recordings](./recordings) and [Recording format](../reference/recording#byte-budgets).

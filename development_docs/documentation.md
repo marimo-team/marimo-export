@@ -6,11 +6,19 @@ validation, and release mechanics needed to keep that public contract true.
 
 ## Source ownership
 
-The root README and package READMEs introduce the recording workflow.
-`docs/guide/` walks through notebook, browser, and deployment tasks.
-`docs/reference/` describes the Python API, CLI, browser reader, and wire
-contracts. The [recording specification](../protocols/recording/README.md)
-and its fixtures define the interchange format.
+The root README and package READMEs (`packages/python/README.md`,
+`packages/js/README.md`) introduce the recording workflow and installation
+commands. `docs/concepts/` defines the canonical mental model and glossary
+(`docs/concepts/glossary.md`). `docs/guide/` walks through notebook,
+live-host, browser, CI, deployment, and troubleshooting tasks.
+`docs/reference/` specifies the CLI, recording plan, Python API, recorder,
+host client, values, browser API, recording format, portable JSON, read
+program, and compatibility contracts. `examples/*/README.md` document the
+runnable examples, and `skills/` holds the bundled agent skill
+(`notebook-to-static-app`) and its workflow references. The
+[recording specification](../protocols/recording/README.md),
+[export operation specification](../protocols/operation/README.md), and their
+fixtures define the interchange formats.
 
 [Architecture](architecture.md) describes code ownership and lifetimes.
 [Design proposals](proposals/README.md) address capabilities that require
@@ -44,19 +52,22 @@ literal code fences. Markdown and LLM bundles retain the Mermaid source as text.
 
 ## Reader-state navigation
 
-The public structure supports four primary paths:
+The public structure supports five sections:
 
 ```mermaid
 flowchart LR
-    introduction[Introduction] --> guide[Guide]
-    guide --> examples[Examples]
-    guide --> reference[Reference]
-    guide --> operations["Publishing and operations"]
+    introduction[Introduction] --> concepts[Concepts]
+    concepts --> guides[Guides]
+    guides --> examples[Examples]
+    guides --> reference[Reference]
 ```
 
 `apps/docs/navigation.ts` is the canonical route manifest. It drives top
-navigation, sidebars, and the LLM text bundle. The companion check maps every
-route to one Markdown file, rejects duplicates, and rejects unlisted pages.
+navigation, the main `/` sidebar (`Introduction`, `Concepts`, `Guides`,
+`Examples`, and a link to `Reference`), the grouped `/reference/` sidebar
+(`Reference`, `CLI and plans`, `Python API`, and `Browser and formats`), and
+the flat LLM text bundle. The companion check maps every route to one Markdown
+file, rejects duplicates, and rejects unlisted pages.
 
 Add a page only when it owns one stable reader task, concept, integration, or
 reference contract. Update the route manifest in the same change.
@@ -73,7 +84,7 @@ operation and its result through a live client.
 `apps/docs/scripts/build-examples.ts` owns the example build commands
 and publication paths. Each static example must open its recording and
 load its media from the deployed path. After changing an example's
-notebook, plan, application, or dependency inputs, rebuild it before
+notebook, recording plan, application, or dependency inputs, rebuild it before
 checking the rendered page.
 
 `make docs-build`, `make build`, and `make check` build the examples
@@ -102,7 +113,7 @@ The development server uses an empty deployment base.
 
 In the browser, check:
 
-- introduction, concept, guide, and reference routes
+- introduction, concept, guide, example, and reference routes
 - local search for canonical project nouns and public API names
 - desktop and narrow layouts
 - light and dark themes

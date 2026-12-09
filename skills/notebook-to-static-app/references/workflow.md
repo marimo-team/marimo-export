@@ -1,9 +1,9 @@
 # Create the app workspace
 
-Use the installed skill's scaffold to create a Python project and a static
-browser application. Point `NOTEBOOK_PATH` at the notebook and choose an empty
-app directory outside its folder. The recording host makes a private copy of
-the notebook folder when it starts.
+Use the bundled scaffold script to create a Python environment and a static
+browser project for a notebook. Point `NOTEBOOK_PATH` at the notebook file and
+choose an empty output directory outside the notebook's folder. The owned host
+makes a private copy of the notebook folder when recording starts.
 
 ```bash
 NOTEBOOK_PATH=/absolute/path/to/report.py
@@ -16,22 +16,24 @@ pnpm install
 ```
 
 [uv](https://docs.astral.sh/uv/) installs the Python environment and
-[pnpm](https://pnpm.io/) installs the browser project's dependencies. The
-scaffold copies the notebook's [inline script dependencies](https://peps.python.org/pep-0723/)
-into `pyproject.toml`. Declare additional packages there for representations
-your plan requests, such as `vl-convert-python` for a Vega-Lite image. Keep
+[pnpm](https://pnpm.io/) installs the browser project dependencies. The
+scaffold copies any [PEP 723](https://peps.python.org/pep-0723/) inline script
+metadata (dependencies declared inside a notebook's `# /// script` header) into
+`pyproject.toml`. Add any extra packages needed for your named reads there,
+such as `vl-convert-python` to render Vega-Lite charts as SVG or PNG, and keep
 the generated lockfiles with the app.
 
-A published marimo-export installation selects its matching Python and
-browser releases. A preview uses the corresponding GitHub release assets.
-Inside a marimo-export checkout the scaffold packages the current sources
-and copies the artifacts under `vendor/`. To use an existing wheel and
-browser tarball, pass `--python-package PATH` and `--browser-package PATH`.
+A published `marimo-export` release selects matching Python and browser package
+versions, and a preview release selects the corresponding GitHub release
+assets. Inside a `marimo-export` checkout, the scaffold builds the local
+sources and copies the artifacts into `vendor/`. Pass `--python-package PATH`
+and `--browser-package PATH` to use an existing wheel and browser tarball.
 
 ## Record a notebook
 
-Inspect the running results, then record with the generated `plan.yaml`.
-The initial plan selects all cell outputs in the current notebook state.
+Inspect the notebook's cells, variables, and controls, then record with the
+generated `plan.yaml` (which starts by capturing all cell outputs in the
+baseline state):
 
 ```bash
 uv run marimo-export inspect "$NOTEBOOK_PATH" --json
@@ -39,9 +41,8 @@ uv run marimo-export record "$NOTEBOOK_PATH" --output public/recording --plan pl
 uv run marimo-export verify public/recording
 ```
 
-For example, a notebook with a slider named `days` and a dictionary named
-`summary` can supply a report with a JSON value for each slider position.
-Write this `plan.yaml`:
+For a notebook with a `days` control and a `summary` dictionary, declare two
+state rows and a named JSON read in `plan.yaml`:
 
 ```yaml
 default_state: weekly
@@ -56,23 +57,26 @@ reads:
     accept: [application/json]
 ```
 
-Run `record` again with `--replace` to publish the new recording. Choose
-`outputs: all` for every cell's output and console, or a list of cell IDs
-to retain selected displays. Named reads are available independently of
-the selected cell outputs.
+To vary a plain Python variable instead of a control, add its name to
+`ordinary` in `plan.yaml`. Run `marimo-export record` again with `--replace` to
+replace an existing destination after verification. Set `outputs: all` to keep
+every cell output and console entry, list explicit cell IDs from `inspect` to
+keep selected displays, or set `outputs: []` to keep only the notebook
+snapshot structure and named reads.
 
-The static page opens `public/recording/recording.json` through the
-[browser reader](contracts.md). Keep its referenced state documents and
-media files beside it.
+The browser app opens `public/recording/recording.json` through the
+[browser reader](contracts.md). Keep `recording.json`, `states/`, and `media/`
+together.
 
 ## Serve the app
 
 ```bash
 pnpm run typecheck
 pnpm run build
-pnpm exec vp preview --host 127.0.0.1
+pnpm run preview
 ```
 
-Open the URL printed by Vite. Confirm that each state displays its expected
-values. Deploy `dist/` on an HTTPS static host. HTTPS or localhost provides
-the browser cryptography API used to verify recorded bytes.
+Open the URL printed by [Vite](https://vite.dev/) and confirm that every state
+displays its expected values. Deploy `dist/` on an HTTPS static host so
+[Web Crypto](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto),
+the browser cryptography API used for SHA-256 verification, is available.

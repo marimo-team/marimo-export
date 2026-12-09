@@ -1,22 +1,11 @@
 ---
-title: Portable JSON
-description: The shared Python and JavaScript value domain, canonical encoding, limits, and published interfaces.
+title: "Portable JSON"
+description: "The shared Python and JavaScript portable JSON value domain, limits, canonical encoding, and APIs."
 ---
 
 # Portable JSON
 
-Portable JSON is the value contract shared by Python producers and browser
-consumers. It contains null, booleans, Unicode scalar strings, finite numbers,
-arrays, and string-keyed objects that preserve their meaning across Python and
-JavaScript.
-
-The Python package publishes runtime conversion and canonical encoding through
-`marimo_export.wire`. The JavaScript package `@marimo-team/marimo-export`
-applies the same value checks to recording manifests, state documents, and
-input vectors, and exports the parser, converter, limits, and types from
-`@marimo-team/marimo-export/portable-json`.
-
-## Value contract
+Validate and canonically encode JSON values that preserve identical meaning across Python producers (`marimo_export.wire`) and JavaScript consumers (`@marimo-team/marimo-export/portable-json`).
 
 ```ts
 import type { StateDescriptor } from "@marimo-team/marimo-export";
@@ -28,49 +17,44 @@ const inputs: StateDescriptor["inputs"] = portableJsonObject({
 });
 ```
 
-The following values belong to the portable domain.
+## Value contract
 
-- `null`, booleans, strings, and finite numbers
-- integers from `-9007199254740991` through `9007199254740991`
+Portable JSON permits only values that round-trip cleanly between Python and JavaScript:
+
+- `null`, booleans, strings of Unicode scalar values (unpaired UTF-16 surrogates are invalid), and finite numbers
+- integers from `-9007199254740991` through `9007199254740991` (JavaScript safe-integer range)
 - dense arrays of portable values
-- objects with string keys and portable values
+- string-keyed objects of portable values
 
-Strings and object keys contain Unicode scalar values. An unpaired UTF-16
-surrogate is invalid. Negative zero becomes positive zero during portable
-conversion.
-
-The recording reader validates input vectors against this domain.
+Negative zero (`-0`) normalizes to `0`. Sparse arrays, active container cycles, `NaN`, infinities, unsafe integers, unpaired surrogates, and non-JSON object types are rejected. Repeated non-cyclic container references are copied at each position, and object keys such as `__proto__` stay own data properties.
 
 ## Limits
 
-| Boundary                                  |                         Limit |
-| ----------------------------------------- | ----------------------------: |
-| Container depth below the root            |                           256 |
-| Values in one tree, including object keys |                       100,000 |
-| Integer magnitude                         | JavaScript safe-integer range |
-| Strict JSON number lexeme                 |              1,024 characters |
+| Boundary                                                      |                                     Limit |
+| ------------------------------------------------------------- | ----------------------------------------: |
+| Container depth below root (`MAX_JSON_DEPTH`)                 |                                     `256` |
+| Values in one tree, including object keys (`MAX_JSON_VALUES`) |                                 `100,000` |
+| Integer magnitude                                             | `-9007199254740991` to `9007199254740991` |
+| Strict JSON number lexeme                                     |                        `1,024` characters |
 
-Conversion rejects sparse arrays, active container cycles, nonfinite numbers,
-unsafe integers, invalid Unicode strings, and incompatible object types. A
-repeated container reference is copied at each position. Object keys such as
-`__proto__` remain own data properties.
-
-## Convert values in Python
+## Python API
 
 ```python
-from marimo_export.wire import JsonValue, portable_json
+from marimo_export.wire import (
+    FrozenJsonObject,
+    FrozenJsonValue,
+    JsonValue,
+    freeze_json,
+    portable_json,
+)
 
-source = {"symbols": ["AAPL", "MSFT"], "window": 30}
-value: JsonValue = portable_json(source, "inputs")
+value: JsonValue = portable_json({"symbols": ["AAPL", "MSFT"], "window": 30}, "inputs")
+frozen: FrozenJsonValue = freeze_json(value)
 ```
 
-```python
-portable_json(value: object, path: str = "value") -> JsonValue
-```
-
-`portable_json()` returns detached mutable Python data. Mappings become
-dictionaries. Non-string, non-byte sequences become lists. `path` labels a
-bounded validation error and has no effect on the returned value.
+- `portable_json(value: object, path: str = "value") -> JsonValue`: Returns a detached mutable Python tree. Mappings become `dict` and non-string, non-byte sequences become `list`. `path` labels validation errors (`TypeError` or `ValueError`).
+- `freeze_json(value: JsonValue) -> FrozenJsonValue`: Returns a recursively immutable view (`tuple` for lists, `MappingProxyType` for dicts).
+- Types: `JsonValue`, `FrozenJsonValue`, `FrozenJsonObject`.
 
 ## Canonical JSON in Python
 
@@ -84,23 +68,46 @@ from marimo_export.wire import (
 inputs = {"items": [1, -0.0], "label": "ready"}
 assert canonical_json_bytes(inputs) == b'{"items":[1,0],"label":"ready"}'
 assert len(canonical_json_sha256(inputs)) == 64
+assert parse_canonical_json(b'{"items":[1,0],"label":"ready"}') == {"items": [1, 0], "label": "ready"}
 ```
 
-The shared encoding rules give each supported value a single UTF-8 byte representation.
+- `canonical_json_bytes(value: object, path: str = "value") -> bytes`: Validates `value` as portable JSON and returns canonical UTF-8 bytes (keys sorted by Unicode code point, no insignificant whitespace, lowercase literals, ECMAScript-compatible finite numbers, `-0` encoded as `0`).
+- `canonical_json_sha256(value: object, path: str = "value") -> str`: Returns the 64-character lowercase SHA-256 hex digest of `canonical_json_bytes(value, path)`.
+- `parse_canonical_json(data: str | bytes | bytearray | memoryview, path: str = "value") -> JsonValue`: Decodes a string or C-contiguous byte buffer and rejects invalid UTF-8, duplicate keys, non-portable values, whitespace, non-canonical key order or number spelling, or any input whose canonical re-encoding differs.
 
-- object keys sort by Unicode code point
-- insignificant whitespace is absent
-- JSON literals are lowercase
-- finite numbers use the ECMAScript-compatible spelling
-- negative zero encodes as `0`
+## JavaScript API
 
-`parse_canonical_json()` accepts a string or contiguous byte buffer. It rejects
-invalid UTF-8, duplicate decoded keys, nonportable values, noncanonical key or
-number spelling, whitespace, and any input whose canonical re-encoding differs.
+Import from `@marimo-team/marimo-export/portable-json`:
+
+```ts
+import {
+  MAX_JSON_DEPTH,
+  MAX_JSON_VALUES,
+  parsePortableJson,
+  parseStrictJson,
+  portableJsonObject,
+  portableJsonValue,
+} from "@marimo-team/marimo-export/portable-json";
+import type {
+  JsonObject,
+  JsonPrimitive,
+  JsonValue,
+} from "@marimo-team/marimo-export/portable-json";
+
+const parsed: JsonValue = parsePortableJson('{"days":30}');
+const inputs: JsonObject = portableJsonObject(parsed, "inputs");
+```
+
+| Export               | Signature and contract                                                                                                                                                                                           |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `parsePortableJson`  | `(text: string) => JsonValue`. Parses strict JSON and returns a frozen detached portable value. Throws `SyntaxError` or `TypeError` on invalid input.                                                            |
+| `parseStrictJson`    | `(text: string, maximumValues?: number) => JsonValue`. Parses one JSON value while rejecting duplicate object keys, trailing content, precision-losing fractional numbers, and limit violations (`SyntaxError`). |
+| `portableJsonValue`  | `<Input>(input: Input, path?: string, maximumValues?: number) => JsonValue`. Returns a frozen detached portable value (`path` defaults to `"value"`). Throws `TypeError` on violations.                          |
+| `portableJsonObject` | `<Input>(input: Input, path?: string, maximumValues?: number) => JsonObject`. Same as `portableJsonValue`, requiring a plain object root (`TypeError` otherwise).                                                |
+| `MAX_JSON_DEPTH`     | `256`                                                                                                                                                                                                            |
+| `MAX_JSON_VALUES`    | `100_000`                                                                                                                                                                                                        |
+| Types                | `JsonPrimitive`, `JsonValue`, `JsonObject`                                                                                                                                                                       |
 
 ## Recording input equality
 
-Aliases can refer to the same state. A state also has one complete input
-vector. Object key order is immaterial when the Python or browser
-reader compares two input vectors. Its state and media references identify
-the exact file bytes by digest. See [Notebook recordings](recording).
+Multiple aliases can point to one state, while every state has one complete input vector. Both Python (`open_recording`) and JavaScript (`openRecording` / `valueKey`) compare input vectors under portable JSON canonical equality, independent of object key order. See [Recording format](recording).

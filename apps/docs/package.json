@@ -11,6 +11,7 @@
     "dev:server": "pnpm examples:check && vitepress dev",
     "examples:build": "node scripts/build-examples.ts",
     "examples:check": "node scripts/build-examples.ts --check",
+    "examples:test": "pnpm examples:check && node --test scripts/example-applications.test.ts",
     "preview": "vitepress preview --host 127.0.0.1 --port 54173 --strictPort",
     "test": "node --test scripts/example-publication.test.ts && node scripts/check-navigation.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
@@ -18,6 +19,7 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "mermaid": "catalog:",
+    "playwright": "catalog:",
     "portless": "catalog:",
     "typescript": "catalog:",
     "vitepress": "catalog:",

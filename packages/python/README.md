@@ -9,21 +9,13 @@
 
 # marimo-export
 
-marimo-export records selected states of a [marimo](https://marimo.io/)
-reactive Python notebook. A **recording** contains the notebook's cell results,
-the values you choose to read, and the media bytes they reference. Python
-programs and browser applications can select any recorded state after the
-notebook shuts down.
+marimo-export records selected states of a [marimo](https://marimo.io/) reactive Python notebook through marimo's [Host Protocol v1](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md). A **recording** holds the notebook's cell outputs, named reads, and content-addressed media files so Python programs and browser apps can open any state after the host exits.
 
-Install the package in a Python 3.10–3.14 environment with
-`uv add marimo-export`. To record the example, add `marimo` to a
-Python 3.11–3.14 notebook environment and run the CLI there. The host
-executes notebook code with access to its files, credentials, and network.
+Install `marimo-export` on Python 3.10 to 3.14 with `uv add marimo-export`. To run the example below, install `marimo` in a Python 3.11 to 3.14 notebook environment and run the CLI there. The host executes notebook code with its normal filesystem, environment, and network permissions.
 
 ## Create the notebook
 
-Save this as `report.py`. The slider selects a reporting window. The notebook
-derives the variable `summary` and displays `report` as Markdown.
+Save this as `report.py`. The `days` slider chooses a reporting window, `summary` holds a dictionary, and `report` formats Markdown.
 
 <!-- quickstart-source: report.py -->
 
@@ -67,7 +59,7 @@ if __name__ == "__main__":
 
 ## Choose what to record
 
-Put the following state selection in `report.plan.yaml`.
+Save this recording plan as `report.plan.yaml`.
 
 <!-- quickstart-source: report.plan.yaml -->
 
@@ -84,32 +76,31 @@ reads:
   report: { variable: report }
 ```
 
-The empty `weekly` row takes the slider's initial value, `7`. The `monthly`
-row sets it to `30`. Each state stores `summary` as JSON and `report` in marimo’s own rendering. With `outputs: []`, the recording
-keeps the notebook structure and reads and skips cell output and console items.
+The empty `weekly` state row inherits the slider's baseline value (`7`), and `monthly` sets `days` to `30`. Each state stores `summary` as `application/json` and `report` in marimo's display form. Setting `outputs: []` keeps notebook structure and named reads while omitting cell output and console items.
 
-## Record and read
+## Record, verify, and read
 
 ```bash
 mkdir -p dist
 uv run marimo-export record report.py --plan report.plan.yaml --output dist/report
+# Recorded 2 states at .../dist/report (default weekly).
 uv run marimo-export verify dist/report
+# Verified 2 states at .../dist/report (default weekly).
 ```
 
-```python
-import json
+To inspect a single variable directly from a notebook file or live host without writing a recording, run `marimo-export read report.py summary --pointer /label`.
 
-from marimo_export.recording import open_recording
+Open the recording and read the `monthly` state in Python:
+
+```python
+from marimo_export import open_recording
 
 report = open_recording("dist/report")
 monthly = report.state("monthly")
-print(json.loads(report.media(monthly.reads["summary"].media)))
+print(monthly.read("summary").json())
 # {'days': 30, 'label': 'Last 30 days'}
 ```
 
-Open `dist/report/recording.json` to find the state documents and media in
-`states/` and `media/`. Each file is addressed by its content hash.
+`dist/report/recording.json` indexes the content-addressed state documents in `states/` and media files in `media/`.
 
-Read the [CLI reference](https://marimo-team.github.io/marimo-export/reference/cli),
-[Python API](https://marimo-team.github.io/marimo-export/reference/python-api),
-and [recording specification](https://github.com/marimo-team/marimo-export/blob/main/protocols/recording/README.md).
+Read the [CLI reference](https://marimo-team.github.io/marimo-export/reference/cli), [Python API](https://marimo-team.github.io/marimo-export/reference/python-api), [Recording format](https://marimo-team.github.io/marimo-export/reference/recording), and [recording v1 specification](https://github.com/marimo-team/marimo-export/blob/main/protocols/recording/README.md).
