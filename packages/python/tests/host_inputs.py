@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping
 
-from marimo_export.host import HostClient, InputDriver, require_driver, resolve_drivers
+from marimo_export.host import HostClient
+from marimo_export.host.experimental import InputDriver, require_driver, resolve_drivers
 from marimo_export.wire import JsonValue
 
 

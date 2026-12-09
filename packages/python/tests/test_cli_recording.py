@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from marimo_export.cli import main
-from marimo_export.host.marimo import MarimoLauncher
+from marimo_export.host import MarimoLauncher
 from marimo_export.recording import open_recording
 
 _FIXTURE = Path(__file__).resolve().parents[3] / "protocols/recording/fixtures/report"

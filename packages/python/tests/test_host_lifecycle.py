@@ -16,14 +16,13 @@ from marimo_export.host import (
     CopyLimitError,
     HostClient,
     HostError,
+    MarimoLauncher,
     ValueMedia,
     discover_hosts,
     open_host,
-    require_driver,
-    resolve_drivers,
 )
 from marimo_export.host._copy import _clone, copy_notebook
-from marimo_export.host.marimo import MarimoLauncher
+from marimo_export.host.experimental import require_driver, resolve_drivers
 
 
 def test_discovery_reads_private_live_loopback_records(tmp_path: Path) -> None:

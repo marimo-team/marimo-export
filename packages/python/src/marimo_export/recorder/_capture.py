@@ -11,16 +11,8 @@ import anyio
 import msgspec
 
 from marimo_export._json import JsonObject, canonical_bytes
-from marimo_export.host import (
-    Control,
-    HostClient,
-    HostDrivers,
-    HostError,
-    HostEvent,
-    InputSnapshot,
-    MediaHandle,
-    require_driver,
-)
+from marimo_export.host import HostClient, HostError, HostEvent, MediaHandle
+from marimo_export.host.experimental import Control, HostDrivers, InputSnapshot, require_driver
 from marimo_export.operation import DETACHED, Export
 from marimo_export.recording import Extension, Media, RecordingLimits
 from marimo_export.recording._model import (

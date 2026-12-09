@@ -15,12 +15,11 @@ from marimo_export.host import (
     HostError,
     HostRecord,
     LaunchOptions,
+    MarimoLauncher,
     discover_hosts,
     open_host,
-    require_driver,
-    resolve_drivers,
 )
-from marimo_export.host.marimo import MarimoLauncher
+from marimo_export.host.experimental import require_driver, resolve_drivers
 from marimo_export.recording import (
     MediaValue,
     ReadInfo,

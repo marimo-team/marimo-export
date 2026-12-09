@@ -10,8 +10,7 @@ import httpx
 import pytest
 from external_adapters import StudioStyleAdapter
 from marimo_export import ReadSpec, StateSpace, record_notebook
-from marimo_export.host import HostClient, HostError, ValueMedia, open_host
-from marimo_export.host.marimo import MarimoLauncher
+from marimo_export.host import HostClient, HostError, MarimoLauncher, ValueMedia, open_host
 from marimo_export.recorder import ExtensionContext, RecordingPublicationWarning, record
 from marimo_export.recording import (
     Event,

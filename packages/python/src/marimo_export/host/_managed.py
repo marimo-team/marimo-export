@@ -41,8 +41,8 @@ if TYPE_CHECKING:
 
     from marimo_export.host._windows_job import WindowsJob
 
+    from ._adapters import HostAdapter, HostDrivers
     from ._client import HostClient
-    from .adapters import HostAdapter, HostDrivers
     from .launchers import HostLauncher
 
 

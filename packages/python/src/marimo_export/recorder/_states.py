@@ -28,17 +28,14 @@ from marimo_export._json import (
     portable_json_value,
 )
 from marimo_export._limits import MAX_STATES
-from marimo_export.host import (
+from marimo_export.host import HostClient, HostError, HostEvent, MediaHandle
+from marimo_export.host.experimental import (
     ClosedDriver,
     Control,
     HostAdapter,
-    HostClient,
     HostDrivers,
-    HostError,
-    HostEvent,
     InputDriver,
     InputSnapshot,
-    MediaHandle,
     OverridePlan,
     SourceOverrideDriver,
     ValueReader,

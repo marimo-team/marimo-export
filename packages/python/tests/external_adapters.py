@@ -23,21 +23,23 @@ from urllib.parse import quote
 
 import anyio
 from marimo_export.host import (
-    AdapterContext,
-    DeniedDriver,
     HostClient,
-    HostDrivers,
     HostError,
     MediaHandle,
     Revision,
     ValueMedia,
     ValueRead,
     WidgetState,
+)
+from marimo_export.host.experimental import (
+    AdapterContext,
+    DeniedDriver,
+    HostDrivers,
+    MarimoWidgetDriver,
     check_reads,
     deny_operation,
     validate_widget_request,
 )
-from marimo_export.host.marimo import MarimoWidgetDriver
 from marimo_export.values import ReadSpec, Rules, Size, Transform, is_text
 
 VALUE_READ = "studio.variable.read"

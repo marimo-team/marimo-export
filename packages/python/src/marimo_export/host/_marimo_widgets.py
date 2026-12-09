@@ -30,15 +30,15 @@ from marimo_export._json import (
     portable_json_value,
 )
 
+from ._adapters import ClosedDriver, DeniedDriver, InputSnapshot
 from ._client import HostError
 from ._controls import Control, WidgetState, numeric, validate_widget_request
 from ._marimo_editor import EditorWidgets, EditorWrite
 from ._values import MediaHandle, Revision
-from .adapters import ClosedDriver, DeniedDriver, InputSnapshot
 
 if TYPE_CHECKING:
+    from ._adapters import AdapterContext, ValueReader
     from ._client import HostClient, HostEvent
-    from .adapters import AdapterContext, ValueReader
 
 _RECEIPT_SECONDS = 300
 _RECEIPT_LIMIT = 4096

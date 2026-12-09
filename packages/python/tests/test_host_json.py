@@ -7,8 +7,7 @@ from pathlib import Path
 import pytest
 import pytest_asyncio
 from marimo_export import ReadSpec
-from marimo_export.host import HostClient, HostError, ValueMedia, open_host
-from marimo_export.host.marimo import MarimoLauncher
+from marimo_export.host import HostClient, HostError, MarimoLauncher, ValueMedia, open_host
 from marimo_export.recorder import record
 
 

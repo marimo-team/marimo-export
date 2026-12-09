@@ -62,14 +62,8 @@ def main(expected_version: str | None = None, browser_package: Path | None = Non
 
     from marimo_export import RecordingPlan, is_text, negotiate, open_recording, record_notebook
     from marimo_export import agent as export_agent
-    from marimo_export.host import (
-        HostAdapter,
-        SubprocessLauncher,
-        discover_hosts,
-        read_program_source,
-        register_adapter,
-    )
-    from marimo_export.host.marimo import MarimoAdapter
+    from marimo_export.host import SubprocessLauncher, discover_hosts, read_program_source
+    from marimo_export.host.experimental import HostAdapter, MarimoAdapter, register_adapter
 
     if not callable(record_notebook) or not callable(RecordingPlan.from_file):
         raise RuntimeError("The wheel must provide the standalone recording API.")

@@ -5,12 +5,15 @@ description: "Connect to or launch a Host Protocol v1 server, bind adapters and 
 
 # Host client and adapters
 
-Contract for `marimo_export.host` and `marimo_export.host.marimo`: launching or
-connecting to a
+Contract for `marimo_export.host` and `marimo_export.host.experimental`:
+launching or connecting to a
 [Host Protocol v1](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md)
 server over authenticated loopback HTTP and
 [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html)
 (SSE, one-way HTTP event streams), running cells, and binding capability drivers.
+`marimo_export.host` follows Host Protocol v1. The adapter interface in
+`marimo_export.host.experimental` can change in any minor release, and the
+release notes list each change.
 
 `MarimoAdapter` and `MarimoLauncher` support `marimo` hosts out of the box when
 the [marimo executable](../compatibility#python-and-marimo) is on `PATH`.
@@ -146,8 +149,8 @@ A `HostLauncher` implements `name: str` and
 served folder, and attaches to that process's `hosts-v1/` record. Startup
 failures include a bounded tail of child output with credentials redacted.
 
-- `MarimoLauncher(command=("marimo",), *, arguments=(), cache_cells=None)` (in
-  `marimo_export.host.marimo`): launches headless `marimo edit` on loopback with
+- `MarimoLauncher(command=("marimo",), *, arguments=(), cache_cells=None)`:
+  launches headless `marimo edit` on loopback with
   the secret piped on stdin as the editor access token. `cache_cells=None`
   inherits marimo's config, while `True` or `False` overrides it. See
   [Cell caching](../../concepts/hosts-and-adapters#cell-caching) for
@@ -286,6 +289,8 @@ instead of the Host Protocol v1 API URL and bearer token.
 
 ## Capability adapters and drivers
 
+Import the names in this section from `marimo_export.host.experimental`.
+
 `HostDrivers` defines four driver slots beyond the core protocol:
 
 | Slot        | Driver protocol        | Methods and purpose                                                                                                                                  |
@@ -344,7 +349,7 @@ Each slot resolves independently:
 
 1. Non-`None` slots in explicit `drivers`, then `client.drivers`.
 2. Adapters from explicit `adapters`, `client.adapters`, `register_adapter()`,
-   and the `marimo_export.adapters` entry-point group, sorted by descending
+   and the `marimo_export.experimental.adapters` entry-point group, sorted by descending
    `priority` (keeping order on ties).
 3. Built-in `MarimoAdapter` (priority `0`) last.
 4. First non-`None` driver for the slot wins.
@@ -362,7 +367,7 @@ nothing. `require_driver(driver, purpose)` raises a closed driver's refusal or
 
 ### Built-in `MarimoAdapter`
 
-`MarimoAdapter` (in `marimo_export.host.marimo`, priority `0`) binds only when
+`MarimoAdapter` (priority `0`) binds only when
 `context.marimo_version` is set or `client.name == "marimo"`:
 
 | Slot        | Built-in driver            | Binding condition                                                                                                  |
@@ -386,18 +391,13 @@ raises.
 ```python
 from collections.abc import Iterable, Mapping, Sequence
 
-from marimo_export.host import (
+from marimo_export.host import HostClient, MediaHandle, Revision, ValueMedia, ValueRead
+from marimo_export.host.experimental import (
     AdapterContext,
     DeniedDriver,
-    HostClient,
     HostDrivers,
-    MediaHandle,
-    Revision,
     UnsupportedDriver,
-    ValueMedia,
-    ValueRead,
     check_reads,
-    register_adapter,
 )
 from marimo_export.values import ReadSpec, Rules, Size, Transform
 
@@ -464,7 +464,7 @@ process-wide (`register_adapter()`, `registered_adapters()`,
 `unregister_adapter(name)`), or via Python entry points:
 
 ```toml
-[project.entry-points."marimo_export.adapters"]
+[project.entry-points."marimo_export.experimental.adapters"]
 example_host = "example_host.adapter:ExampleHostAdapter"
 ```
 

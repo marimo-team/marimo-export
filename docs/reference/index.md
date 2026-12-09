@@ -22,9 +22,9 @@ subsystem below.
   `open_recording`, `Recording`, `State`, `MediaValue`, `RecordingError`).
 - [Recorder](recorder): programmatic capture (`record`, `discover_states`,
   `ExtensionContext`, input restoration, read problems, and extensions).
-- [Host client and adapters](python/host-client): `marimo_export.host` and
-  `marimo_export.host.marimo` (`open_host`, `connect_host`, `HostClient`,
-  launchers, adapters, drivers, and `HostError`).
+- [Host client and adapters](python/host-client): `marimo_export.host`
+  (`open_host`, `connect_host`, `HostClient`, launchers, and `HostError`) and
+  the experimental adapters and drivers in `marimo_export.host.experimental`.
 - [Values, transforms, and rules](python/values): `marimo_export.values`
   (`ReadSpec`, `ValueSelector`, `represent`, `Size`, `Transform`, `Rules`,
   `RuleSet`, `DEFAULT_RULES`, `negotiate`, `is_text`).

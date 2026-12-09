@@ -25,6 +25,7 @@ from marimo_export.values import (
     normalize_accept,
 )
 
+from ._adapters import check_reads
 from ._client import DEFAULT_EVENT_BYTES, DEFAULT_MEDIA_BYTES, HostError, byte_limit
 from ._connection import closed
 from ._values import (
@@ -39,7 +40,6 @@ from ._values import (
     variable_revision,
     wire_budget,
 )
-from .adapters import check_reads
 from .program import build_read_code
 
 if TYPE_CHECKING:

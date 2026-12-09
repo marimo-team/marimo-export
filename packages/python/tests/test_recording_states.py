@@ -22,17 +22,13 @@ from hypothesis.stateful import RuleBasedStateMachine, initialize, precondition,
 from marimo_export import RecordingPlan, record_notebook
 from marimo_export._diagnostics import cleanup_failures
 from marimo_export._json import JsonValue
-from marimo_export.host import (
-    HostClient,
-    HostError,
+from marimo_export.host import HostClient, HostError, MarimoLauncher, ValueMedia, open_host
+from marimo_export.host.experimental import (
     InputDriver,
     InputSnapshot,
-    ValueMedia,
-    open_host,
     require_driver,
     resolve_drivers,
 )
-from marimo_export.host.marimo import MarimoLauncher
 from marimo_export.recorder import ExtensionContext, record
 from marimo_export.recorder._states import discover_states, drive_states
 from marimo_export.recording import Extension

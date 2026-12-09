@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
     from ._client import HostClient
 
-ENTRY_POINT_GROUP = "marimo_export.adapters"
+ENTRY_POINT_GROUP = "marimo_export.experimental.adapters"
 
 ReadFeature = Literal["pointer", "size"]
 """A part of a read beyond selecting a whole variable, as `check_reads` names it.
@@ -516,7 +516,7 @@ def candidate_adapters(
     Adapters with equal priority keep that order, with the built-in
     `MarimoAdapter` (priority 0) after other priority-0 adapters.
     """
-    from .marimo import MarimoAdapter
+    from ._marimo_adapter import MarimoAdapter
 
     candidates = [_checked(adapter) for adapter in adapters]
     candidates.extend(client.adapters)
