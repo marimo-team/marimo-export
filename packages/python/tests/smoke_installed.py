@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import subprocess
 import sys
 import tarfile
@@ -170,14 +169,14 @@ def _verify_installed_scaffold(skill: Path, package_version: str) -> None:
         browser = json.loads((output / "package.json").read_text(encoding="utf-8"))
         expected_python = f"marimo-export=={package_version}"
         expected_browser = package_version
-        if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.dev[0-9]+", package_version):
+        if ".dev" in package_version:
+            release, build = package_version.split(".dev")
+            base, _, pull = release.partition("a")
+            npm = f"{base}-pr.{pull}.{build}" if pull else f"{base}-dev.{build}"
             downloads = "https://github.com/marimo-team/marimo-export/releases/download/preview"
             wheel = f"{downloads}/marimo_export-{package_version}-py3-none-any.whl"
             expected_python = f"marimo-export @ {wheel}"
-            expected_browser = (
-                f"{downloads}/marimo-team-marimo-export-"
-                f"{package_version.replace('.dev', '-dev.')}.tgz"
-            )
+            expected_browser = f"{downloads}/marimo-team-marimo-export-{npm}.tgz"
         if browser["dependencies"]["@marimo-team/marimo-export"] != expected_browser:
             raise RuntimeError("installed scaffold must pin the matching browser package")
         with (output / "pyproject.toml").open("rb") as stream:
