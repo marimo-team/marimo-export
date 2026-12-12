@@ -323,8 +323,10 @@ checks all named reads and session rules, `read()` checks its single read). Use
 `HostError("unsupported-operation")` naming the first failure.
 
 `ValueReader.read(...)` returns `ValueRead(variable_id, revision, content, accepted)`.
-A concrete `accepted` must match `content.mimetype`, or `ValueRead` raises
-`HostError("invalid-response")`.
+When `revision` is given, the read binds to that variable revision. A reader
+that finds another one raises `HostError("conflict")` instead of returning the
+newer value. A concrete `accepted` must match `content.mimetype`, or
+`ValueRead` raises `HostError("invalid-response")`.
 
 ### Resolution order and closed drivers
 
@@ -367,8 +369,11 @@ nothing. `require_driver(driver, purpose)` raises a closed driver's refusal or
 
 ### Built-in `MarimoAdapter`
 
-`MarimoAdapter` (priority `0`) binds only when
-`context.marimo_version` is set or `client.name == "marimo"`:
+`MarimoAdapter` (priority `0`) binds only on a marimo host. A discovery record
+named `marimo` identifies one before the runtime starts. A host configured by
+URL (`client.name is None`) is a marimo host while its runtime reports
+`context.marimo_version`. An explicitly named other host never binds, because
+its runtime version can describe an unrelated engine:
 
 | Slot        | Built-in driver            | Binding condition                                                                                                  |
 | ----------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------ |

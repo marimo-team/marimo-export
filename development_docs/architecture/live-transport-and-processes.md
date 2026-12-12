@@ -37,10 +37,12 @@ it, or an `UnsupportedDriver` when the host has no such capability. Claiming
 the slot prevents any lower-priority adapter from falling back around the
 refusal.
 
-`MarimoAdapter` binds only on a marimo host: one whose notebook runtime
-reports a `marimo_version` (`AdapterContext.marimo_version`), or whose
-discovery record names it `marimo` (`HostClient.name`) before a runtime
-starts. There it binds `PythonScratchValueReader` when `runtime.execute` is
+`MarimoAdapter` binds only on a marimo host: a discovery record named
+`marimo` (`HostClient.name`), or a URL-configured client whose notebook
+runtime reports a `marimo_version` (`AdapterContext.marimo_version`). An
+explicitly named other host never binds through a runtime version, which can
+describe an unrelated engine. There it binds `PythonScratchValueReader` when
+`runtime.execute` is
 permitted (or `DeniedDriver("runtime.execute")` when offered and withheld),
 `PythonAstOverrideDriver` when `notebook.edit` is permitted,
 `MarimoWidgetDriver` (over `MarimoWidgetChannel`) when `editor_access` is

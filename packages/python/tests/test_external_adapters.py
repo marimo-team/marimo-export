@@ -1232,6 +1232,24 @@ async def test_marimo_adapter_binds_only_on_a_marimo_host() -> None:
     assert await bound(reported) == (*marimo, "MarimoResourceReader")
     # A discovery record named marimo identifies the host before its runtime starts.
     assert await bound(other, name="marimo") == (*marimo, "MarimoResourceReader")
+    # An explicitly named other host never opts into marimo's drivers through a
+    # runtime version, which can describe an unrelated engine.
+    assert await bound(reported, name="other-host") == ("NoneType",) * 4
+
+
+@pytest.mark.asyncio
+async def test_explicit_drivers_bind_on_a_named_non_marimo_host() -> None:
+    host = ExampleHost(offered=("runtime.execute", "notebook.edit"), marimo_version="0.26.0")
+    pinned = _Marker("pinned")
+    async with host.client(adapters=(), name="other-host") as client:
+        drivers = await resolve_drivers(
+            client,
+            "n",
+            drivers=HostDrivers(values=pinned),
+            include_entry_points=False,
+        )
+    assert drivers.values is pinned
+    assert drivers.resources is None
 
 
 class _Closing:

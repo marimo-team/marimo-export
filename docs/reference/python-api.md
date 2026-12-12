@@ -130,6 +130,8 @@ Reads one variable from the notebook's current state, returning the same
 | `not-acceptable`        | No accepted media type represents the value (HTTP 406). `error.problem` includes `path`, `value_type`, `accept`, `available`, `fix` |
 | `read-failed`           | Transform, supplied rule, or pointer lookup raised an exception (HTTP 500)                                                          |
 | `nondeterministic`      | Two runs over the same revision produced different bytes (HTTP 409)                                                                 |
+| `conflict`              | The variable's revision moved between the snapshot and the read, or the reader answered another variable                            |
+| `invalid-response`      | The snapshot variable's revision is invalid, or the reader's answer carries an invalid media shape                                  |
 | `timeout`               | Read exceeded `host.timeout`                                                                                                        |
 
 ```python
