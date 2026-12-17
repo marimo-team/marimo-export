@@ -8,7 +8,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypeVar
 
-from marimo_export._diagnostics import carry_cleanup_failures, safe_diagnostic
+from marimo_export._diagnostics import (
+    carry_cleanup_failures,
+    redact_credentials,
+    safe_diagnostic,
+)
 from marimo_export._read import read
 from marimo_export.host import (
     HostClient,
@@ -142,27 +146,56 @@ async def _read(arguments: argparse.Namespace) -> dict[str, Any]:
             await host.run_cells(book)
             info, media = await read(host, book, spec, rules=rules)
         return _answer(info, media, arguments.output)
-    host_record = _discovered(arguments.host)
-    site_token = os.environ.get("MARIMO_EXPORT_ACCESS_TOKEN")
-    async with HostClient.from_record(
-        host_record, access_token=site_token, timeout=arguments.timeout
-    ) as host:
+    client, secrets = _client(arguments.host, arguments.timeout)
+    async with client as host:
         try:
             info, media = await read(host, arguments.notebook_id, spec, rules=rules)
         except HostError as error:
-            raise _redacted(error, (host_record.token, site_token or "")) from error
+            raise _redacted(error, secrets) from error
     return _answer(info, media, arguments.output)
 
 
+def _scrubbed(value: Any, secrets: tuple[str, ...]) -> Any:
+    if isinstance(value, str):
+        return redact_credentials(value, secrets=secrets)
+    if isinstance(value, list):
+        return [_scrubbed(item, secrets) for item in value]
+    if isinstance(value, dict):
+        return {_scrubbed(k, secrets): _scrubbed(v, secrets) for k, v in value.items()}
+    return value
+
+
 def _redacted(error: HostError, secrets: tuple[str, ...]) -> HostError:
+    # A host problem can echo request credentials in any member, and the CLI
+    # prints its members in JSON output.
     redacted = HostError(
         error.code,
         safe_diagnostic(error, secrets=secrets),
         status=error.status,
-        problem=error.problem,
+        problem=None if error.problem is None else _scrubbed(error.problem, secrets),
     )
     carry_cleanup_failures(error, redacted, secrets=secrets)
     return redacted
+
+
+def _client(host: str, timeout: float) -> tuple[HostClient, tuple[str, ...]]:
+    """Open a discovered host by its ID, or a host API URL with `MARIMO_EXPORT_HOST_TOKEN`.
+
+    `MARIMO_EXPORT_ACCESS_TOKEN` opens marimo's editor, so it applies to a
+    discovered host and to an API URL that ends in `/api/marimo/v1`.
+    """
+    site_token = os.environ.get("MARIMO_EXPORT_ACCESS_TOKEN")
+    if host.startswith(("http://", "https://")):
+        token = os.environ.get("MARIMO_EXPORT_HOST_TOKEN")
+        if not token:
+            raise ValueError("Set MARIMO_EXPORT_HOST_TOKEN to the bearer token of the host URL.")
+        if not host.rstrip("/").endswith("/api/marimo/v1"):
+            site_token = None
+        client = HostClient(host, token, access_token=site_token, timeout=timeout)
+        return client, (token, site_token or "")
+    record = _discovered(host)
+    client = HostClient.from_record(record, access_token=site_token, timeout=timeout)
+    return client, (record.token, site_token or "")
 
 
 def _discovered(host_id: str) -> HostRecord:
@@ -216,13 +249,10 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             args.notebook, args.output, plan=plan, replace=args.replace, **_launch(args)
         )
         return _summary(recording)
-    host_record = _discovered(args.host_id)
-    site_token = os.environ.get("MARIMO_EXPORT_ACCESS_TOKEN")
-    async with HostClient.from_record(
-        host_record, access_token=site_token, timeout=args.timeout
-    ) as host:
+    client, secrets = _client(args.host, args.timeout)
+    async with client as host:
         try:
             recording = await plan.record(host, args.notebook_id, args.output, replace=args.replace)
         except HostError as error:
-            raise _redacted(error, (host_record.token, site_token or "")) from error
+            raise _redacted(error, secrets) from error
         return _summary(recording)

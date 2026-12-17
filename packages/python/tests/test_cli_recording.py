@@ -128,9 +128,11 @@ def test_cli_records_and_inspects_external_notebook(tmp_path: Path) -> None:
 
 @pytest.mark.application
 @pytest.mark.asyncio
-@pytest.mark.parametrize("output", ["--json", "--events"])
-async def test_capture_uses_the_discovered_host_without_owning_its_runtime(
-    tmp_path: Path, output: str
+@pytest.mark.parametrize(
+    ("output", "address"), [("--json", "id"), ("--events", "id"), ("--json", "url")]
+)
+async def test_capture_uses_the_running_host_without_owning_its_runtime(
+    tmp_path: Path, output: str, address: str
 ) -> None:
     from marimo_export.host import discover_hosts, open_host
 
@@ -158,16 +160,21 @@ async def test_capture_uses_the_discovered_host_without_owning_its_runtime(
         command = Path(sys.executable).with_name(
             "marimo-export.exe" if sys.platform == "win32" else "marimo-export"
         )
+        environment = dict(os.environ)
+        environment.pop("MARIMO_EXPORT_HOST_TOKEN", None)
+        if address == "url":
+            environment["MARIMO_EXPORT_HOST_TOKEN"] = record.token
         captured = await asyncio.create_subprocess_exec(
             str(command),
             "capture",
-            record.id,
+            record.id if address == "id" else record.url,
             notebook_id,
             "--output",
             str(destination),
             "--plan",
             str(plan),
             output,
+            env=environment,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )

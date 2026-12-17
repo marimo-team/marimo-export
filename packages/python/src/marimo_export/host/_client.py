@@ -1,7 +1,8 @@
-"""Async HTTP client for a local Host Protocol v1 server and its notebook runtimes."""
+"""Async HTTP client for a Host Protocol v1 server and its notebook runtimes."""
 
 from __future__ import annotations
 
+import ipaddress
 import math
 from collections.abc import (
     AsyncGenerator,
@@ -15,6 +16,8 @@ from collections.abc import (
 )
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
@@ -44,6 +47,8 @@ TESTED_HOST = "Tested with marimo 0.26.0."
 DEFAULT_EVENT_BYTES = 40 * 1024 * 1024
 _SNAPSHOT_LIMIT = 128 * 1024 * 1024
 _FORBIDDEN_HEADERS = {"authorization", "host", "cookie", "proxy-authorization", "content-length"}
+_MIN_RETRY_DELAY = 0.25
+_MAX_RETRY_DELAY = 8.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +73,35 @@ class ProjectCopy:
     source: Path
     root: Path
     files: Mapping[str, Path]
+
+
+def _loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _retry_delay(value: str | None, attempt: int) -> float:
+    """Return the wait a `Retry-After` value asks for, or a capped backoff without one.
+
+    A zero or past `Retry-After` still waits `_MIN_RETRY_DELAY`, so a host
+    that asks for an immediate retry is not sent back-to-back requests.
+    """
+    if value is not None:
+        value = value.strip()
+        if value.isascii() and value.isdecimal():
+            return max(float(value), _MIN_RETRY_DELAY)
+        try:
+            when = parsedate_to_datetime(value)
+        except (TypeError, ValueError):
+            when = None
+        if when is not None and when.tzinfo is not None:
+            wait = (when - datetime.now(timezone.utc)).total_seconds()
+            return max(wait, _MIN_RETRY_DELAY)
+    return min(2.0**attempt, _MAX_RETRY_DELAY)
 
 
 def segment(value: str) -> str:
@@ -164,6 +198,46 @@ def file_length(path: str) -> int | None:
     return int(length)
 
 
+async def _raise_for_status(reply: httpx.Response) -> None:
+    if reply.is_success:
+        return
+    code = {
+        400: "invalid-request",
+        401: "unauthorized",
+        403: "forbidden",
+        404: "not-found",
+        406: "not-acceptable",
+        409: "conflict",
+        413: "too-large",
+        501: "unsupported-operation",
+        503: "unavailable",
+    }.get(reply.status_code, "host-error")
+    problem = None
+    if reply.headers.get("content-type", "").split(";")[0] == "application/problem+json":
+        raw = await _bytes(reply, 65536)
+        with suppress(HostError):
+            item = _json(raw)
+            kind = item.get("type")
+            if (
+                isinstance(kind, str)
+                and kind
+                and isinstance(item.get("title"), str)
+                and item["title"]
+                and type(item.get("status")) is int
+                and item["status"] == reply.status_code
+                and ("detail" not in item or isinstance(item["detail"], str))
+            ):
+                problem = item
+            if isinstance(kind, str) and kind.startswith("urn:marimo:problem:"):
+                code = kind.removeprefix("urn:marimo:problem:")
+    raise HostError(
+        code,
+        f"The host returned HTTP {reply.status_code} ({code}).",
+        status=reply.status_code,
+        problem=problem,
+    )
+
+
 def _record(events: Sequence[HostEvent], kind: str, id: str | None = None) -> dict[str, Any]:
     for frame in events:
         if frame.kind == kind:
@@ -211,12 +285,19 @@ def _catalog_files(
 
 
 class HostClient:
-    """Connect to a local host with its bearer and optional editor credential.
+    """Connect to a host API URL with its bearer and optional editor credential.
 
-    `name` is the label the host published in its discovery record, such as
-    `marimo`, or None for a host configured by URL. `adapters` and `drivers`
-    join every driver resolution for this client, as `resolve_drivers`
-    describes.
+    The URL uses `https`, or `http` on a loopback address. A cleartext `http`
+    URL on another address exposes the credentials to the network and needs
+    `allow_insecure_http=True`. The client never follows redirects. A
+    loopback host ignores the proxy and CA environment variables, and any
+    other host honors them.
+
+    `timeout` bounds each request, including the retries of a request the
+    host answers with 503. `name` is the label the host published in its
+    discovery record, such as `marimo`, or None for a host configured by
+    URL. `adapters` and `drivers` join every driver resolution for this
+    client, as `resolve_drivers` describes.
     """
 
     def __init__(
@@ -231,11 +312,12 @@ class HostClient:
         adapters: Iterable[HostAdapter] = (),
         drivers: HostDrivers | None = None,
         name: str | None = None,
+        allow_insecure_http: bool = False,
     ) -> None:
         url = urlsplit(api_url)
         if (
-            url.scheme != "http"
-            or url.hostname not in {"127.0.0.1", "::1", "localhost"}
+            url.scheme not in {"http", "https"}
+            or not url.hostname
             or url.username is not None
             or url.password is not None
             or url.port == 0
@@ -245,7 +327,16 @@ class HostClient:
             or any(c.isspace() or not c.isprintable() for c in api_url)
             or any(s in {".", ".."} for s in unquote(url.path).split("/"))
         ):
-            raise ValueError("The host API URL must be a local HTTP URL.")
+            raise ValueError(
+                "The host API URL must be an http or https URL without credentials, "
+                "a query, a fragment, or dot segments."
+            )
+        loopback = _loopback(url.hostname)
+        if url.scheme == "http" and not loopback and not allow_insecure_http:
+            raise ValueError(
+                "A host API URL outside loopback must use https. Over http, the host "
+                "credentials would cross the network in cleartext."
+            )
         for credential in (token, access_token):
             if credential is not None and (
                 not credential or not credential.isascii() or not credential.isprintable()
@@ -259,7 +350,9 @@ class HostClient:
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout must be positive and finite")
         self.timeout = timeout
-        self._root = self.api_url.removesuffix(_API)
+        # marimo serves its editor and notebook files from the origin of an
+        # API mounted at /api/marimo/v1. Another API path names no such origin.
+        self._root = self.api_url.removesuffix(_API) if self.api_url.endswith(_API) else None
         self._token = token
         self._access = access_token
         self.new_key = key_factory or (lambda: uuid4().hex)
@@ -267,7 +360,7 @@ class HostClient:
             httpx.AsyncClient(
                 transport=transport,
                 follow_redirects=False,
-                trust_env=False,
+                trust_env=not loopback,
                 headers={"Accept-Encoding": "identity"},
                 cookies=CookieJar(DefaultCookiePolicy(allowed_domains=[])),
             )
@@ -343,7 +436,7 @@ class HostClient:
     def editor_url(self) -> str | None:
         """The link that opens this host's marimo editor, or None without editor access."""
 
-        if self._access is None:
+        if self._access is None or self._root is None:
             return None
         return f"{self._root}/?access_token={quote(self._access, safe='')}"
 
@@ -464,10 +557,11 @@ class HostClient:
         if _FORBIDDEN_HEADERS.intersection(name.lower() for name in supplied):
             raise ValueError("Transport credentials and routing headers belong to the host client.")
         bearer = self._access if editor else self._token
-        if bearer is None:
+        root = self._root if editor else self.api_url
+        if bearer is None or root is None:
             raise HostError("unsupported-operation", "Editor access requires a site access token.")
         supplied["Authorization"] = f"Bearer {bearer}"
-        url = (self._root if editor else self.api_url) + "/" + path.lstrip("/")
+        url = root + "/" + path.lstrip("/")
         query = params if params is None or isinstance(params, Mapping) else tuple(params)
         request = self._connection.client.build_request(
             method, url, params=query, headers=supplied, content=body, timeout=self.timeout
@@ -492,7 +586,14 @@ class HostClient:
         editor: bool = False,
         headers: Mapping[str, str] | None = None,
     ) -> AsyncGenerator[httpx.Response, None]:
-        """Stream a same-origin request. Editor routes use the editor credential."""
+        """Stream a same-origin request. Editor routes use the editor credential.
+
+        The response headers arrive within `timeout`, retries included. A GET,
+        or a request with an idempotency key in `key` or `headers`, that the
+        host answers with 503 goes out again with the same key after the
+        host's `Retry-After`, while the retry can start within `timeout`. An
+        accepted response body, such as an event stream, has no deadline.
+        """
 
         supplied = httpx.Headers(headers or {})
         if key is not None:
@@ -501,48 +602,31 @@ class HostClient:
         if body is not None:
             content = body if isinstance(body, bytes) else msgspec.json.encode(body)
             supplied.setdefault("Content-Type", "application/json")
-        async with self.forward(
-            method, path, params=params, headers=supplied, body=content, editor=editor
-        ) as reply:
-            if not reply.is_success:
-                code = {
-                    400: "invalid-request",
-                    401: "unauthorized",
-                    403: "forbidden",
-                    404: "not-found",
-                    406: "not-acceptable",
-                    409: "conflict",
-                    413: "too-large",
-                    501: "unsupported-operation",
-                }.get(reply.status_code, "host-error")
-                problem = None
-                if (
-                    reply.headers.get("content-type", "").split(";")[0]
-                    == "application/problem+json"
-                ):
-                    raw = await _bytes(reply, 65536)
-                    with suppress(HostError):
-                        item = _json(raw)
-                        kind = item.get("type")
-                        if (
-                            isinstance(kind, str)
-                            and kind
-                            and isinstance(item.get("title"), str)
-                            and item["title"]
-                            and type(item.get("status")) is int
-                            and item["status"] == reply.status_code
-                            and ("detail" not in item or isinstance(item["detail"], str))
-                        ):
-                            problem = item
-                        if isinstance(kind, str) and kind.startswith("urn:marimo:problem:"):
-                            code = kind.removeprefix("urn:marimo:problem:")
-                raise HostError(
-                    code,
-                    f"The host returned HTTP {reply.status_code} ({code}).",
-                    status=reply.status_code,
-                    problem=problem,
-                )
-            yield reply
+        retryable = "Idempotency-Key" in supplied or method.upper() == "GET"
+        deadline = anyio.current_time() + self.timeout
+        attempt = 0
+        while True:
+            delay = None
+            with anyio.CancelScope(deadline=deadline) as acquiring:
+                async with self.forward(
+                    method, path, params=params, headers=supplied, body=content, editor=editor
+                ) as reply:
+                    # The deadline bounds the wait for headers. The body
+                    # streams for as long as the caller reads it.
+                    acquiring.deadline = math.inf
+                    if reply.status_code == 503 and retryable:
+                        delay = _retry_delay(reply.headers.get("Retry-After"), attempt)
+                        if anyio.current_time() + delay >= deadline:
+                            delay = None
+                    if delay is None:
+                        await _raise_for_status(reply)
+                        yield reply
+                        return
+            if acquiring.cancelled_caught:
+                raise HostError("timeout", "The host request timed out.")
+            assert delay is not None
+            attempt += 1
+            await anyio.sleep(delay)
 
     async def request(
         self,
@@ -1129,11 +1213,13 @@ async def connect_host(
     key_factory: Callable[[], str] | None = None,
     adapters: Iterable[HostAdapter] = (),
     drivers: HostDrivers | None = None,
+    allow_insecure_http: bool = False,
 ) -> HostClient:
-    """Connect to a running host and check that it serves the v1 catalog.
+    """Connect to a running host by its API URL and check that it serves the v1 catalog.
 
-    The caller closes the returned client. Raises `unsupported-protocol` when
-    the server does not speak Host Protocol v1.
+    The URL follows the `HostClient` address policy. The caller closes the
+    returned client. Raises `unsupported-protocol` when the server does not
+    speak Host Protocol v1.
     """
     client = HostClient(
         url,
@@ -1143,6 +1229,7 @@ async def connect_host(
         key_factory=key_factory,
         adapters=adapters,
         drivers=drivers,
+        allow_insecure_http=allow_insecure_http,
     )
     try:
         await client._grants_catalog(("host",))
@@ -1165,6 +1252,13 @@ async def read_root(
     """Read a file from the host origin. The caller supplies its credential header."""
     if client._phase == "closed":
         raise closed()
+    if client._root is None:
+        raise HostError(
+            "unsupported-operation",
+            f"This host serves no notebook file at {path!r}. marimo serves notebook files "
+            f"from the origin of an API URL that ends in {_API}.",
+            status=501,
+        )
     request = client._connection.client.build_request(
         "GET",
         client._root + "/" + quote(path, safe="@/"),

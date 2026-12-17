@@ -2,7 +2,7 @@
 
 `marimo-export` is a host-agnostic recording platform for
 [Host Protocol v1](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md)
-servers, which run notebooks behind loopback HTTP and
+servers, which run notebooks behind authenticated HTTP and
 [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html).
 For a chart at slider values 2 and 5, the client
 can launch an owned host through a `HostLauncher`, run the notebook, and write

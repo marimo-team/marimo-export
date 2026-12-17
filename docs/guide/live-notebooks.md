@@ -80,6 +80,26 @@ token, control states fail with `unsupported_operation`. Plans with `ordinary`
 inputs fail with `forbidden` because they require an owned private copy
 (`marimo-export record`).
 
+## Capture from a remote host
+
+`capture` and `read --host` also take a host API URL, such as a
+[marimohub](https://github.com/marimo-team/marimohub) deployment. Export the
+host's bearer token and pass a notebook ID from its catalog:
+
+```bash
+export MARIMO_EXPORT_HOST_TOKEN="your-host-token"
+uv run marimo-export capture https://hub.example.com/api/host/v1 project:analysis \
+  --plan report.plan.yaml \
+  --output dist/analysis \
+  --timeout 300
+```
+
+The URL must use `https` so the token stays encrypted on the network. A host
+that starts runtimes on demand can hold a request open until the notebook's
+runtime is ready. Set `--timeout` above that start time.
+`MARIMO_EXPORT_ACCESS_TOKEN` applies to API URLs that end in `/api/marimo/v1`. [Hosts configured by URL](../concepts/hosts-and-adapters#hosts-configured-by-url)
+lists what a host outside marimo's editor server can record.
+
 ## Scaffold a static web app with AI assistants
 
 `marimo-export` bundles the `notebook-to-static-app` agent skill and scaffold

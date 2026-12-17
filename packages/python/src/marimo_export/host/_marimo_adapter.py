@@ -9,6 +9,11 @@
 | `values`    | `PythonScratchValueReader`  | `runtime.execute`.                        |
 | `resources` | `MarimoResourceReader`      | Always bound.                             |
 
+marimo sets controls through its editor page, which opens a notebook by its
+file. On an API URL outside `/api/marimo/v1`, without editor access, or for a
+notebook the catalog lists without a path, the adapter binds an
+`UnsupportedDriver` that names the missing part.
+
 A marimo host is one whose discovery record names it `marimo`, or an unnamed
 URL host whose notebook runtime reports a `marimo_version`. An explicitly
 named other host is never treated as marimo from its runtime's version, which
@@ -34,6 +39,7 @@ from ._adapters import (
     DeniedDriver,
     HostDrivers,
     OverridePlan,
+    UnsupportedDriver,
 )
 from ._client import DEFAULT_MEDIA_BYTES, HostError, file_length, read_root
 from ._marimo_files import references
@@ -159,8 +165,24 @@ class MarimoAdapter:
         permitted = context.capabilities.permitted
         offered = context.capabilities.offered
         book = context.notebook()
-        inputs = None
-        if client.editor_access and book is not None and book.get("path") is not None:
+        inputs: MarimoWidgetDriver | UnsupportedDriver | None = None
+        if client._root is None:
+            inputs = UnsupportedDriver(
+                "input controls",
+                "marimo sets controls through its editor page, served beside an API URL "
+                "that ends in /api/marimo/v1.",
+            )
+        elif not client.editor_access:
+            inputs = UnsupportedDriver(
+                "input controls without editor access",
+                "Connect with the access token of the host's marimo editor.",
+            )
+        elif book is not None and book.get("path") is None:
+            inputs = UnsupportedDriver(
+                "input controls on a notebook without a file",
+                "marimo's editor page opens notebooks by file.",
+            )
+        elif book is not None:
             inputs = MarimoWidgetDriver(context, MarimoWidgetChannel(client))
         values: PythonScratchValueReader | DeniedDriver | None = None
         if "runtime.execute" in permitted:

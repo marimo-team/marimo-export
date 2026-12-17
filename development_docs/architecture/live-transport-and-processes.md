@@ -1,10 +1,15 @@
 # Host communication
 
-`HostClient` communicates with a loopback host through
+`HostClient` communicates with a host through
 [Host Protocol v1](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md),
 an authenticated HTTP and
 [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html)
-protocol for local notebooks. It can attach to a borrowed host or launch an
+protocol. The host is a loopback server found through discovery, or an API URL
+the caller configures. The client accepts `https`, or `http` on loopback, and
+cleartext `http` elsewhere with `allow_insecure_http=True`. It never follows
+redirects, and it reads proxy and CA variables for remote hosts. `response()`
+repeats a GET or keyed request that answers `503` with the same key, inside
+the request `timeout`. It can attach to a borrowed host or launch an
 owned host over a private notebook copy through a `HostLauncher`. The
 [Host client and adapters reference](../../docs/reference/python/host-client.md)
 covers both connection paths and the adapter SPI.

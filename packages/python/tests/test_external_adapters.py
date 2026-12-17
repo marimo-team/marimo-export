@@ -63,6 +63,7 @@ from marimo_export.host.experimental import (
     check_reads,
     register_adapter,
     registered_adapters,
+    require_driver,
     resolve_drivers,
     unregister_adapter,
 )
@@ -1209,7 +1210,10 @@ async def test_builtin_marimo_adapter_fills_the_slots_others_leave() -> None:
     # Negative-priority adapters fall behind MarimoAdapter (priority 0).
     assert isinstance(ordered.values, PythonScratchValueReader)
     # Stock marimo inputs need the editor credential, which this client lacks.
-    assert drivers.inputs is None
+    assert isinstance(drivers.inputs, UnsupportedDriver)
+    with pytest.raises(HostError, match="without editor access") as refusal:
+        require_driver(drivers.inputs, "set input controls")
+    assert refusal.value.code == "unsupported-operation"
 
 
 @pytest.mark.asyncio
@@ -1227,7 +1231,7 @@ async def test_marimo_adapter_binds_only_on_a_marimo_host() -> None:
     other = ExampleHost(offered=operations)
     # A runtime that reports no marimo version gets no Python from marimo's drivers.
     assert await bound(other) == ("NoneType",) * 4
-    marimo = ("NoneType", "PythonAstOverrideDriver", "PythonScratchValueReader")
+    marimo = ("UnsupportedDriver", "PythonAstOverrideDriver", "PythonScratchValueReader")
     reported = ExampleHost(offered=operations, marimo_version="0.26.0")
     assert await bound(reported) == (*marimo, "MarimoResourceReader")
     # A discovery record named marimo identifies the host before its runtime starts.
