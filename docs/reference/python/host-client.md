@@ -8,7 +8,7 @@ description: "Connect to or launch a Host Protocol v1 server, bind adapters and 
 Contract for `marimo_export.host` and `marimo_export.host.experimental`:
 launching or connecting to a
 [Host Protocol v1](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md)
-server over authenticated loopback HTTP and
+server over authenticated HTTP and
 [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html)
 (SSE, one-way HTTP event streams), running cells, and binding capability drivers.
 `marimo_export.host` follows Host Protocol v1. The adapter interface in
@@ -186,6 +186,7 @@ async def connect_host(
     key_factory: Callable[[], str] | None = None,
     adapters: Iterable[HostAdapter] = (),
     drivers: HostDrivers | None = None,
+    allow_insecure_http: bool = False,
 ) -> HostClient: ...
 
 HostClient(
@@ -199,6 +200,7 @@ HostClient(
     adapters: Iterable[HostAdapter] = (),
     drivers: HostDrivers | None = None,
     name: str | None = None,
+    allow_insecure_http: bool = False,
 )
 
 HostClient.from_record(
@@ -218,6 +220,32 @@ HostClient.from_record(
 - `connect_host()` verifies the server speaks Host Protocol v1 (raising
   `HostError("unsupported-protocol")` otherwise) and returns an open
   `HostClient`.
+- `api_url` is the host API URL, such as
+  `https://hub.example.com/api/host/v1` or a discovery record's
+  `http://127.0.0.1:2718/api/marimo/v1`. It uses `https`, or `http` on a
+  loopback address (`localhost`, `127.0.0.0/8`, or `::1`). Over `http` to any
+  other address the bearer and editor tokens cross the network in cleartext,
+  so the client raises `ValueError` unless `allow_insecure_http=True`. A URL
+  with userinfo, a query, a fragment, dot segments, whitespace, or a backslash
+  raises `ValueError`.
+- The client never follows redirects. A `3xx` answer raises `HostError` with
+  that status, and the credentials go to the configured URL alone. TLS
+  certificates are verified. A remote host honors `HTTPS_PROXY`,
+  `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, and `SSL_CERT_DIR`.
+  A loopback host ignores them.
+- `timeout` bounds each request. A GET, or a request with an
+  `Idempotency-Key`, that the host answers with `503` goes out again with the
+  same key after the host's `Retry-After`, at least 0.25 seconds (or a
+  backoff of 1, 2, 4, then 8 seconds), while the retry can start within
+  `timeout`. Then it raises
+  `HostError("unavailable")`. A host that starts runtimes on demand needs a
+  `timeout` above its start time.
+- `access_token` needs an API URL that ends in `/api/marimo/v1`, because
+  marimo's editor and notebook files live at that URL's origin.
+- A `409` problem of type `urn:marimo:problem:decision-required` raises
+  `HostError("decision-required")` with the host's choices in `error.problem`.
+  Pass the chosen options to `start(decisions=...)` or `save(decisions=...)`,
+  which sends a new key.
 - Enter `HostClient` with `async with` or call `await host.aclose()`. Closing
   cancels unfinished client runs (`run`, `execute`, `run_cells`), closes
   connection-scoped objects from `host.shared()`, and closes HTTP connections
@@ -229,7 +257,7 @@ HostClient.from_record(
 | `host.editor_access`                    | `True` when `access_token` is set, otherwise `False`                                              |
 | `host.editor_url`                       | Editor URL containing `access_token`, or `None` without editor access (keep out of logs and URLs) |
 | `host.owns(notebook_id)`                | `True` when this client owns an active private copy of `notebook_id`                              |
-| `await host.resolve(path)`              | Notebook ID matching `path` in the catalog, or `None`                                             |
+| `await host.resolve(path)`              | Notebook ID matching `path` in the catalog, or `None` (always `None` for `path: null` notebooks)  |
 | `await host.notebook_path(notebook_id)` | Catalog `Path` served for `notebook_id`, or raises `HostError("not-found")`                       |
 | `await host.notebook_files()`           | All catalog notebook paths (plus original author paths for owned copies)                          |
 | `host.shared(key, factory)`             | Returns or creates a connection-scoped object closed on `aclose()` via `aclose()` or `close()`    |
@@ -375,12 +403,12 @@ URL (`client.name is None`) is a marimo host while its runtime reports
 `context.marimo_version`. An explicitly named other host never binds, because
 its runtime version can describe an unrelated engine:
 
-| Slot        | Built-in driver            | Binding condition                                                                                                  |
-| ----------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `inputs`    | `MarimoWidgetDriver`       | `client.editor_access` is `True` and notebook is file-backed (`atomic_cas` is `False`, uses `MarimoWidgetChannel`) |
-| `overrides` | `PythonAstOverrideDriver`  | `"notebook.edit"` permitted (`DeniedDriver("notebook.edit")` if offered and withheld)                              |
-| `values`    | `PythonScratchValueReader` | `"runtime.execute"` permitted (`DeniedDriver("runtime.execute")` if offered and withheld)                          |
-| `resources` | `MarimoResourceReader`     | Always bound for `public/` and `@file/<length>-<name>` paths                                                       |
+| Slot        | Built-in driver            | Binding condition                                                                                                                                                                            |
+| ----------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inputs`    | `MarimoWidgetDriver`       | `client.editor_access` is `True` and notebook is file-backed (`atomic_cas` is `False`, uses `MarimoWidgetChannel`). Otherwise an `UnsupportedDriver` names the missing editor access or file |
+| `overrides` | `PythonAstOverrideDriver`  | `"notebook.edit"` permitted (`DeniedDriver("notebook.edit")` if offered and withheld)                                                                                                        |
+| `values`    | `PythonScratchValueReader` | `"runtime.execute"` permitted (`DeniedDriver("runtime.execute")` if offered and withheld)                                                                                                    |
+| `resources` | `MarimoResourceReader`     | Always bound for `public/` and `@file/<length>-<name>` paths. Reads raise `unsupported-operation` when the API URL does not end in `/api/marimo/v1`                                          |
 
 `PythonScratchValueReader` runs the
 [runtime value read program](../read-program) via `runtime.execute`, checks
@@ -536,7 +564,7 @@ extension fields such as `path`, `value_type`, `available`, and `fix`). A host
 `type: "urn:marimo:problem:<slug>"` sets `code` to `<slug>`. Other HTTP errors
 map to `invalid-request` (400), `unauthorized` (401), `forbidden` (403),
 `not-found` (404), `not-acceptable` (406), `conflict` (409), `too-large` (413),
-`unsupported-operation` (501), or `host-error`.
+`unsupported-operation` (501), `unavailable` (503), or `host-error`.
 
 | `HostError.code`        | Raised when                                                                                                                                                       |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -554,6 +582,8 @@ map to `invalid-request` (400), `unauthorized` (401), `forbidden` (403),
 | `runtime-changed`       | Runtime that accepted earlier work was replaced                                                                                                                   |
 | `run-failed`            | Cell run fails or is cancelled                                                                                                                                    |
 | `timeout`               | Request exceeds `timeout`, or owned host catalog startup exceeds `startup_timeout`                                                                                |
+| `unavailable`           | Host answers `503` and the next retry would start after `timeout`                                                                                                 |
+| `decision-required`     | Host needs a choice, such as an editor takeover, before it starts a runtime or saves (HTTP 409)                                                                   |
 | `connection-failed`     | Transport fails, or stream closes before the awaited record                                                                                                       |
 | `closed`                | Client or widget channel is closed                                                                                                                                |
 | `too-large`             | Response, event, snapshot, value, media handle, or file exceeds its byte limit                                                                                    |

@@ -17,9 +17,10 @@ Verified 2 states at /work/dist/report (default weekly).
 
 File-backed commands (`record`, `inspect`, and file-backed `read`) launch
 `marimo` from `PATH` inside the notebook's Python environment. `hosts`,
-`capture`, and host-backed `read` talk to a local
+`capture`, and host-backed `read` talk to a
 [Host Protocol v1](https://github.com/marimo-team/marimo/blob/0.26.0/protocols/host/spec.md)
-server over authenticated loopback HTTP. `verify` reads local files only. Run
+server over authenticated HTTP, either a local host found by `hosts` or a host
+API URL. `verify` reads local files only. Run
 `marimo-export --version` to print the installed version.
 
 ## `record`
@@ -43,7 +44,8 @@ and closes the host on success or failure.
   after verification passes.
 - `--startup-timeout SECONDS` (default: `60`): positive finite seconds to wait
   for the owned host to publish its record and catalog.
-- `--timeout SECONDS` (default: `60`): positive finite seconds per host request.
+- `--timeout SECONDS` (default: `60`): positive finite seconds per host request,
+  including retries while the host answers `503`.
 - `--cache-cells`, `--no-cache-cells` (default: marimo config): override
   automatic cell caching for this host. See
   [Cell caching](../concepts/hosts-and-adapters#cell-caching) for the marimo
@@ -103,7 +105,7 @@ marimo-export read NOTEBOOK VARIABLE [--pointer P] [--transform FILE:FN | --tran
     [--cache-cells | --no-cache-cells] [--share-cache | --no-share-cache]
     [--json]
 
-marimo-export read VARIABLE --host HOST_ID --notebook-id ID [--pointer P]
+marimo-export read VARIABLE --host HOST --notebook-id ID [--pointer P]
     [--transform FILE:FN | --transform EXPR] [--rules FILE ...]
     [--accept TYPE ...] [-o FILE] [--timeout SECONDS] [--json]
 ```
@@ -115,8 +117,9 @@ Reads one value from a notebook file (owned host) or a borrowed host, matching
   `--notebook-id`. Passing both or neither exits with status `2`
   (`invalid_arguments`).
 - `VARIABLE`: bound notebook variable name to read.
-- `--host HOST_ID`, `--notebook-id ID`: read from a running notebook listed by
-  [`hosts`](#hosts). The discovery record supplies the bearer token. Export
+- `--host HOST`, `--notebook-id ID`: read from a running notebook. `HOST` is a
+  host ID listed by [`hosts`](#hosts), whose discovery record supplies the
+  bearer token, or a host API URL as [`capture`](#capture) describes. Export
   `MARIMO_EXPORT_ACCESS_TOKEN` when the host requires editor access.
 - `--pointer P` (default: `""`):
   [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) into a nested value.
@@ -181,16 +184,27 @@ host catalog.
 ## `capture`
 
 ```text
-marimo-export capture HOST_ID NOTEBOOK_ID --output DIR [--plan FILE] [--replace]
+marimo-export capture HOST NOTEBOOK_ID --output DIR [--plan FILE] [--replace]
     [--timeout SECONDS] [--json | --events]
 ```
 
-Records an already initialized notebook on a borrowed host using IDs from
-[`hosts`](#hosts).
+Records an already initialized notebook on a borrowed host.
 
-- `HOST_ID`, `NOTEBOOK_ID`: IDs from `marimo-export hosts`. On a marimo host,
-  plans with control states also require `MARIMO_EXPORT_ACCESS_TOKEN` (missing
-  token exits with status `3`, `unsupported_operation`).
+```bash
+export MARIMO_EXPORT_HOST_TOKEN="your-host-token"
+marimo-export capture https://hub.example.com/api/host/v1 project:analysis \
+  --output dist/analysis --timeout 300
+```
+
+- `HOST`: a host ID from `marimo-export hosts`, or a host API URL. A URL uses
+  `https`, or `http` on a loopback address. `capture` reads the URL's bearer
+  token from `MARIMO_EXPORT_HOST_TOKEN` and exits with status `2`
+  (`invalid_arguments`) when it is unset or the URL uses `http` on another
+  address. A host that starts runtimes on demand needs a `--timeout` above its
+  start time.
+- `NOTEBOOK_ID`: a notebook ID from the host catalog. On a marimo host, plans
+  with control states also require `MARIMO_EXPORT_ACCESS_TOKEN` (missing token
+  exits with status `3`, `unsupported_operation`).
 - `--output DIR` (required), `--plan FILE`, `--replace`, `--timeout SECONDS`
   (default: `60`), `--json | --events`: same as [`record`](#record).
 

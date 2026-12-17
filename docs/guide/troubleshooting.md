@@ -9,14 +9,15 @@ Match an error or symptom below to its direct fix.
 
 ## Host and launch errors
 
-| Symptom                                                        | Fix                                                                                                                                                                                           |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Recorder cannot start `marimo`                                 | Activate the notebook environment and check `marimo --help`, or pass `launcher=MarimoLauncher(command=...)` to [`open_host()`](../reference/python/host-client#launchers-and-launch-options). |
-| Host lacks a required operation                                | Check the operation name in the error, notebook grants, [tested host release](../reference/compatibility), and plan options.                                                                  |
-| `capture` says `No host adapter can set input controls`        | Export the marimo editor token in `MARIMO_EXPORT_ACCESS_TOKEN`. See [Capture states from a running session](live-notebooks#capture-states-from-a-running-session).                            |
-| `read --host` or `capture` finds no variable or active runtime | Run the notebook's cells first (open it in marimo, or call `host.start()` and `host.run_cells()`).                                                                                            |
-| `capture` rejects ordinary inputs (`forbidden`)                | Ordinary inputs need an owned private copy. Use `marimo-export record`.                                                                                                                       |
-| Control value is rejected                                      | Run `marimo-export inspect NOTEBOOK --json` and pass the frontend value. If another client edited the control concurrently, retry after it settles.                                           |
+| Symptom                                                         | Fix                                                                                                                                                                                           |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Recorder cannot start `marimo`                                  | Activate the notebook environment and check `marimo --help`, or pass `launcher=MarimoLauncher(command=...)` to [`open_host()`](../reference/python/host-client#launchers-and-launch-options). |
+| Host lacks a required operation                                 | Check the operation name in the error, notebook grants, [tested host release](../reference/compatibility), and plan options.                                                                  |
+| `capture` says `input controls without editor access`           | Export the marimo editor token in `MARIMO_EXPORT_ACCESS_TOKEN`. See [Capture states from a running session](live-notebooks#capture-states-from-a-running-session).                            |
+| `capture` from a host URL fails with `unavailable` or `timeout` | The host is still starting the notebook's runtime. Raise `--timeout` above its start time.                                                                                                    |
+| `read --host` or `capture` finds no variable or active runtime  | Run the notebook's cells first (open it in marimo, or call `host.start()` and `host.run_cells()`).                                                                                            |
+| `capture` rejects ordinary inputs (`forbidden`)                 | Ordinary inputs need an owned private copy. Use `marimo-export record`.                                                                                                                       |
+| Control value is rejected                                       | Run `marimo-export inspect NOTEBOOK --json` and pass the frontend value. If another client edited the control concurrently, retry after it settles.                                           |
 
 ## Read, transform, rule, and cache errors
 

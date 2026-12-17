@@ -25,8 +25,8 @@ and finish with `vp run ready`.
 ## Ownership
 
 - marimo owns notebook parsing, execution, reactivity, formatting, and its
-  computation cache. The host client uses authenticated loopback HTTP and
-  server-sent events. Keep marimo imports and kernel registrations out of
+  computation cache. The host client uses authenticated HTTP and
+  server-sent events, on loopback or at a configured https URL. Keep marimo imports and kernel registrations out of
   the installed package. Workspace tooling selects the tested host release
   in the root `pyproject.toml`.
 - `packages/python/src/marimo_export/host/` owns discovery, connections,
