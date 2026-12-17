@@ -233,13 +233,14 @@ HostClient.from_record(
   certificates are verified. A remote host honors `HTTPS_PROXY`,
   `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, and `SSL_CERT_DIR`.
   A loopback host ignores them.
-- `timeout` bounds each request. A GET, or a request with an
-  `Idempotency-Key`, that the host answers with `503` goes out again with the
-  same key after the host's `Retry-After`, at least 0.25 seconds (or a
-  backoff of 1, 2, 4, then 8 seconds), while the retry can start within
-  `timeout`. Then it raises
-  `HostError("unavailable")`. A host that starts runtimes on demand needs a
-  `timeout` above its start time.
+- `timeout` bounds the wait for a response's headers, retries included, and
+  raises `HostError("timeout")` when it passes. An accepted event stream stays
+  open past it. A GET, or a request with an `Idempotency-Key` in `key` or
+  `headers`, that the host answers with `503` goes out again with the same key
+  after the host's `Retry-After`, at least 0.25 seconds (or a backoff of 1, 2,
+  4, then 8 seconds), while the retry can start within `timeout`. Then it
+  raises `HostError("unavailable")`. A host that starts runtimes on demand
+  needs a `timeout` above its start time.
 - `access_token` needs an API URL that ends in `/api/marimo/v1`, because
   marimo's editor and notebook files live at that URL's origin.
 - A `409` problem of type `urn:marimo:problem:decision-required` raises

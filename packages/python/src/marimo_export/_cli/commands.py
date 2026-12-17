@@ -8,7 +8,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypeVar
 
-from marimo_export._diagnostics import carry_cleanup_failures, safe_diagnostic
+from marimo_export._diagnostics import (
+    carry_cleanup_failures,
+    redact_credentials,
+    safe_diagnostic,
+)
 from marimo_export._read import read
 from marimo_export.host import (
     HostClient,
@@ -151,12 +155,24 @@ async def _read(arguments: argparse.Namespace) -> dict[str, Any]:
     return _answer(info, media, arguments.output)
 
 
+def _scrubbed(value: Any, secrets: tuple[str, ...]) -> Any:
+    if isinstance(value, str):
+        return redact_credentials(value, secrets=secrets)
+    if isinstance(value, list):
+        return [_scrubbed(item, secrets) for item in value]
+    if isinstance(value, dict):
+        return {_scrubbed(k, secrets): _scrubbed(v, secrets) for k, v in value.items()}
+    return value
+
+
 def _redacted(error: HostError, secrets: tuple[str, ...]) -> HostError:
+    # A host problem can echo request credentials in any member, and the CLI
+    # prints its members in JSON output.
     redacted = HostError(
         error.code,
         safe_diagnostic(error, secrets=secrets),
         status=error.status,
-        problem=error.problem,
+        problem=None if error.problem is None else _scrubbed(error.problem, secrets),
     )
     carry_cleanup_failures(error, redacted, secrets=secrets)
     return redacted

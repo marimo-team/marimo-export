@@ -588,9 +588,11 @@ class HostClient:
     ) -> AsyncGenerator[httpx.Response, None]:
         """Stream a same-origin request. Editor routes use the editor credential.
 
-        A GET, or a request with an idempotency key, that the host answers
-        with 503 goes out again with the same key after the host's
-        `Retry-After`, while the retry can start within `timeout`.
+        The response headers arrive within `timeout`, retries included. A GET,
+        or a request with an idempotency key in `key` or `headers`, that the
+        host answers with 503 goes out again with the same key after the
+        host's `Retry-After`, while the retry can start within `timeout`. An
+        accepted response body, such as an event stream, has no deadline.
         """
 
         supplied = httpx.Headers(headers or {})
@@ -600,22 +602,29 @@ class HostClient:
         if body is not None:
             content = body if isinstance(body, bytes) else msgspec.json.encode(body)
             supplied.setdefault("Content-Type", "application/json")
-        retryable = key is not None or method.upper() == "GET"
+        retryable = "Idempotency-Key" in supplied or method.upper() == "GET"
         deadline = anyio.current_time() + self.timeout
         attempt = 0
         while True:
-            async with self.forward(
-                method, path, params=params, headers=supplied, body=content, editor=editor
-            ) as reply:
-                delay = None
-                if reply.status_code == 503 and retryable:
-                    delay = _retry_delay(reply.headers.get("Retry-After"), attempt)
-                    if anyio.current_time() + delay >= deadline:
-                        delay = None
-                if delay is None:
-                    await _raise_for_status(reply)
-                    yield reply
-                    return
+            delay = None
+            with anyio.CancelScope(deadline=deadline) as acquiring:
+                async with self.forward(
+                    method, path, params=params, headers=supplied, body=content, editor=editor
+                ) as reply:
+                    # The deadline bounds the wait for headers. The body
+                    # streams for as long as the caller reads it.
+                    acquiring.deadline = math.inf
+                    if reply.status_code == 503 and retryable:
+                        delay = _retry_delay(reply.headers.get("Retry-After"), attempt)
+                        if anyio.current_time() + delay >= deadline:
+                            delay = None
+                    if delay is None:
+                        await _raise_for_status(reply)
+                        yield reply
+                        return
+            if acquiring.cancelled_caught:
+                raise HostError("timeout", "The host request timed out.")
+            assert delay is not None
             attempt += 1
             await anyio.sleep(delay)
 

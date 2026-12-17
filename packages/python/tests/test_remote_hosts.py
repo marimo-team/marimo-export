@@ -3,11 +3,11 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections.abc import Generator
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
-from collections.abc import Generator
-from contextlib import contextmanager
-from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -49,7 +49,8 @@ class FakeHost:
     `unavailable` answers that many of the next requests with 503 and
     `retry_after`. `decide` makes a runtime start without decisions answer
     with a decision-required problem. `redirect` answers every request with a
-    redirect to that URL.
+    redirect to that URL. `problem` answers every request with that problem
+    document. `slow` delays each answer after the 503s by that many seconds.
     """
 
     prefix: str = "/api/host/v1"
@@ -58,6 +59,8 @@ class FakeHost:
     decide: bool = False
     redirect: str | None = None
     status: int | None = None
+    problem: dict | None = None
+    slow: float = 0
     requests: list[Request] = field(default_factory=list)
 
     def answer(self, request: Request) -> tuple[int, dict[str, str], bytes]:
@@ -66,10 +69,14 @@ class FakeHost:
             return 307, {"Location": self.redirect}, b""
         if self.status is not None:
             return self.status, {}, b""
+        if self.problem is not None:
+            body = json.dumps(self.problem).encode()
+            return self.problem["status"], {"Content-Type": "application/problem+json"}, body
         if self.unavailable:
             self.unavailable -= 1
             headers = {} if self.retry_after is None else {"Retry-After": self.retry_after}
             return 503, headers, b""
+        time.sleep(self.slow)
         # A proxy receives an absolute target, and a host receives its path.
         target = request.target
         if "://" in target:
@@ -157,7 +164,9 @@ def serve(host: FakeHost) -> Generator[str, None, None]:
                 self.send_header(name, value)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            # A client that gave up on a slow answer has closed its socket.
+            with suppress(BrokenPipeError, ConnectionResetError):
+                self.wfile.write(body)
 
         do_GET = do_PUT = do_POST = do_DELETE = _handle
 
@@ -327,6 +336,38 @@ async def test_retries_end_within_the_request_timeout(retry_after: str | None) -
 
 
 @pytest.mark.asyncio
+async def test_a_key_in_the_request_headers_makes_it_retryable() -> None:
+    host = FakeHost(unavailable=1)
+    with serve(host) as origin:
+        async with HostClient(origin + "/api/host/v1", "secret") as client:
+            runtime = await client.request(
+                "PUT",
+                "notebooks/project%3Abook/runtime",
+                body={},
+                headers={"Idempotency-Key": "start-1"},
+            )
+    assert runtime["state"]["status"] == "ready"
+    assert [request.headers["idempotency-key"] for request in host.requests] == ["start-1"] * 2
+
+
+@pytest.mark.asyncio
+async def test_a_retry_waits_for_headers_only_until_the_request_timeout() -> None:
+    host = FakeHost(unavailable=1, retry_after="1", slow=5)
+    with serve(host) as origin:
+        async with HostClient(origin + "/api/host/v1", "secret", timeout=2) as client:
+            started = time.monotonic()
+            with pytest.raises(HostError) as late:
+                # `response` has no caller deadline of its own.
+                async with client.response("PUT", "notebooks/project%3Abook/runtime", key="k"):
+                    pass
+            waited = time.monotonic() - started
+    assert late.value.code == "timeout"
+    assert len(host.requests) == 2
+    # The retry starts after 1 s and gets the remaining second, not a fresh 2 s.
+    assert waited < 2.5
+
+
+@pytest.mark.asyncio
 async def test_a_request_without_a_key_is_sent_once() -> None:
     host = FakeHost(unavailable=1)
     with serve(host) as origin:
@@ -408,6 +449,28 @@ async def test_an_immediate_retry_after_still_waits_between_requests() -> None:
             with pytest.raises(HostError):
                 await client.start(_NOTEBOOK)
     assert 2 <= len(host.requests) <= 4
+
+
+def test_capture_keeps_the_host_token_out_of_a_host_problem(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    problem = {
+        "type": "urn:marimo:problem:unauthorized",
+        "title": "Token hub-secret was revoked",
+        "status": 401,
+        "detail": "Bearer hub-secret is not valid.",
+        "hub-secret": ["hub-secret"],
+    }
+    with serve(FakeHost(problem=problem)) as origin:
+        monkeypatch.setenv("MARIMO_EXPORT_HOST_TOKEN", "hub-secret")
+        output = str(tmp_path / "capture")
+        status = main(["capture", origin + "/api/host/v1", _NOTEBOOK, "--output", output, "--json"])
+    captured = capsys.readouterr()
+    assert status == 3
+    error = json.loads(captured.out)["error"]
+    assert error["code"] == "unauthorized"
+    assert error["problem"]["status"] == 401
+    assert "hub-secret" not in captured.out + captured.err
 
 
 def test_capture_from_a_host_url_needs_the_host_token(
