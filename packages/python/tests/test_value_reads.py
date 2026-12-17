@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import datetime
 import io
+import json
 import sys
 from collections.abc import AsyncIterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 import pytest_asyncio
 from marimo_export import ReadSpec, Recording, RecordingError, Rules, StateSpace, Transform, read
@@ -15,6 +17,7 @@ from marimo_export.host import (
     HostError,
     MarimoLauncher,
     MediaHandle,
+    Revision,
     ValueRead,
     open_host,
 )
@@ -29,6 +32,7 @@ from marimo_export.recorder import record
 from marimo_export.recording import SourceInfo
 
 _ARROW = "application/vnd.apache.arrow.stream"
+_URL = "http://127.0.0.1:2718/api/marimo/v1"
 _NOTEBOOK = """import marimo
 
 app = marimo.App()
@@ -259,6 +263,151 @@ async def test_a_plan_with_a_transform_the_reader_cannot_run_changes_no_input(
     after, value = await read(host, book, days)
     assert after.revision == before.revision
     assert value.json() == 7
+
+
+class _ObservedReader:
+    """A value reader that answers with a chosen revision and records its expectation."""
+
+    def __init__(
+        self,
+        answer: ValueRead,
+        seen: dict[str, Revision | None],
+        *,
+        media: bytes | None = None,
+    ) -> None:
+        self.answer = answer
+        self.seen = seen
+        self.media = media
+
+    def check(self, reads: Mapping[str, ReadSpec], rules: Sequence[Rules]) -> None:
+        pass
+
+    async def read(self, notebook_id: str, variable_id: str, **options: Any) -> ValueRead:
+        self.seen[variable_id] = options.get("revision")
+        return self.answer
+
+    async def read_media(self, notebook_id: str, handle: MediaHandle, **options: Any) -> bytes:
+        if self.media is None:
+            raise AssertionError("stale reads must fail before the media fetch")
+        return self.media
+
+
+def _observed_host(variable: dict[str, Any]) -> HostClient:
+    """A client whose variable snapshot holds `variable` and whose host serves no routes."""
+    catalog = (
+        'event: host\ndata: {"host": {"operations": []}}\n\n'
+        "event: notebook\n"
+        'data: {"notebook": {"id": "n", "project_id": "p", '
+        '"path": "n.py", "operations": []}}\n\n'
+        "event: ready\ndata: {}\n\n"
+    )
+    frames = (
+        f"event: variable\ndata: {json.dumps({'variable': variable})}\n\n"
+        "event: ready\ndata: {}\n\n"
+    )
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        notebook = request.url.path.startswith("/api/marimo/v1/notebooks/")
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "text/event-stream"},
+            content=frames if notebook else catalog,
+        )
+
+    return HostClient(_URL, "grant", transport=httpx.MockTransport(respond))
+
+
+@pytest.mark.asyncio
+async def test_a_live_read_binds_the_observed_revision_and_checks_the_answer() -> None:
+    seen: dict[str, Revision | None] = {}
+    reader = _ObservedReader(
+        ValueRead(
+            "v-days",
+            Revision("e1", 2),
+            MediaHandle("media-1", "application/json", 1),
+            "application/json",
+        ),
+        seen,
+        media=b"7",
+    )
+    variable = {
+        "id": "v-days",
+        "name": "days",
+        "revision": {"execution_id": "e1", "update": 2},
+    }
+    async with _observed_host(variable) as host:
+        info, media = await read(host, "n", ReadSpec("days"), drivers=HostDrivers(values=reader))
+    assert seen == {"v-days": Revision("e1", 2)}
+    assert info.variable_id == "v-days"
+    assert (info.revision.execution_id, info.revision.update) == ("e1", 2)
+    assert media.bytes == b"7"
+
+
+@pytest.mark.asyncio
+async def test_a_live_read_refuses_an_invalid_snapshot_revision() -> None:
+    seen: dict[str, Revision | None] = {}
+    reader = _ObservedReader(
+        ValueRead(
+            "v-days",
+            Revision("e1", 2),
+            MediaHandle("media-1", "application/json", 1),
+            "application/json",
+        ),
+        seen,
+    )
+    variable = {"id": "v-days", "name": "days", "revision": {"execution_id": "e1"}}
+    async with _observed_host(variable) as host:
+        with pytest.raises(HostError) as invalid:
+            await read(host, "n", ReadSpec("days"), drivers=HostDrivers(values=reader))
+    assert invalid.value.code == "invalid-response"
+    assert seen == {}
+
+
+@pytest.mark.asyncio
+async def test_a_live_read_refuses_a_revision_that_moved_before_fetching_media() -> None:
+    seen: dict[str, Revision | None] = {}
+    reader = _ObservedReader(
+        ValueRead(
+            "v-days",
+            Revision("e1", 3),
+            MediaHandle("media-1", "application/json", 1),
+            "application/json",
+        ),
+        seen,
+    )
+    variable = {
+        "id": "v-days",
+        "name": "days",
+        "revision": {"execution_id": "e1", "update": 2},
+    }
+    async with _observed_host(variable) as host:
+        with pytest.raises(HostError) as moved:
+            await read(host, "n", ReadSpec("days"), drivers=HostDrivers(values=reader))
+    assert moved.value.code == "conflict"
+    assert seen == {"v-days": Revision("e1", 2)}
+
+
+@pytest.mark.asyncio
+async def test_a_live_read_refuses_a_reader_answer_for_another_variable() -> None:
+    reader = _ObservedReader(
+        ValueRead(
+            "v-other",
+            Revision("e1", 2),
+            MediaHandle("media-1", "application/json", 1),
+            "application/json",
+        ),
+        {},
+    )
+    variable = {
+        "id": "v-days",
+        "name": "days",
+        "revision": {"execution_id": "e1", "update": 2},
+    }
+    async with _observed_host(variable) as host:
+        with pytest.raises(HostError) as wrong:
+            await read(host, "n", ReadSpec("days"), drivers=HostDrivers(values=reader))
+    assert wrong.value.code == "conflict"
+    assert "changed during the read" in str(wrong.value)
 
 
 _RULES = (

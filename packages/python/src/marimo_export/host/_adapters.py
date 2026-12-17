@@ -152,7 +152,9 @@ class ValueReader(Protocol):
     `check_reads` implements the check for a reader that declares the
     languages and features it serves. `read` selects the variable and
     `pointer`, applies `transform`, and represents the result with `rules`
-    ahead of the default rules.
+    ahead of the default rules. When `revision` is given, it binds the read to
+    that variable revision: a reader that finds another one raises
+    `HostError("conflict")` instead of returning the newer value.
     """
 
     def check(self, reads: Mapping[str, ReadSpec], rules: Sequence[Rules]) -> None: ...
@@ -219,7 +221,9 @@ class AdapterContext:
 
     `snapshot` holds the host's catalog records. `marimo_version` is the
     marimo version the notebook's runtime reports, or None while no runtime
-    reports one. `client.name` is the label of the host's discovery record.
+    reports one. `client.name` is the label of the host's discovery record, or
+    None for a host configured by URL. A host named other than `marimo` is not
+    a marimo host, whatever version its runtime reports.
     A bound driver can call `drivers()` to use the drivers chosen for the
     other slots, as when an input driver reads control values through the
     selected value reader.

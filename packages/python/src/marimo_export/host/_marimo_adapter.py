@@ -9,10 +9,12 @@
 | `values`    | `PythonScratchValueReader`  | `runtime.execute`.                        |
 | `resources` | `MarimoResourceReader`      | Always bound.                             |
 
-A marimo host is one whose notebook runtime reports a `marimo_version`, or
-whose discovery record names it `marimo` before a runtime starts. On any
-other host the adapter binds no slot. When the host offers `runtime.execute`
-or `notebook.edit` and the notebook does not permit it, the adapter binds a
+A marimo host is one whose discovery record names it `marimo`, or an unnamed
+URL host whose notebook runtime reports a `marimo_version`. An explicitly
+named other host is never treated as marimo from its runtime's version, which
+can describe an unrelated engine. On any other host the adapter binds no slot.
+When the host offers `runtime.execute` or `notebook.edit` and the notebook does
+not permit it, the adapter binds a
 `DeniedDriver` in that slot. An adapter with a higher priority replaces any
 of these slots by binding its own driver.
 """
@@ -150,7 +152,9 @@ class MarimoAdapter:
 
     def bind(self, context: AdapterContext) -> HostDrivers:
         client = context.client
-        if context.marimo_version is None and client.name != "marimo":
+        if client.name is not None and client.name != "marimo":
+            return HostDrivers()
+        if client.name is None and context.marimo_version is None:
             return HostDrivers()
         permitted = context.capabilities.permitted
         offered = context.capabilities.offered
