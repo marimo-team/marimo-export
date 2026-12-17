@@ -43,7 +43,8 @@ def parser() -> ArgumentParser:
     read = commands.add_parser(
         "read",
         help="read one notebook value in a media type",
-        epilog="Set MARIMO_EXPORT_ACCESS_TOKEN for a running host that requires editor access.",
+        epilog="Set MARIMO_EXPORT_HOST_TOKEN for a host API URL, and MARIMO_EXPORT_ACCESS_TOKEN "
+        "for a running host that requires editor access.",
     )
     read.add_argument(
         "notebook",
@@ -74,18 +75,25 @@ def parser() -> ArgumentParser:
         help="media types in preference order (default: application/json)",
     )
     read.add_argument(
-        "--host", metavar="HOST_ID", help="read from a running host reported by hosts"
+        "--host",
+        metavar="HOST",
+        help="read from a running host: an ID reported by hosts, or a host API URL",
     )
     read.add_argument("--notebook-id", metavar="ID", help="notebook ID on the running host")
     read.add_argument("-o", "--output", metavar="FILE", help="write the media bytes to FILE")
     hosts = commands.add_parser("hosts", help="list local hosts and their notebook IDs")
     capture = commands.add_parser(
         "capture",
-        help="record an initialized notebook on a discovered host",
-        epilog="Set MARIMO_EXPORT_ACCESS_TOKEN for reads and writes that require editor access.",
+        help="record an initialized notebook on a running host",
+        epilog="Set MARIMO_EXPORT_HOST_TOKEN for a host API URL, and MARIMO_EXPORT_ACCESS_TOKEN "
+        "for reads and writes that require editor access.",
     )
-    capture.add_argument("host_id", metavar="HOST_ID", help="host ID reported by hosts")
-    capture.add_argument("notebook_id", metavar="NOTEBOOK_ID", help="notebook ID reported by hosts")
+    capture.add_argument(
+        "host", metavar="HOST", help="host ID reported by hosts, or a host API URL"
+    )
+    capture.add_argument(
+        "notebook_id", metavar="NOTEBOOK_ID", help="notebook ID in the host catalog"
+    )
     verify = commands.add_parser("verify", help="check every state and referenced media file")
     verify.add_argument("directory", metavar="DIR", help="directory containing recording.json")
     limits = RecordingLimits()
@@ -132,7 +140,8 @@ def parser() -> ArgumentParser:
             metavar="SECONDS",
             type=_timeout,
             default=60.0,
-            help="host request timeout in seconds (default: 60)",
+            help="seconds for each host request, including retries while the host is "
+            "unavailable (default: 60)",
         )
     for command in (inspect, read, hosts, verify):
         command.add_argument("--json", action="store_true", help="write one JSON result or error")

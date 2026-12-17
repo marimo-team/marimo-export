@@ -10,7 +10,13 @@ import httpx
 import pytest
 from external_adapters import VALUE_READ, WIDGET_SEND, StudioStyleAdapter
 from marimo_export.host import HostClient, HostError
-from marimo_export.host.experimental import DeniedDriver, MarimoWidgetDriver, resolve_drivers
+from marimo_export.host.experimental import (
+    DeniedDriver,
+    MarimoWidgetDriver,
+    UnsupportedDriver,
+    require_driver,
+    resolve_drivers,
+)
 
 _URL = "http://127.0.0.1:2718/project/api/marimo/v1"
 # A host reports absolute native paths, which carry a drive on Windows.
@@ -407,7 +413,10 @@ async def test_file_backed_marimo_inputs_bind_before_runtime_start() -> None:
     ) as host:
         assert isinstance((await resolve_drivers(host, "n")).inputs, MarimoWidgetDriver)
     async with HostClient(_URL, "host", transport=transport, name="marimo") as host:
-        assert (await resolve_drivers(host, "n")).inputs is None
+        inputs = (await resolve_drivers(host, "n")).inputs
+    assert isinstance(inputs, UnsupportedDriver)
+    with pytest.raises(HostError, match="without editor access"):
+        require_driver(inputs, "set input controls")
 
 
 @pytest.mark.asyncio

@@ -77,6 +77,7 @@ _STATUSES = {
     "nondeterministic": 409,
     "too_large": 413,
     "unauthorized": 401,
+    "unavailable": 503,
     "unsupported_operation": 501,
 }
 _PROBLEM_FIELDS = ("path", "value_type", "accept", "available", "fix")
@@ -128,7 +129,10 @@ def _human(command: str, result: dict[str, Any]) -> str:
 
 
 def _secrets(argv: Sequence[str]) -> tuple[str, ...]:
-    values = [os.environ.get("MARIMO_EXPORT_ACCESS_TOKEN", "")]
+    values = [
+        os.environ.get("MARIMO_EXPORT_ACCESS_TOKEN", ""),
+        os.environ.get("MARIMO_EXPORT_HOST_TOKEN", ""),
+    ]
     for index, arg in enumerate(argv):
         key, equals, inline = arg.partition("=")
         if key in ("--access-token", "--host-token", "--server-token", "--token"):

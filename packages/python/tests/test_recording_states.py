@@ -1253,7 +1253,7 @@ class _ScopedNotebook:
                         name.removeprefix("o-") for name in json.loads(request.content)["values"]
                     )
         if fault == "error" or (fault == "refused" and not write):
-            return httpx.Response(503, json={})
+            return httpx.Response(500, json={})
         if fault == "refused":
             return httpx.Response(409, json={})
         key = request.headers.get("Idempotency-Key")
@@ -1389,7 +1389,7 @@ class _ScopedNotebook:
             if pointer:
                 if self.failing_reads:
                     self.failing_reads -= 1
-                    return httpx.Response(503, json={})
+                    return httpx.Response(500, json={})
                 if not self.grants_reads or control.name in self.unreadable:
                     # The problem a Studio view returns for a value it does not declare.
                     return httpx.Response(
@@ -1847,7 +1847,7 @@ async def test_restoration_reapplies_a_control_recreated_before_a_failed_read() 
     async with host, drive_states(host, "n", states, ordinary=()) as driver:
         with pytest.raises(HostError) as caught:
             await driver.move({"a": 1, "b": 2, "c": 0})
-        assert caught.value.status == 503
+        assert caught.value.status == 500
         notebook.trap = None
     assert [(notebook.controls[n].python, notebook.controls[n].shown) for n in "ab"] == [
         (0, 0),
@@ -2377,7 +2377,7 @@ async def test_a_failed_cancellation_of_a_state_run_is_reported() -> None:
     async with host, drive_states(host, "n", states, ordinary=("s",), restore=False) as driver:
         with pytest.raises(HostError) as caught:
             await driver.move({"a": 0, "b": 0, "c": 0, "d": 1, "s": 1})
-    assert caught.value.status == 503
+    assert caught.value.status == 500
     assert cleanup_failures(caught.value) == ("state run cancellation also failed: HostError",)
 
 
@@ -2457,7 +2457,7 @@ async def test_a_server_failure_on_a_value_read_fails_the_baseline() -> None:
         with pytest.raises(HostError) as caught:
             async with drive_states(host, "n", states, ordinary=()):
                 pytest.fail("The recorder guessed a baseline after a failed value read.")
-    assert caught.value.status == 503
+    assert caught.value.status == 500
 
 
 def _key(values: Mapping[str, object]) -> str:

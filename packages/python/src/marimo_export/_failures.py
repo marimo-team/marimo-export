@@ -43,6 +43,7 @@ _HOST_CODES = frozenset(
         "too-many-states",
         "unauthorized",
         "uncertain",
+        "unavailable",
         "unreachable",
         "unsupported-operation",
         "unsupported-protocol",
