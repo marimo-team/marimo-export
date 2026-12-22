@@ -11,10 +11,10 @@ Supported Python, marimo, browser, and Recording v1 versions.
 
 | Component                                                   | Supported Python versions | Notes                                                            |
 | ----------------------------------------------------------- | ------------------------- | ---------------------------------------------------------------- |
-| `marimo-export` (CLI, host client, recorder, Python reader) | Python 3.10 to 3.14       | Opens and verifies recordings with no `marimo` installed         |
-| Tested host (`marimo==0.26.0`) and app scaffold             | Python 3.11 to 3.14       | Supplies the `marimo` executable and notebook rendering packages |
+| `marimo-export` (CLI, host client, recorder, Python reader) | Python 3.10 to 3.15       | Opens and verifies recordings with no `marimo` installed         |
+| Tested host (`marimo==0.26.0`) and app scaffold             | Python 3.11 to 3.15       | Supplies the `marimo` executable and notebook rendering packages |
 
-Install both in one Python 3.11 to 3.14 environment for local recording:
+Install both in one Python 3.11 to 3.15 environment for local recording:
 
 ```bash
 uv add marimo-export "marimo==0.26.0"

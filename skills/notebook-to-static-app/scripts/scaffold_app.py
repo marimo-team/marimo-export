@@ -22,7 +22,7 @@ if sys.version_info >= (3, 11):
 else:
     import tomli as tomllib
 
-_SUPPORTED_PYTHON = SpecifierSet(">=3.11,<3.15")
+_SUPPORTED_PYTHON = SpecifierSet(">=3.11,<3.16")
 
 
 def main() -> None:
@@ -133,7 +133,7 @@ def _script_metadata(path: Path) -> dict[str, object]:
         (index for index, line in enumerate(lines) if line.strip() == "# /// script"), None
     )
     if start is None:
-        return {"dependencies": [], "requires-python": ">=3.11,<3.15"}
+        return {"dependencies": [], "requires-python": ">=3.11,<3.16"}
     end = next(
         (index for index in range(start + 1, len(lines)) if lines[index].strip() == "# ///"),
         None,
@@ -177,6 +177,7 @@ def _validate_requires_python(value: str) -> str:
         Version("3.13"),
         Version("3.14"),
         Version("3.15"),
+        Version("3.16"),
         Version("4.0"),
     }
     for specifier in requested:
@@ -197,10 +198,10 @@ def _validate_requires_python(value: str) -> str:
             candidates.add(Version(".".join(map(str, (*release[:-1], release[-1] + 1)))))
     if not any(combined.contains(candidate, prereleases=True) for candidate in candidates):
         raise SystemExit(
-            f"notebook requires-python {value!r} does not intersect marimo-export >=3.11,<3.15"
+            f"notebook requires-python {value!r} does not intersect marimo-export >=3.11,<3.16"
         )
     floor = Version("3.11")
-    ceiling = Version("3.15")
+    ceiling = Version("3.16")
     if not any(
         candidate < floor and requested.contains(candidate, prereleases=True)
         for candidate in candidates
@@ -230,7 +231,7 @@ def _validate_requires_python(value: str) -> str:
     if not has_lower_bound:
         effective.append(">=3.11")
     if not has_upper_bound:
-        effective.append("<3.15")
+        effective.append("<3.16")
     return str(SpecifierSet(",".join(effective)))
 
 

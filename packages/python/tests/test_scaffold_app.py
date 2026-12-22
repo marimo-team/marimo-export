@@ -52,13 +52,13 @@ print("analysis")
 def test_scaffold_requires_python_intersects_the_package_range() -> None:
     validate = _scaffold_module()._validate_requires_python
 
-    assert validate(">=3.12") == "<3.15,>=3.12"
+    assert validate(">=3.12") == "<3.16,>=3.12"
     assert validate(">=3.11,<3.12") == ">=3.11,<3.12"
-    assert validate(">=3.9") == "<3.15,>=3.11"
+    assert validate(">=3.9") == "<3.16,>=3.11"
     with pytest.raises(SystemExit, match="does not intersect"):
         validate("<3.11")
     with pytest.raises(SystemExit, match="does not intersect"):
-        validate(">=3.15")
+        validate(">=3.16")
 
 
 def test_scaffold_is_source_preserving_and_relocatable(tmp_path: Path) -> None:
@@ -110,7 +110,7 @@ def test_scaffold_is_source_preserving_and_relocatable(tmp_path: Path) -> None:
     assert package["engines"]["node"] == ">=" + root_package["devEngines"]["runtime"]["version"]
     assert package["packageManager"] == root_package["packageManager"]
     project = tomllib.loads((output / "pyproject.toml").read_text(encoding="utf-8"))
-    assert project["project"]["requires-python"] == "<3.15,>=3.11"
+    assert project["project"]["requires-python"] == "<3.16,>=3.11"
     assert project["tool"]["uv"]["sources"]["marimo-export"] == {
         "path": "vendor/marimo_export-0.0.0-py3-none-any.whl"
     }
