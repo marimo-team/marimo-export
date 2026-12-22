@@ -38,7 +38,7 @@ export default defineConfig({
       },
     ],
     dts: {
-      eager: true,
+      tsc: { eager: true },
     },
     fixedExtension: true,
     format: ["esm"],

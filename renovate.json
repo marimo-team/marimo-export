@@ -1,23 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["local>marimo-team/.github:renovate-config"],
+  "extends": ["local>marimo-team/.github:renovate-config", "group:vitePlus"],
   "minimumReleaseAge": "14 days",
-  "internalChecksFilter": "strict",
-  "packageRules": [
-    {
-      "description": "Keep the parser override within the Babel 7 range required by Vue 3.5 compilers.",
-      "matchPackageNames": ["@babel/parser"],
-      "allowedVersions": "<8"
-    },
-    {
-      "description": "Match the browser provider to Vitest bundled by Vite+ 1.7.",
-      "matchPackageNames": ["@vitest/browser-playwright"],
-      "allowedVersions": "5.1.0"
-    },
-    {
-      "description": "agent-plugins requires tomli 2.3.1 on supported Python 3.10.",
-      "matchPackageNames": ["tomli"],
-      "allowedVersions": "/^2\\.3\\.1$/"
-    }
-  ]
+  "internalChecksFilter": "strict"
 }

@@ -63,7 +63,7 @@ const CONSUMER_TSCONFIG = {
   include: ["src.ts"],
 };
 
-const CONSUMER_TOOLS = { typescript: "6.0.3", vite: "8.1.3" };
+const CONSUMER_TOOLS = { typescript: "6.0.3", vite: "8.4.2" };
 
 // A Node.js reader of the shared report recording.
 const CONSUMER_CHECK = `import assert from "node:assert/strict";
