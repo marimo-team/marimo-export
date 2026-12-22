@@ -14,34 +14,34 @@ publicHoistPattern:
 catalogMode: prefer
 
 catalog:
-  "@cloudflare/oxlint-config": 0.2.0
-  "@effect/platform-node": 4.1.4
-  "@effect/vitest": 4.1.4
-  "@uwdata/flechette": ^2.5.0
-  "@types/node": ^26.6.6
-  effect: 4.1.4
-  fflate: 0.8.3
+  "@cloudflare/oxlint-config": 0.3.0
+  "@effect/platform-node": 4.2.1
+  "@effect/vitest": 4.2.1
+  "@uwdata/flechette": ^2.8.1
+  "@types/node": ^26.6.11
+  effect: 4.2.1
+  fflate: 0.8.4
   nanotar: 0.3.0
-  portless: 0.15.6
+  portless: 0.19.0
   typescript: ^6.0.3
-  vega-embed: ^7.2.0
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
-  vite-plus: 1.8.0
-  vitepress: 2.0.0-alpha.20
-  vue: ^3.5.43
-  vitepress-mermaid-renderer: 1.2.2
-  mermaid: 12.0.0
-  knip: 6.47.0
-  playwright: 1.65.1
+  vega-embed: ^7.4.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
+  vite-plus: 1.11.1
+  vitepress: 2.0.0-alpha.21
+  vue: ^3.5.47
+  vitepress-mermaid-renderer: 1.2.3
+  mermaid: 12.4.1
+  knip: 6.53.0
+  playwright: 1.65.2
 
 minimumReleaseAge: 20160
 minimumReleaseAgeStrict: true
 minimumReleaseAgeExclude:
-  - tla@0.0.10
-  # The Cloudflare Oxlint preset and the nkzw rules it extends.
-  - "@cloudflare/oxlint-config@0.2.0"
-  - "@nkzw/eslint-plugin@3.0.0"
-  - "@nkzw/oxlint-config@4.1.0"
+  # The Cloudflare Oxlint preset and the nkzw config it extends.
+  - "@cloudflare/oxlint-config@0.3.0"
+  - "@nkzw/oxlint-config@4.2.1"
+  # The PostCSS release that Vite+ 1.11.1 requires.
+  - postcss@8.5.35
   - "@marimo-team/*"
   - "@voidzero-dev/*"
   - "@oxc-project/*"
@@ -57,28 +57,8 @@ minimumReleaseAgeExclude:
 overrides:
   # The scripts never open the Redis client that this peer dependency serves.
   "@effect/platform-node>redis": "-"
-  # Vue 3.5 compiler packages require parser 7; revisit with their Babel 8 support.
-  "@babel/parser": 7.29.9
-  lodash-es: 4.18.1
-  nanoid: 3.3.19
-  postcss: 8.5.28
   vite: "catalog:"
-  vitepress>vite: 8.3.0
 
-peerDependencyRules:
-  allowAny:
-    - vite
-  allowedVersions:
-    vite: "*"
-
-allowBuilds:
-  esbuild: true
-  sharp: true
 verifyDepsBeforeRun: install
 blockExoticSubdeps: true
 trustPolicy: no-downgrade
-trustPolicyExclude:
-  # Its staged 0.0.0-bootstrap.0 publish carries an approver. The trusted-publisher
-  # releases after it, including this Vite+ 1.8.0 pin, do not.
-  - tsrs@7.1.0-beta.tsrs4
-onlyBuiltDependencies: []

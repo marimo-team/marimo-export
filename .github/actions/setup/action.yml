@@ -23,7 +23,7 @@ runs:
   steps:
     - name: Set up Vite+ and install dependencies
       if: inputs.node == 'true' && inputs.install == 'true'
-      uses: voidzero-dev/setup-vp@3754dd7dbdb32bd8f6d28b6043de13ad3a75f21f # v1.21.1
+      uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
       with:
         node-version-file: package.json
         version-file: pnpm-workspace.yaml
@@ -35,7 +35,7 @@ runs:
 
     - name: Set up Vite+
       if: inputs.node == 'true' && inputs.install != 'true'
-      uses: voidzero-dev/setup-vp@3754dd7dbdb32bd8f6d28b6043de13ad3a75f21f # v1.21.1
+      uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
       with:
         node-version-file: package.json
         version-file: pnpm-workspace.yaml
@@ -45,12 +45,12 @@ runs:
       if: inputs.node == 'true'
       shell: bash
       run: |
-        command -v corepack >/dev/null || npm install --global corepack@0.36.0
+        command -v corepack >/dev/null || npm install --global corepack@0.37.0
         corepack enable pnpm
 
     - name: Set up uv
       if: inputs.uv == 'true'
-      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         enable-cache: ${{ inputs.cache }}
         python-version: ${{ inputs.python-version }}
