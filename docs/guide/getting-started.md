@@ -12,8 +12,8 @@ summary in Python with no server running.
 ## Install marimo-export and marimo
 
 Create a project with [uv](https://docs.astral.sh/uv/), a Python package and
-environment manager. `marimo-export` runs on Python 3.10 to 3.14, and the tested
-`marimo` 0.26.0 host requires Python 3.11 to 3.14.
+environment manager. `marimo-export` runs on Python 3.10 to 3.15, and the tested
+`marimo` 0.26.0 host requires Python 3.11 to 3.15.
 
 ```bash
 mkdir notebook-recording

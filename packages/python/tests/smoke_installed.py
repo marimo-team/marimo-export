@@ -177,7 +177,7 @@ def _verify_installed_scaffold(skill: Path, package_version: str) -> None:
             python = tomllib.load(stream)
         if python["project"]["dependencies"] != ["marimo", expected_python]:
             raise RuntimeError("installed scaffold must pin the matching Python package")
-        if SpecifierSet(python["project"]["requires-python"]) != SpecifierSet(">=3.11,<3.15"):
+        if SpecifierSet(python["project"]["requires-python"]) != SpecifierSet(">=3.11,<3.16"):
             raise RuntimeError("installed scaffold must target the producer Python range")
         if (output / "vendor").exists():
             raise RuntimeError("installed scaffold must use published packages")
