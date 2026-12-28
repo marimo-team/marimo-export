@@ -37,17 +37,14 @@ catalog:
 minimumReleaseAge: 20160
 minimumReleaseAgeStrict: true
 minimumReleaseAgeExclude:
-  # The Cloudflare Oxlint preset and the nkzw config it extends.
   - "@cloudflare/oxlint-config@0.3.0"
   - "@nkzw/oxlint-config@4.2.1"
-  # The PostCSS release that Vite+ 1.11.1 requires.
   - postcss@8.5.35
   - "@marimo-team/*"
   - "@voidzero-dev/*"
   - "@oxc-project/*"
   - "@oxfmt/*"
   - "@oxlint/*"
-  # The TypeScript compiler that Vite+ pins exactly, built by the same publisher.
   - "@tsrs/*"
   - tsrs
   - oxfmt
@@ -62,3 +59,4 @@ overrides:
 verifyDepsBeforeRun: install
 blockExoticSubdeps: true
 trustPolicy: no-downgrade
+onlyBuiltDependencies: []
