@@ -128,7 +128,9 @@ def _stop(
         # ownership marker before taking ownership of an orphaned process.
         uid = os.geteuid()
         for candidate in psutil.process_iter(["create_time", "uids"]):
-            with suppress(psutil.NoSuchProcess, psutil.AccessDenied):
+            # On macOS, psutil can fail to translate the error for a process
+            # that is exiting. environ() then raises OSError or SystemError.
+            with suppress(psutil.NoSuchProcess, psutil.AccessDenied, OSError, SystemError):
                 uids = candidate.info["uids"]
                 start = candidate.info["create_time"]
                 if (

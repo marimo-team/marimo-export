@@ -3,12 +3,16 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
+from collections.abc import Iterator
 from contextlib import suppress
 from datetime import datetime, timezone
 from itertools import count
 from pathlib import Path
+from types import SimpleNamespace
 
 import psutil
 import pytest
@@ -22,6 +26,7 @@ from marimo_export.host import (
     open_host,
 )
 from marimo_export.host._copy import _clone, copy_notebook
+from marimo_export.host._managed import _PROCESS_OWNER, _stop
 from marimo_export.host.experimental import require_driver, resolve_drivers
 
 
@@ -408,6 +413,41 @@ async def test_owned_command_exit_reaps_its_detached_child(tmp_path: Path) -> No
         if pid_path.exists():
             with suppress(psutil.NoSuchProcess):
                 psutil.Process(int(pid_path.read_text())).kill()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX orphan process lifetime")
+@pytest.mark.parametrize("error", [OSError(0, "Undefined error"), SystemError("proc_environ")])
+def test_cleanup_stops_an_orphan_after_an_unreadable_process(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def environ() -> dict[str, str]:
+        raise error
+
+    launched = time.time()
+    info = {"uids": psutil.Process().uids(), "create_time": launched}
+    scan = psutil.process_iter
+
+    def unreadable_first(attrs: list[str]) -> Iterator[object]:
+        yield SimpleNamespace(info=info, environ=environ)
+        yield from scan(attrs)
+
+    monkeypatch.setattr(psutil, "process_iter", unreadable_first)
+    launcher = subprocess.Popen([sys.executable, "-c", ""])
+    launcher.wait()
+    with subprocess.Popen(
+        [sys.executable, "-c", "import time; print(flush=True); time.sleep(120)"],
+        env={**os.environ, _PROCESS_OWNER: "owner"},
+        stdout=subprocess.PIPE,
+        start_new_session=True,
+    ) as child:
+        try:
+            assert child.stdout is not None
+            child.stdout.readline()
+            orphan = psutil.Process(child.pid)
+            _stop(launcher, None, "owner", launched)
+            assert not orphan.is_running()
+        finally:
+            child.kill()
 
 
 @pytest.mark.asyncio
