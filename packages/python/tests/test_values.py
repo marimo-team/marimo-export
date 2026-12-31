@@ -315,7 +315,7 @@ def test_a_figure_python_cannot_copy_draws_at_its_own_size() -> None:
     figure = figure_module.Figure(figsize=(3, 1))
     figure.subplots().plot([1, 2])
     # A generator stands in for state that deepcopy rejects.
-    figure.uncopyable = (index for index in range(2))
+    figure.uncopyable = (index for index in range(2))  # ty: ignore[missing-attribute]
 
     pdf = represent(figure, ["application/pdf"], size=Size(250.38)).data
 
@@ -442,7 +442,7 @@ def test_altair_charts_and_vega_lite_specifications_render_through_vl_convert() 
     pytest.importorskip("vl_convert")
     # More rows than Altair embeds by default.
     rows = pandas.DataFrame({"x": range(6_000), "y": [index % 7 for index in range(6_000)]})
-    chart = altair.Chart(rows).mark_point().encode(x="x:Q", y="y:Q")
+    chart = altair.Chart(rows).mark_point().encode(x="x:Q", y="y:Q")  # ty: ignore[missing-attribute]
     specification = {
         "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
         "data": {"values": [{"x": 1}]},
