@@ -18,30 +18,25 @@ catalog:
   "@effect/platform-node": 4.2.1
   "@effect/vitest": 4.2.1
   "@uwdata/flechette": ^2.8.1
-  "@types/node": ^26.6.11
+  "@types/node": ^26.6.12
   effect: 4.2.1
   fflate: 0.8.4
   nanotar: 0.3.0
   portless: 0.19.0
   typescript: ^6.0.3
-  vega-embed: ^7.4.0
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
-  vite-plus: 1.11.1
+  vega-embed: ^7.5.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  vite-plus: 1.12.0
   vitepress: 2.0.0-alpha.21
   vue: ^3.5.47
   vitepress-mermaid-renderer: 1.2.3
   mermaid: 12.4.1
-  knip: 6.53.0
-  playwright: 1.65.2
+  knip: 6.56.2
+  playwright: 1.66.0
 
 minimumReleaseAge: 20160
 minimumReleaseAgeStrict: true
 minimumReleaseAgeExclude:
-  # The Cloudflare Oxlint preset and the nkzw config it extends.
-  - "@cloudflare/oxlint-config@0.3.0"
-  - "@nkzw/oxlint-config@4.2.1"
-  # The PostCSS release that Vite+ 1.11.1 requires.
-  - postcss@8.5.35
   - "@marimo-team/*"
   - "@voidzero-dev/*"
   - "@oxc-project/*"
@@ -62,3 +57,6 @@ overrides:
 verifyDepsBeforeRun: install
 blockExoticSubdeps: true
 trustPolicy: no-downgrade
+# The organization's workspace check requires this key. pnpm 11 and later ignore
+# it and block dependency build scripts that allowBuilds does not approve.
+onlyBuiltDependencies: []
